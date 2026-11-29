@@ -385,9 +385,30 @@ bool Read(const std::vector<Part>& parts, Info& out, std::string& error) {
         }
         if (const auto* nacp = fact(*pk, kNacp)) {
             FromNacp(*nacp, out.title, out.publisher, out.display_version);
+            if (out.nacp.empty()) {
+                out.nacp = *nacp;
+            }
         }
     }
     return true;
+}
+
+struct Reader::Impl {
+    std::vector<Part> parts;
+    Bytes bytes{parts};
+    bool open{};
+};
+
+Reader::Reader(std::vector<Part> parts) : impl{new Impl{std::move(parts)}} {
+    impl->open = impl->bytes.Open();
+}
+
+Reader::~Reader() {
+    delete impl;
+}
+
+bool Reader::ReadAt(std::uint64_t at, void* to, std::size_t size) {
+    return impl->open && impl->bytes.ReadAt(at, to, size);
 }
 
 } // namespace Nup

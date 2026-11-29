@@ -11,6 +11,11 @@ You can give this whole page to the assistant as it is: it is written for both o
 What this page says is true of nx2-flow **0.2.6** (menu 0.2.6, loader 0.1.7). A line marked **(coming)** is about work that
 is not in a release yet: it may change, or not come at all.
 
+> [!NOTE]
+> **nx2-flow 0.3.0** starts games through kaiHEN's LayeredFS by default (kaiHEN 20261128.1 or later), and reads NSP files,
+> game card dumps and game folders (a game's `exefs/` and `romfs.bin` or `romfs/`, as KaiDump's Extracted form has them) besides
+> NUP files. The README's "Through LayeredFS" section says how; the rest of this page is still about the game loader.
+
 > [!IMPORTANT]
 > **Only games you own, dumped by you, from your own console.** No game, key, firmware or console file is part of nx2-flow,
 > none will be given, and none may be asked for or linked to, here or in an issue.

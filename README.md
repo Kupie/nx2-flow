@@ -7,20 +7,22 @@
 > [!IMPORTANT]
 > **Use dumps of games you own, made by you.** No game, key or console file is part of this project, and none will be provided.
 
-A launcher for Switch 2 games kept as **NUP files** on the card: a shelf of your games, in the manner of WiiFlow, and a loader
-that runs the one you pick straight from its NUP file. Nothing is built for each game on a computer.
+A launcher for games kept on the card: a shelf of your games, in the manner of WiiFlow. Since 0.3.0 a game starts **through
+kaiHEN's LayeredFS**, in place of a title installed on the console, as on its own console (below); the earlier way, a loader
+that runs a Switch 2 game straight from its NUP file, is still there. Nothing is built for each game on a computer.
 
 ![The shelf, on the console: seven cases with no cover yet](docs/shelf.jpg)
 
 *The shelf as the console shows it (the style it starts with, of nine), with stand-in games that have neither a name nor a cover.*
 
-**Work in progress.** It has been tried with few games and one setup (kaiHEN 20261117.1).
+**Work in progress.** It has been tried with few games and one setup (kaiHEN 20261117.1). Starting games through LayeredFS is new
+in 0.3.0 and has been tried very little yet.
 
 ## The two programs
 
 | folder | program | what it is | license |
 |---|---|---|---|
-| `menu/` | `nx2-flow.nro` (Switch 2) | The shelf: lists the NUP files of a folder with their covers or icons, each game's options (detailed log, mod set, slot of saved data, advanced settings), receives files from a computer. | GPL-2.0-or-later |
+| `menu/` | `nx2-flow.nro` (Switch 2) | The shelf: lists the games of a folder (NUP and NSP files, game card dumps, game folders) with their covers or icons, starts them through LayeredFS (unpacking a file once for it), each game's options (how it starts, the title it runs in place of, mod set, slot of saved data, advanced settings), receives files from a computer. | GPL-2.0-or-later |
 | `loader/` | `nx2-game.nro` (Switch 2) | The game loader: runs one NUP file. Started by the menu. | MIT (Zstandard's decoder in `third_party/`: BSD) |
 
 The menu is built from the interface of [toronja](https://github.com/Olmectron/toronja), hence its license.
@@ -42,6 +44,65 @@ card's root.
 ```
 
 Open the homebrew menu over a game (hold R while starting it), start **nx2-flow**, pick a game.
+
+## Through LayeredFS: the new way to start a game
+
+> [!IMPORTANT]
+> Needs **kaiHEN 20261128.1 or later** (its LayeredFS). The menu asks kaiHEN when it opens; with an older kaiHEN, or with
+> LayeredFS turned off, a NUP file starts with the game loader as before, and the menu says so.
+
+kaiHEN's LayeredFS serves a game's code and files from the card in place of a title installed on the console. A game started
+this way runs with its own code, graphics driver and shaders: nothing of it is relinked or translated. It is how games start by
+default.
+
+**Going back to the earlier way.** Settings (−) > **Start games**: *With the game loader*. A game's options (Y) > **Start** says
+it for one game (as the menu says, through LayeredFS, or with the game loader). A game folder, an NSP file and a game card dump
+start through LayeredFS only; a NUP file can start either way.
+
+**What it takes from your files.** LayeredFS reads a game folder (its program, `exefs/`, and its files, `romfs.bin`). The menu
+makes one the first time a game is started, after asking:
+
+| on the card | what the menu does |
+|---|---|
+| a NUP file | unpacks it once into a folder (the game and its updates; added content isn't kept), then deletes the NUP file |
+| an NSP file (a Switch game) | unpacks it with your console's keys, `/switch/prod.keys` (Lockpick_RCM writes it there), with its update's NSP when it is beside it; then deletes them |
+| a game card dump (`.xci`) | the same; a card of several games asks which one, and is kept |
+| a game folder | nothing: copied from a computer, or one of nx2-layered's (`/nx2/<name>/`), it is read where it is |
+
+A file of 4 GB or more in the folder needs an **exFAT** card. A game on the card twice (its folder and its file) is shown once;
+starting it asks whether to delete the file, and Settings > **Check for duplicates** lists them all to delete at once.
+
+### The title it runs in place of (the "donor")
+
+The console starts an installed title, and kaiHEN gives it the game's code and files: the title is the game's donor. The console
+knows the game as that title, so:
+
+- **The donor must be of the game's kind.** A native Switch 2 game runs in place of a native Switch 2 title; a Switch 2 Edition
+  in place of a Switch 2 Edition (or a native title when there is none); a Switch game in place of a Switch game, and a 32-bit
+  Switch game in place of a 32-bit one (the console can't say which installed titles are 32-bit, so such a title is chosen by
+  hand, after a warning).
+- **The game has the donor's description** (its permissions, its memory): a game that asks for something the donor hasn't may
+  not start.
+- **Which donor.** A game's options (Y) > **In place of**: *Automatic* (the title the homebrew menu was opened over when it is of
+  the right kind, else another that can start now, the game itself last), *the title the menu is opened over*, *at random*, or
+  one title. **May replace its own copy** says whether the game may run in place of its own installed copy (it then gets that
+  copy's update, add-on content and saves).
+- **Saves.** The game saves into the donor's saves. Each time it starts, the donor's saves (every user's) are copied to the
+  card, and each user's is given the game's own from the card; the next time nx2-flow is opened, the game's are copied back to
+  its slot and the donor's own put back. The donor's saves are also kept once, the first time it is used, in
+  `/nx2/.donor-saves/<title>/` (shared with nx2-layered). **Back up your saves before using this.** Don't play the donor as
+  itself before opening nx2-flow again.
+- **A donor's save smaller than the game asks** is said before it starts: it can start all the same, or the donor's save be
+  enlarged first (a red question: it can't be undone; each save is copied first).
+- **A donor on a game card that isn't in** is set up all the same, and the menu says what to do (close this title, insert the
+  card, start it from HOME); X there opens the game's start settings, to choose another donor.
+- **Slots of saved data** through LayeredFS are one save for each user, kept apart from the game loader's; the slots screen can
+  copy a game's saves of the game loader (earlier versions) into a slot, for each user.
+- **Mods** (the game's mod set) are copied, never moved, where LayeredFS reads them (`/kaihen/contents/<title>/romfs/`), and
+  deleted again when everything is put back; the set's `Code/` is the game loader's and isn't taken.
+
+What a start did is in `/nx2-flow/<title id>/layered-log.txt`; what putting it back did, in `/nx2-flow/layered-restore.txt`.
+`docs/layout.md` has the details.
 
 ## A FAT32 card: a game in parts
 

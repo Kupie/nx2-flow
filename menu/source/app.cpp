@@ -26,7 +26,39 @@ constexpr int kSavesVisible = 6;
 constexpr int kLogVisible = 21;
 
 // The rows of a game's options, of the settings.
-enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, kSheetAdvanced, kSheetViewLog };
+enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, kSheetStart, kSheetDonor, kSheetSelf, kSheetAdvanced, kSheetViewLog };
+
+// Where the console's keys are looked for, to unpack an NSP file (Lockpick_RCM writes them there).
+constexpr const char* kKeys = "/switch/prod.keys";
+
+/// The folder of a game's saves while it runs through LayeredFS (one folder per user in it): apart from the game loader's,
+/// which keeps one save for all.
+std::string LayeredSlotFolder(const Game& game, const std::string& slot) {
+    if (game.Nx2Layered()) {
+        // (nx2-layered's own folder: its slots, save-lfs and save-lfs-<N>, so that both tools go on from the same saves)
+        return slot.empty() || slot == "default" ? game.path + "/save-lfs" : game.path + "/save-lfs-" + slot;
+    }
+    return slot.empty() || slot == "default" ? game.Folder() + "/lfs-save" : game.Folder() + "/lfs-saves/" + slot;
+}
+
+/// The same game's NUP file, listed with its folder, or null.
+const Game* NupDup(const Game& game) {
+    for (const Game& d : game.dups) {
+        if (d.form == Game::Form::Nup) {
+            return &d;
+        }
+    }
+    return nullptr;
+}
+
+std::string OneLine(std::string s) {
+    for (char& ch : s) {
+        if (ch == '\n') {
+            ch = ' ';
+        }
+    }
+    return s;
+}
 
 // The folder of a mod set, as the loader picks it: mods/ for none, modsets/<name>/ for one.
 static std::string folder_of_set(const Game& game, const std::string& set) {
@@ -34,7 +66,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 }
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
-enum SettingRow { kSetFolder, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan };
+enum SettingRow { kSetFolder, kSetStart, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -171,6 +203,11 @@ std::vector<Nup::Part> NupPartsOf(const Game& game) {
 void App::Start() {
     font.InitLibrary();
     host = Platform::QueryHost();
+    lfs = Platform::LayeredFs();
+    // (a game an earlier start put in a title's place, and its saves, put back before anything else: whatever kaiHEN is now)
+    if (std::string said; !Platform::PutBackLayered(said)) {
+        PutQuestion(Ask::Told, "Not everything could be put back", said, "OK", "Back", true);
+    }
     LoadSettings();
     ApplyTheme(light);
     g_shelf_cases = cases;
@@ -196,6 +233,7 @@ void App::LoadSettings() {
             style = k;
         }
     }
+    start_layered = Value(cfg, "start") != "loader";
     covers_shown = Value(cfg, "covers") != "hidden";
     cases = Value(cfg, "cases") != "off";
     light = Value(cfg, "theme") == "light";
@@ -210,6 +248,7 @@ void App::LoadSettings() {
 void App::SaveSettings() {
     Settings cfg = ReadSettings(kMenuCfg); // (a key this version doesn't know is kept)
     cfg["games"] = games_folder;
+    cfg["start"] = start_layered ? "layered" : "loader";
     cfg["style"] = ShelfStyleName(static_cast<ShelfStyle>(style));
     cfg["covers"] = covers_shown ? "shown" : "hidden";
     cfg["cases"] = cases ? "on" : "off";
@@ -266,6 +305,9 @@ float App::FramePause() const {
     if (mode == Mode::Transfer) {
         return Transfer::Look().busy ? 0.08f : 0.02f;
     }
+    if (mode == Mode::Unpack) {
+        return 0.1f; // (the thread that unpacks has the processor)
+    }
     return 0.0f;
 }
 
@@ -292,7 +334,23 @@ Request App::Update(const Input& in, float dt) {
         FinishHealthCheck(); // (the frame that says "checking" has been shown)
         return {};
     }
+    if (layered_pending) {
+        DoLayeredStart(); // (the frame that says "putting it in place" has been shown)
+        return {};
+    }
+    if (mode == Mode::Unpack && ask == Ask::None) {
+        UpdateUnpack(in);
+        return {};
+    }
     if (ask != Ask::None) {
+        if (mode == Mode::Unpack) {
+            const Extract::Progress p = Extract::Look();
+            if (p.finished) { // (it ended while the question was up)
+                ask = Ask::None;
+                FinishUnpack(p);
+                return {};
+            }
+        }
         return UpdateAsk(in);
     }
     switch (mode) {
@@ -321,6 +379,14 @@ Request App::Update(const Input& in, float dt) {
         break;
     case Mode::Health:
         UpdateHealth(in);
+        break;
+    case Mode::Unpack:
+        break;
+    case Mode::PickGame:
+        UpdatePickGame(in);
+        break;
+    case Mode::Dups:
+        UpdateDups(in);
         break;
     }
     return {};
@@ -378,31 +444,434 @@ Request App::UpdateShelf(const Input& in) {
         OpenSheet();
     }
     if (in.a) {
-        const Game& game = games[selected];
-        if (!game.error.empty()) {
-            Notice("This file can't be started: " + game.error, true);
-        } else if (!Exists(kGameNro)) {
-            Notice(std::string{"The game loader isn't on the card: "} + kGameNro, true);
-        } else {
-            const Nup::HealthReport report = Nup::CheckHealth(NupPartsOf(game));
-            Request req = BuildLaunchRequest(game);
-            // (Asked only for a file that looks broken. What the check merely warns of, a large packed file or parts of
-            // unequal sizes, the loader reads as any other: those are said on the "Check file" screen, not at every start.)
-            if (report.status != Nup::HealthStatus::Error) {
-                Finish();
-                return req;
-            }
-            pending_launch = std::move(req);
-            const std::string title =
-                report.status == Nup::HealthStatus::Error ? "This NUP file looks incomplete" : report.summary;
-            std::string body = !report.issues.empty() ? report.issues.front() : report.summary;
-            if (!report.advice.empty()) {
-                body += " " + report.advice;
-            }
-            PutQuestion(Ask::LaunchWarning, title, body, "Launch anyway", "Back", true);
-        }
+        return StartGame(games[selected]);
     }
     return {};
+}
+
+// ---------------------------------------------------------------------------------------------
+// Starting a game
+
+bool App::StartsLayered(const Game& game) const {
+    if (game.form != Game::Form::Nup && !NupDup(game)) {
+        return true;
+    }
+    const std::string said = game.id.empty() ? std::string{} : Value(ReadSettings(game.Folder() + "/game.cfg"), "start");
+    return said.empty() ? start_layered : said == "layered";
+}
+
+Request App::StartGame(Game& game) {
+    if (!game.error.empty()) {
+        Notice("This can't be started: " + game.error, true);
+        return {};
+    }
+    if (game.form == Game::Form::Folder) {
+        // a game folder with its NUP file still here: the game loader runs the NUP where LayeredFS isn't to be used
+        if (const Game* nup = NupDup(game); nup && (!StartsLayered(game) || !lfs.usable)) {
+            Game copy = *nup;
+            return StartGame(copy);
+        }
+        // the same game's file besides the folder: deleted to keep room, if the user says so (asked until it is kept)
+        if (lfs.usable && !game.dups.empty() && Value(ReadSettings(game.Folder() + "/game.cfg"), "keep_file") != "on") {
+            std::uint64_t size = 0;
+            std::string names;
+            for (const Game& d : game.dups) {
+                size += d.size;
+                names += (names.empty() ? "" : ", ") + d.path + (d.update.empty() ? "" : " (and " + d.update + ")");
+            }
+            PutQuestion(Ask::DeleteDups, "This game is on the card twice",
+                        "Its files for LayeredFS are in " + game.path + "/, and the same game is also here as " + names + " (" + HumanSize(size) +
+                            "), which LayeredFS doesn't need. Delete that file to keep room? Its saves and settings stay.",
+                        "Delete it and start", "Back");
+            ask_x = "Keep it and start";
+            return {};
+        }
+    }
+    if (StartsLayered(game)) {
+        if (!lfs.usable) {
+            if (game.form != Game::Form::Nup) {
+                PutQuestion(Ask::Told, "This kaiHEN can't start it",
+                            "This game starts through kaiHEN's LayeredFS only, which needs kaiHEN 20261128.1 or later. " + lfs.why, "OK", "Back",
+                            true);
+                return {};
+            }
+            Notice("This kaiHEN has no LayeredFS: started with the game loader");
+        } else if (game.form == Game::Form::Folder) {
+            layered_start = LayeredFor(game);
+            layered_pending = true;
+            busy = "Putting the game in place...";
+            return {};
+        } else {
+            AskUnpack(game);
+            return {};
+        }
+    }
+    // the game loader, as before
+    if (!Exists(kGameNro)) {
+        Notice(std::string{"The game loader isn't on the card: "} + kGameNro, true);
+        return {};
+    }
+    const Nup::HealthReport report = Nup::CheckHealth(NupPartsOf(game));
+    Request req = BuildLaunchRequest(game);
+    // (Asked only for a file that looks broken. What the check merely warns of, a large packed file or parts of
+    // unequal sizes, the loader reads as any other: those are said on the "Check file" screen, not at every start.)
+    if (report.status != Nup::HealthStatus::Error) {
+        Finish();
+        return req;
+    }
+    pending_launch = std::move(req);
+    const std::string title = report.status == Nup::HealthStatus::Error ? "This NUP file looks incomplete" : report.summary;
+    std::string body = !report.issues.empty() ? report.issues.front() : report.summary;
+    if (!report.advice.empty()) {
+        body += " " + report.advice;
+    }
+    PutQuestion(Ask::LaunchWarning, title, body, "Launch anyway", "Back", true);
+    return {};
+}
+
+Platform::LayeredStart App::LayeredFor(const Game& game) const {
+    const Settings cfg = ReadSettings(game.Folder() + "/game.cfg");
+    Platform::LayeredStart s;
+    s.home = OnCard(game.path);
+    s.data = OnCard(game.Folder());
+    s.saves = OnCard(LayeredSlotFolder(game, Value(cfg, "save")));
+    if (Value(cfg, "mods") != "off") {
+        const std::string set = Value(cfg, "modset");
+        s.mods = OnCard(game.Folder() + (set.empty() ? "/mods" : "/modsets/" + set));
+    }
+    s.name = game.title;
+    s.title = game.title_id;
+    s.kind = game.kind ? game.kind : 1;
+    s.aspace = game.aspace;
+    s.save = game.save_size;
+    s.journal = game.journal_size;
+    const std::string donor = Value(cfg, "donor");
+    s.mode = donor == "current" ? 1 : donor == "random" ? 2 : donor.size() == 16 ? 3 : 0;
+    s.chosen = s.mode == 3 ? std::strtoull(donor.c_str(), nullptr, 16) : 0;
+    s.self = Value(cfg, "self") != "off";
+    return s;
+}
+
+void App::DoLayeredStart() {
+    layered_pending = false;
+    std::string said;
+    if (enlarge_pending) {
+        enlarge_pending = false;
+        const bool ok = Platform::EnlargeSave(said);
+        busy.clear();
+        PutQuestion(Ask::Told, ok ? "The title's save was enlarged" : "Not every save could be enlarged",
+                    said + (ok ? " A on the game starts it." : ""), "OK", "Back", !ok);
+        return;
+    }
+    const int rc = Platform::StartLayered(layered_start, said);
+    busy.clear();
+    if (rc == 0) {
+        Finish();
+        Platform::EndNow();
+    }
+    if (rc == 3) {
+        // (nx2-layered's two questions: this note, then, if it goes on, the red one)
+        PutQuestion(Ask::Bits, "Is that title a 32-bit game?", said + " Start it all the same?", "Start it all the same", "Back", true);
+        ask_x = "Load settings";
+        return;
+    }
+    if (rc == 2) {
+        PutQuestion(Ask::SmallSave, "The title's save is smaller", said + " Start it all the same?", "Start it", "Back", true);
+        ask_x = "Enlarge its save";
+    } else if (rc == 1) {
+        PutQuestion(Ask::CardOut, "Start it from HOME", OneLine(said), "OK", "Back", false);
+        ask_x = "Load settings";
+    } else {
+        PutQuestion(Ask::Told, "The game wasn't started", said, "OK", "Back", true);
+    }
+}
+
+void App::AskUnpack(const Game& game) {
+    const bool nsp = game.form == Game::Form::Nsp;
+    if (nsp && !Exists(kKeys)) {
+        PutQuestion(Ask::Told, "The console's keys are needed",
+                    std::string{"An NSP file is opened with your console's own keys. Put them on the card as "} + kKeys +
+                        " (Lockpick_RCM writes that file), and open this again. They are read on the console only.",
+                    "OK", "Back", true);
+        return;
+    }
+    std::uint64_t size = 0;
+    std::string error;
+    const bool card = game.file.size() > 4 && LowerCase(game.file.substr(game.file.size() - 4)) == ".xci";
+    if (card && (unpacking.path != game.path || unpack_want == 0)) {
+        // a game card's dump: which games it holds (a collection's has several), read with the keys
+        std::vector<Extract::Title> found;
+        if (!Extract::Games(OnCard(game.path), OnCard(kKeys), found, error)) {
+            PutQuestion(Ask::Told, "This dump can't be read", "It " + error + ".", "OK", "Back", true);
+            return;
+        }
+        unpacking = game;
+        unpack_games = static_cast<int>(found.size());
+        unpack_want = found.size() == 1 ? found[0].title : 0;
+        if (found.size() > 1) {
+            pick_games = std::move(found);
+            pick_cursor = 0;
+            mode = Mode::PickGame;
+            return;
+        }
+        if (!found.empty() && !found[0].name.empty()) {
+            unpacking.title = found[0].name;
+        }
+    } else if (!card) {
+        unpack_want = 0;
+        unpack_games = 1;
+    }
+    if (nsp) {
+        size = game.size; // (about the game folder's size: an NSP's program and files; one compressed in it is checked as it is unpacked)
+    } else if (!Extract::NupSize(NupPartsOf(game), size, error)) {
+        Notice("This NUP file can't be unpacked: " + error, true);
+        return;
+    }
+    const std::uint64_t free = Extract::FreeSpace(OnCard("/"));
+    if (free && free < size + (64ull << 20)) {
+        PutQuestion(Ask::Told, "Not enough room on the card",
+                    "Unpacking this game needs " + HumanSize(size) + " on the card, and " + HumanSize(free) +
+                        " is free. The file is deleted only after it is unpacked, so the room is needed besides it.",
+                    "OK", "Back", true);
+        return;
+    }
+    if (!card) {
+        unpacking = game;
+    }
+    const std::string what = card ? (unpack_games > 1 ? "game card's dump (it holds other games: it is kept)" : "game card's dump")
+                             : nsp ? (game.update.empty() ? "NSP file" : "NSP file and its update's")
+                                   : "NUP file";
+    PutQuestion(Ask::Unpack, "Unpack it for LayeredFS?",
+                "Started through kaiHEN's LayeredFS, a game runs as on its own console, in place of a title installed on it. For that, "
+                "this game is unpacked once into a folder of its own: " + HumanSize(size) + ", a few minutes. When it is whole, the " +
+                    what + " is deleted, to keep room" + (nsp ? "" : ", and with it the game's added content") +
+                    ". Not unpacked, it starts with the game loader: its options (Y) can say so.",
+                "Unpack", "Back");
+}
+
+void App::BeginUnpack() {
+    std::string name = FolderNameFor(unpacking.title, unpacking.id.empty() ? std::string{"game"} : unpacking.id);
+    std::string into = games_folder + "/" + name;
+    if (Exists(into)) {
+        into += " [" + (unpacking.id.empty() ? std::to_string(static_cast<long long>(time * 1000)) : unpacking.id) + "]";
+    }
+    unpack_into = into;
+    std::string error;
+    const bool ok = unpacking.form == Game::Form::Nsp
+                        ? Extract::StartNsp(OnCard(unpacking.path), unpacking.update.empty() ? std::string{} : OnCard(unpacking.update),
+                                            OnCard(kKeys), OnCard(into), unpack_want, error)
+                        : Extract::StartNup(NupPartsOf(unpacking), OnCard(into), error);
+    if (!ok) {
+        Notice("It can't be unpacked: " + error, true);
+        return;
+    }
+    Platform::KeepAwake(true);
+    unpack_since = time;
+    mode = Mode::Unpack;
+}
+
+void App::UpdateUnpack(const Input& in) {
+    const Extract::Progress p = Extract::Look();
+    if (p.finished) {
+        FinishUnpack(p);
+        return;
+    }
+    if (in.b) {
+        PutQuestion(Ask::StopUnpack, "Stop unpacking?", "What is unpacked so far is deleted, and the file stays as it is.", "Stop", "Go on", true);
+    }
+}
+
+void App::FinishUnpack(const Extract::Progress& p) {
+    Platform::KeepAwake(false);
+    Extract::Clear();
+    mode = Mode::Shelf;
+    if (!p.error.empty()) {
+        PutQuestion(Ask::Told, "The game wasn't unpacked", "It " + p.error + ".", "OK", "Back", true);
+        Rescan();
+        return;
+    }
+    // the container, deleted now that the folder is whole (an NSP's update with it); a game card's dump of several games is kept
+    const bool keep = unpack_games > 1;
+    bool removed = keep || RemoveGame(unpacking);
+    if (!keep && !unpacking.update.empty()) {
+        removed = std::remove(OnCard(unpacking.update).c_str()) == 0 && removed;
+    }
+    unpack_want = 0;
+    unpack_games = 1;
+    std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
+    const std::string made = unpack_into;
+    Rescan();
+    for (std::size_t k = 0; k < games.size(); ++k) {
+        if (games[k].path == made) {
+            selected = static_cast<int>(k);
+            position = static_cast<float>(selected);
+        }
+    }
+    Notice(removed ? "Unpacked. A starts it through LayeredFS." : "Unpacked; the file couldn't all be deleted: delete it by hand.", !removed);
+}
+
+void App::UpdatePickGame(const Input& in) {
+    const int n = static_cast<int>(pick_games.size());
+    if (in.b) {
+        mode = Mode::Shelf;
+        unpack_want = 0;
+        return;
+    }
+    if (in.up && pick_cursor > 0) {
+        --pick_cursor;
+    }
+    if (in.down && pick_cursor < n - 1) {
+        ++pick_cursor;
+    }
+    if (in.a && pick_cursor < n) {
+        const Extract::Title& t = pick_games[pick_cursor];
+        unpack_want = t.title;
+        Game game = unpacking;
+        if (!t.name.empty()) {
+            unpacking.title = t.name;
+        }
+        mode = Mode::Shelf;
+        AskUnpack(game);
+    }
+}
+
+void App::DrawPickGame(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 860, x = (W - w) / 2, y = 60, h = 560;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    DrawGameHead(c, x, y, w, unpacking, "Which game of this card?");
+    std::vector<Row> rows;
+    for (const Extract::Title& t : pick_games) {
+        char id[20];
+        std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(t.title));
+        rows.push_back({t.name.empty() ? id : t.name, HumanSize(t.size), std::string{"Title "} + id});
+    }
+    DrawRows(c, x + 28, y + 96 + 12, w - 56, rows, pick_cursor, 7);
+    DrawHints(c, {{"A", "Unpack this one"}, {"B", "Back"}});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Duplicates: the files of games that are unpacked already
+
+void App::OpenDups() {
+    dup_list.clear();
+    for (const Game& g : games) {
+        for (const Game& d : g.dups) {
+            dup_list.push_back({d, g.path, false});
+        }
+    }
+    dup_cursor = 0;
+    mode = Mode::Dups;
+}
+
+void App::UpdateDups(const Input& in) {
+    const int n = static_cast<int>(dup_list.size());
+    if (in.b) {
+        mode = Mode::Settings;
+        return;
+    }
+    if (in.up && dup_cursor > 0) {
+        --dup_cursor;
+    }
+    if (in.down && dup_cursor < n - 1) {
+        ++dup_cursor;
+    }
+    if (in.a && dup_cursor < n) {
+        dup_list[dup_cursor].marked = !dup_list[dup_cursor].marked;
+    }
+    if (in.y && n) {
+        const bool all = std::all_of(dup_list.begin(), dup_list.end(), [](const Dup& d) { return d.marked; });
+        for (Dup& d : dup_list) {
+            d.marked = !all;
+        }
+    }
+    if (in.x) {
+        std::size_t count = 0;
+        std::uint64_t size = 0;
+        for (const Dup& d : dup_list) {
+            if (d.marked) {
+                ++count;
+                size += d.file.size;
+            }
+        }
+        if (!count) {
+            Notice("Nothing is marked: A marks a file, Y marks them all", true);
+            return;
+        }
+        PutQuestion(Ask::DeleteMarked, "Delete " + Count(count, "file", "files") + "?",
+                    "The " + Count(count, "marked file", "marked files") + " (" + HumanSize(size) +
+                        ") are deleted from the card. Their games stay, unpacked for LayeredFS, with their saves and settings; without "
+                        "the NUP file a game can't start with the game loader any more.",
+                    "Delete them", "Back", true);
+    }
+}
+
+void App::DeleteMarked() {
+    int done = 0, failed = 0;
+    for (const Dup& d : dup_list) {
+        if (!d.marked) {
+            continue;
+        }
+        bool ok = RemoveGame(d.file);
+        if (!d.file.update.empty()) {
+            ok = std::remove(OnCard(d.file.update).c_str()) == 0 && ok;
+        }
+        ok ? ++done : ++failed;
+    }
+    std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
+    Rescan();
+    OpenDups();
+    Notice(failed ? Count(static_cast<std::size_t>(done), "file", "files") + " deleted; " + std::to_string(failed) + " couldn't be"
+                  : Count(static_cast<std::size_t>(done), "file", "files") + " deleted",
+           failed != 0);
+}
+
+void App::DrawDups(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 960, x = (W - w) / 2, y = 40, h = 600;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    font.Draw(c, x + 28, y + 44, "Duplicates", 26, kColText);
+    std::size_t marked = 0;
+    std::uint64_t size = 0;
+    for (const Dup& d : dup_list) {
+        if (d.marked) {
+            ++marked;
+            size += d.file.size;
+        }
+    }
+    const std::string said = dup_list.empty() ? "No file repeats a game that is unpacked already."
+                                              : Count(dup_list.size(), "file", "files") + " of games unpacked already; " +
+                                                    std::to_string(marked) + " marked (" + HumanSize(size) + ")";
+    font.Draw(c, x + 28, y + 74, font.Truncate(said, 17, w - 56), 17, kColTextDim);
+    std::vector<Row> rows;
+    for (const Dup& d : dup_list) {
+        Row row;
+        row.label = d.file.title + "  -  " + d.file.file;
+        row.value = HumanSize(d.file.size);
+        row.check = d.marked;
+        row.help = d.file.path + (d.file.update.empty() ? "" : " and " + d.file.update) + "   (unpacked in " + d.folder + "/)";
+        rows.push_back(std::move(row));
+    }
+    if (!rows.empty()) {
+        DrawRows(c, x + 28, y + 96, w - 56, rows, dup_cursor, 7);
+        if (dup_cursor < static_cast<int>(rows.size())) {
+            DrawHelp(c, x + 34, y + 96 + 7 * (kRowH + kRowGap) + 12, w - 68, rows[dup_cursor].help);
+        }
+        DrawHints(c, {{"A", "Mark"}, {"Y", "Mark all"}, {"X", "Delete marked"}, {"B", "Back"}});
+    } else {
+        DrawHints(c, {{"B", "Back"}});
+    }
+}
+
+void App::LookAtDonors() {
+    donors.clear();
+    donors_asked = true;
+    const Game* game = Selected();
+    if (game && lfs.usable) {
+        donors = Platform::DonorTitles(game->kind ? game->kind : 1, game->aspace, game->title_id, Value(game_cfg, "self") != "off");
+    }
 }
 
 void App::PutQuestion(Ask what, std::string title, std::string text, std::string yes, std::string no, bool warning) {
@@ -412,6 +881,7 @@ void App::PutQuestion(Ask what, std::string title, std::string text, std::string
     ask_yes = std::move(yes);
     ask_no = std::move(no);
     ask_warning = warning;
+    ask_x.clear();
 }
 
 Request App::UpdateAsk(const Input& in) {
@@ -420,8 +890,50 @@ Request App::UpdateAsk(const Input& in) {
         pending_launch = {};
         return {};
     }
-    if (!in.a) {
+    if (in.x && !ask_x.empty()) {
+        const Ask what = ask;
+        ask = Ask::None;
+        if (what == Ask::BitsSure) {
+            layered_start.bits_ok = true;
+            layered_pending = true;
+            busy = "Putting the game in place...";
+            return {};
+        }
+        if (what == Ask::CardOut || what == Ask::Bits) {
+            // the game's options for its start through LayeredFS alone: another title chosen there, A on the shelf again
+            OpenSheet();
+            sheet_layered = true;
+        } else if (what == Ask::SmallSave) {
+            PutQuestion(Ask::Enlarge, "Enlarge the title's save?",
+                        "IMPORTANT, READ THIS FIRST. The save of each user of the title the game runs in place of is made as large as the game "
+                        "asks. This writes to the console's own save system and can't be undone: a save can't be made smaller again. If it "
+                        "goes wrong (the console turned off, the card taken out, an error), that title's save can be damaged or lost, and in "
+                        "the worst case the console's storage of saves. Each save is copied to the card first (/nx2/.donor-saves/<title>/"
+                        "before-enlarge/), and nothing more protects them. It was tried on a few saves only. Do you agree, at your own risk?",
+                        "", "No", true);
+            ask_x = "Yes, enlarge it";
+        } else if (what == Ask::DeleteDups) {
+            if (Game* game = Selected()) {
+                Settings cfg = ReadSettings(game->Folder() + "/game.cfg");
+                cfg["keep_file"] = "on";
+                MakeFolders(game->Folder());
+                WriteSettings(game->Folder() + "/game.cfg", cfg);
+                layered_start = LayeredFor(*game);
+                layered_pending = true;
+                busy = "Putting the game in place...";
+            }
+        } else if (what == Ask::DeleteMarkedSure) {
+            DeleteMarked();
+        } else if (what == Ask::Enlarge) {
+            busy = "Copying each save, then enlarging it. Don't turn the console off...";
+            layered_pending = true;
+            layered_start.warned = false;
+            enlarge_pending = true;
+        }
         return {};
+    }
+    if (!in.a || ask_yes.empty()) {
+        return {}; // (a question whose yes is X alone: A says nothing)
     }
     const Ask what = ask;
     ask = Ask::None;
@@ -434,7 +946,7 @@ Request App::UpdateAsk(const Input& in) {
     case Ask::DeleteSlot:
         if (game) {
             const bool in_use = SlotInUse() == ask_name;
-            if (!RemoveFolder(SlotFolder(*game, ask_name))) {
+            if (!RemoveFolder(SlotDir(*game, ask_name))) {
                 Notice("Not all of \"" + ask_name + "\" could be deleted", true);
             } else if (in_use) {
                 Notice("\"" + ask_name + "\" deleted. The game uses the default slot again.");
@@ -465,6 +977,59 @@ Request App::UpdateAsk(const Input& in) {
         }
         break;
     }
+    case Ask::Unpack:
+        BeginUnpack();
+        break;
+    case Ask::SmallSave:
+        layered_start.warned = true;
+        layered_pending = true;
+        busy = "Putting the game in place...";
+        break;
+    case Ask::StopUnpack:
+        Extract::Cancel();
+        break;
+    case Ask::UseLoaderSaves:
+        UseLoaderSaves();
+        break;
+    case Ask::Bits:
+        PutQuestion(Ask::BitsSure, "Start it anyway? It will most likely fail",
+                    "This game is 32-bit, and whether the title it would run in place of is 32-bit too can't be read on this console. Most "
+                    "games are 64-bit: in place of one, the console closes the game with an error as it starts. Nothing is damaged by that, "
+                    "but the title's saves stay swapped and its place stays taken until nx2-flow is opened again. If the screen stays black, "
+                    "open the title the homebrew menu runs over plainly first (A only), close it, then open it again holding R.",
+                    "", "No, choose another title", true);
+        ask_x = "Yes, start it all the same";
+        break;
+    case Ask::DeleteMarked:
+        // (the second question: yes is X alone, so that two presses of A don't delete)
+        PutQuestion(Ask::DeleteMarkedSure, "Sure? This can't be undone",
+                    "The marked files are deleted for good: there is no bin to take them back from.", "", "No, keep them", true);
+        ask_x = "Yes, delete them";
+        break;
+    case Ask::DeleteDups:
+        if (game) {
+            bool removed = true;
+            for (const Game& d : game->dups) {
+                removed = RemoveGame(d) && removed;
+                if (!d.update.empty()) {
+                    removed = std::remove(OnCard(d.update).c_str()) == 0 && removed;
+                }
+            }
+            layered_start = LayeredFor(*game);
+            game->dups.clear();
+            std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
+            if (!removed) {
+                Notice("Not all of the file could be deleted: delete it by hand", true);
+            }
+            layered_pending = true;
+            busy = "Putting the game in place...";
+        }
+        break;
+    case Ask::Told:
+    case Ask::BitsSure:
+    case Ask::DeleteMarkedSure:
+    case Ask::CardOut:
+    case Ask::Enlarge:
     case Ask::None:
         break;
     }
@@ -483,6 +1048,8 @@ void App::OpenSheet() {
     game_cfg = ReadSettings(game->Folder() + "/game.cfg");
     mod_sets = ModSets(*game);
     sheet_cursor = 0;
+    donors.clear();
+    donors_asked = false; // (asked when the row is first changed: reading every title's name takes a moment)
     mode = Mode::Sheet;
 }
 
@@ -526,7 +1093,51 @@ std::vector<App::Row> App::SheetRows() {
                     "Files .nxh in the mod set's Code/ folder: code made for this game and this version of it, run as the game "
                     "starts. Each is checked first and the log says what was used. Off: none of them is loaded.", true});
     rows.push_back({"Saved data", SlotInUse(),
-                    "The slot of saved data the game uses. A opens the slots: pick another, make an empty one, copy this one."});
+                    "The slot of saved data the game uses. A opens the slots: pick another, make an empty one, copy this one. "
+                    "Started through LayeredFS, a slot's saves are apart from the game loader's: one for each user."});
+    // How it starts: through kaiHEN's LayeredFS (in place of a title installed on the console), or with the game loader
+    const bool only_layered = game->form != Game::Form::Nup && !NupDup(*game);
+    const std::string said = Value(game_cfg, "start");
+    std::string start = only_layered    ? "Through LayeredFS (the only way for it)"
+                        : said.empty()  ? std::string{"As the menu says ("} + (start_layered ? "through LayeredFS)" : "the game loader)")
+                        : said == "layered" ? "Through LayeredFS"
+                                            : "With the game loader";
+    std::string start_help = only_layered
+                                 ? "This game is a folder unpacked for LayeredFS (or an NSP file to be): it runs in place of a title "
+                                   "installed on the console, with its own code and graphics, as on its own console."
+                                 : "Through LayeredFS it runs in place of a title installed on the console, as on its own console: the NUP "
+                                   "file is unpacked once for it (and deleted). The game loader runs it from the NUP file, as before.";
+    if (!lfs.usable) {
+        start_help += " Now: " + lfs.why;
+    }
+    rows.push_back({"Start", start, start_help, !only_layered});
+    const bool layered = StartsLayered(*game);
+    std::string donor = Value(game_cfg, "donor"), donor_said = "Automatic";
+    if (donor == "current") {
+        donor_said = "The title the menu is opened over";
+    } else if (donor == "random") {
+        donor_said = "At random";
+    } else if (donor.size() == 16) {
+        donor_said = "The title " + donor;
+        for (const auto& [id, name] : donors) {
+            if (id == std::strtoull(donor.c_str(), nullptr, 16)) {
+                donor_said = name;
+            }
+        }
+    }
+    const char* kind_rule = game->kind == 2   ? "A native game runs in place of a native title."
+                            : game->kind == 3 ? "An enhanced edition runs in place of an enhanced edition, or of a native title when there is none."
+                            : game->kind == 4 ? "A 32-bit game runs in place of a 32-bit compatibility-mode title with the same address space."
+                                              : "A game run in the compatibility mode runs in place of another such title.";
+    rows.push_back({"In place of", layered ? donor_said : "(through LayeredFS only)",
+                    std::string{"The installed title the game runs in place of: its saves are swapped with the game's while it runs, and put "
+                                "back when nx2-flow is opened again. Automatic: the title the menu is opened over when it fits, else another. "} +
+                        kind_rule,
+                    layered});
+    rows.push_back({"May replace its own copy", Value(game_cfg, "self") == "off" ? "No" : "Yes",
+                    "Whether the game may run in place of its own installed copy, which then gives it its installed update, added content "
+                    "and saves (they may not match the version unpacked here).",
+                    layered});
     std::string advanced;
     if (const std::string memory = Value(game_cfg, "memory"); !memory.empty()) {
         advanced = "memory " + memory + " MB";
@@ -545,6 +1156,19 @@ std::vector<App::Row> App::SheetRows() {
                                      : has_crash ? "Shows the header and last lines of crash.txt right here, without pulling the card."
                                                  : "Shows the header and last lines of log.txt right here, without pulling the card.";
         rows.push_back({has_crash ? "View crash log" : "View last log", has_crash ? "crash.txt" : "log.txt", help});
+    }
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+        rows[k].id = static_cast<int>(k); // (pushed in SheetRow's order)
+    }
+    if (sheet_layered) {
+        // (from the game card message: only what its start through LayeredFS takes)
+        std::vector<Row> only;
+        for (Row& row : rows) {
+            if (row.id == kSheetDonor || row.id == kSheetSelf || row.id == kSheetSaves) {
+                only.push_back(std::move(row));
+            }
+        }
+        return only;
     }
     return rows;
 }
@@ -608,6 +1232,55 @@ void App::ChangeSheet(int row, int dir, bool press) {
             mode = Mode::Saves;
         }
         break;
+    case kSheetStart: {
+        if (game->form != Game::Form::Nup && !NupDup(*game)) {
+            break;
+        }
+        static const char* const choices[] = {"", "layered", "loader"};
+        const std::string now = Value(game_cfg, "start");
+        int at = now == "layered" ? 1 : now == "loader" ? 2 : 0;
+        at = (at + (dir < 0 ? 2 : 1)) % 3;
+        game_cfg["start"] = choices[at];
+        WriteGameCfg();
+        break;
+    }
+    case kSheetDonor: {
+        if (!StartsLayered(*game)) {
+            break;
+        }
+        if (!donors_asked) {
+            LookAtDonors();
+        }
+        // Automatic, the title the menu is opened over, at random, then each title that fits
+        std::vector<std::string> choices{"", "current", "random"};
+        for (const auto& [id, name] : donors) {
+            char hex[20];
+            std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(id));
+            choices.push_back(hex);
+        }
+        const std::string now = Value(game_cfg, "donor");
+        int at = 0;
+        for (std::size_t k = 0; k < choices.size(); ++k) {
+            if (choices[k] == now) {
+                at = static_cast<int>(k);
+            }
+        }
+        const int n = static_cast<int>(choices.size());
+        game_cfg["donor"] = choices[(at + (dir < 0 ? -1 : 1) + n) % n];
+        WriteGameCfg();
+        if (donors.empty() && lfs.usable) {
+            Notice("No title on this console fits this game: insert or install one of its kind", true);
+        }
+        break;
+    }
+    case kSheetSelf:
+        if (!StartsLayered(*game)) {
+            break;
+        }
+        game_cfg["self"] = Value(game_cfg, "self") == "off" ? "" : "off";
+        WriteGameCfg();
+        donors_asked = false;
+        break;
     case kSheetAdvanced:
         if (press) {
             PutQuestion(Ask::OpenAdvanced, "Advanced options",
@@ -627,12 +1300,14 @@ void App::ChangeSheet(int row, int dir, bool press) {
 }
 
 void App::UpdateSheet(const Input& in) {
-    const int count = static_cast<int>(SheetRows().size());
+    const std::vector<Row> rows = SheetRows();
+    const int count = static_cast<int>(rows.size());
     if (count > 0 && sheet_cursor >= count) {
         sheet_cursor = count - 1;
     }
     if (in.b || in.y) {
         mode = Mode::Shelf;
+        sheet_layered = false;
         return;
     }
     if (in.up && sheet_cursor > 0) {
@@ -641,17 +1316,26 @@ void App::UpdateSheet(const Input& in) {
     if (in.down && sheet_cursor < count - 1) {
         ++sheet_cursor;
     }
+    const int id = sheet_cursor < count ? rows[sheet_cursor].id : -1;
     if (in.left) {
-        ChangeSheet(sheet_cursor, -1, false);
+        ChangeSheet(id, -1, false);
     }
     if (in.right) {
-        ChangeSheet(sheet_cursor, 1, false);
+        ChangeSheet(id, 1, false);
     }
     if (in.a) {
-        ChangeSheet(sheet_cursor, 1, true);
+        ChangeSheet(id, 1, true);
     }
-    if (in.x) {
+    if (in.x && !sheet_layered) {
         BeginHealthCheck();
+    }
+    if (in.plus && sheet_layered) {
+        // (the settings set: started again from here, as A on the shelf does)
+        mode = Mode::Shelf;
+        sheet_layered = false;
+        if (Game* game = Selected()) {
+            StartGame(*game);
+        }
     }
 }
 
@@ -789,7 +1473,7 @@ std::string App::SlotInUse() const {
 void App::LookAtSlots() {
     save_slots.assign(1, "default");
     if (const Game* game = Selected()) {
-        const std::vector<std::string> more = SaveSlots(*game);
+        const std::vector<std::string> more = SlotNames(*game);
         save_slots.insert(save_slots.end(), more.begin(), more.end());
     }
     // (a slot game.cfg names and nobody has made yet: the loader makes it when the game runs)
@@ -816,7 +1500,7 @@ std::vector<App::Row> App::SaveRows() {
     }
     const std::string in_use = SlotInUse();
     for (const std::string& slot : save_slots) {
-        const std::string folder = SlotFolder(*game, slot);
+        const std::string folder = SlotDir(*game, slot);
         const bool there = IsFolder(folder);
         Row row;
         row.label = slot;
@@ -830,7 +1514,66 @@ std::vector<App::Row> App::SaveRows() {
     }
     rows.push_back({"New empty slot", "A", "A slot with nothing saved in it: the game begins from nothing there."});
     rows.push_back({"Copy \"" + in_use + "\" into a new slot", "A", "A second copy of what is saved in the slot in use, to go on from here in two ways."});
+    if (StartsLayered(*game)) {
+        const std::string from = IsFolder(SlotFolder(*game, in_use)) ? SlotFolder(*game, in_use) : SlotFolder(*game, "default");
+        rows.push_back({"Use the game loader's saves", IsFolder(from) ? "A" : "none",
+                        "Through LayeredFS a game keeps one save for each user (in this slot: " + SlotDir(*game, in_use) +
+                            "/<user>/). This copies what the game loader saved (" + from + "/, from earlier versions of nx2-flow) into "
+                            "the slot in use, for each user of the console. A save already there is kept beside it as <user>.before-copy."});
+    }
     return rows;
+}
+
+std::string App::SlotDir(const Game& game, const std::string& slot) const {
+    return StartsLayered(game) ? LayeredSlotFolder(game, slot) : SlotFolder(game, slot);
+}
+
+std::vector<std::string> App::SlotNames(const Game& game) const {
+    if (!StartsLayered(game)) {
+        return SaveSlots(game);
+    }
+    if (!game.Nx2Layered()) {
+        return ListFolders(game.Folder() + "/lfs-saves");
+    }
+    // nx2-layered's folder: save-lfs-<N>, by N
+    std::vector<std::string> out;
+    for (const std::string& name : ListFolders(game.path)) {
+        if (name.rfind("save-lfs-", 0) == 0 && name.size() > 9 && name.find('.') == std::string::npos) {
+            out.push_back(name.substr(9));
+        }
+    }
+    return out;
+}
+
+void App::UseLoaderSaves() {
+    const Game* game = Selected();
+    if (!game) {
+        return;
+    }
+    const std::string in_use = SlotInUse();
+    const std::string from = IsFolder(SlotFolder(*game, in_use)) ? SlotFolder(*game, in_use) : SlotFolder(*game, "default");
+    const std::string to = SlotDir(*game, in_use);
+    const auto users = Platform::Users();
+    if (users.empty()) {
+        Notice("The console's users can't be read", true);
+        return;
+    }
+    std::string error;
+    int done = 0;
+    for (const auto& [id, name] : users) {
+        const std::string mine = to + "/" + id;
+        if (IsFolder(mine)) {
+            RemoveFolder(mine + ".before-copy");
+            std::rename(OnCard(mine).c_str(), OnCard(mine + ".before-copy").c_str());
+        }
+        if (!CopyFolder(from, mine, error)) {
+            Notice("The copy for " + name + " stopped: " + error, true);
+            return;
+        }
+        ++done;
+    }
+    LookAtSlots();
+    Notice("The game loader's saves copied into \"" + in_use + "\" for " + Count(static_cast<std::size_t>(done), "user", "users"));
 }
 
 void App::BeginNewSlot(bool copy) {
@@ -862,7 +1605,7 @@ void App::MakeSlot(const std::string& name, bool copy) {
     if (!game) {
         return;
     }
-    const std::string from = SlotFolder(*game, SlotInUse()), to = SlotFolder(*game, name);
+    const std::string from = SlotDir(*game, SlotInUse()), to = SlotDir(*game, name);
     if (copy && IsFolder(from)) {
         copy_from = from;
         copy_to = to;
@@ -908,9 +1651,24 @@ void App::FinishCopy() {
 void App::UpdateSaves(const Input& in) {
     Game* game = Selected();
     const int slots = static_cast<int>(save_slots.size());
-    const int count = slots + 2;
+    const bool layered = game && StartsLayered(*game);
+    const int count = slots + (layered ? 3 : 2);
     if (in.b || !game) {
         mode = Mode::Sheet;
+        return;
+    }
+    if (in.a && layered && saves_cursor == slots + 2) {
+        const std::string in_use = SlotInUse();
+        const std::string from = IsFolder(SlotFolder(*game, in_use)) ? SlotFolder(*game, in_use) : SlotFolder(*game, "default");
+        if (!IsFolder(from)) {
+            Notice("The game loader has saved nothing of this game", true);
+        } else {
+            PutQuestion(Ask::UseLoaderSaves, "Use the game loader's saves?",
+                        "What the game loader saved (" + from + "/) is copied into the slot \"" + in_use +
+                            "\" for each user of the console, to go on from there through LayeredFS. A save of a user already in the slot is "
+                            "kept beside it as <user>.before-copy. The game loader's own stays as it is.",
+                        "Copy them", "Back");
+        }
         return;
     }
     if (in.up && saves_cursor > 0) {
@@ -935,7 +1693,7 @@ void App::UpdateSaves(const Input& in) {
         const std::string& slot = save_slots[saves_cursor];
         if (slot == "default") {
             Notice("The default slot isn't deleted from here", true);
-        } else if (!IsFolder(SlotFolder(*game, slot))) {
+        } else if (!IsFolder(SlotDir(*game, slot))) {
             Notice("There is nothing of \"" + slot + "\" on the card to delete", true);
         } else {
             ask_name = slot;
@@ -952,7 +1710,15 @@ void App::UpdateSaves(const Input& in) {
 
 std::vector<App::Row> App::SettingsRows() {
     std::vector<Row> rows;
-    rows.push_back({"Games folder", games_folder, "The folder of the card the NUP files are in. A opens the card's folders to pick one.", false});
+    rows.push_back({"Games folder", games_folder,
+                    "The folder of the card the games are in: NUP files, NSP files, and game folders unpacked for LayeredFS. A opens the "
+                    "card's folders to pick one.",
+                    false});
+    std::string start_help = "Through LayeredFS: a game runs in place of a title installed on the console, with its own code and graphics, "
+                             "as on its own console (kaiHEN 20261128.1 or later; a NUP file is unpacked once for it). With the game loader: "
+                             "a NUP file runs as before. A game's options can say otherwise for it. ";
+    start_help += lfs.usable ? "This kaiHEN has LayeredFS." : "Now: " + lfs.why;
+    rows.push_back({"Start games", start_layered ? "Through LayeredFS" : "With the game loader", start_help, true});
     rows.push_back({"Shelf", ShelfStyleName(static_cast<ShelfStyle>(style)), "How the games stand in the library. L and R change it from the library too.", true});
     rows.push_back({"Covers", covers_shown ? "Shown" : "Hidden", "Hidden, every game shows the icon its own file has.", true});
     rows.push_back({"Cases", cases ? "On" : "Off", "Covers stand as cases with a side to them, or as flat pictures.", true});
@@ -967,6 +1733,18 @@ std::vector<App::Row> App::SettingsRows() {
     rows.push_back({"Most the receiver takes", CapText(transfer_kbps),
                     "A card that chokes now and then is quicker at a pace it always keeps. No limit: as fast as the card writes.", true});
     rows.push_back({"Look for games again", "A", Count(games.size(), "game", "games") + " found in the games folder.", false});
+    std::size_t dups = 0;
+    std::uint64_t dup_size = 0;
+    for (const Game& g : games) {
+        for (const Game& d : g.dups) {
+            ++dups;
+            dup_size += d.size;
+        }
+    }
+    rows.push_back({"Check for duplicates", dups ? Count(dups, "file", "files") + ", " + HumanSize(dup_size) : "none",
+                    "NUP, NSP and game card files of games that are unpacked already for LayeredFS (here or in nx2-layered's /nx2/), "
+                    "which LayeredFS doesn't need: marked and deleted at once.",
+                    false});
     return rows;
 }
 
@@ -977,6 +1755,9 @@ void App::ChangeSetting(int row, int dir, bool press) {
             OpenPicker();
         }
         return;
+    case kSetStart:
+        start_layered = !start_layered;
+        break;
     case kSetShelf: {
         const int n = static_cast<int>(ShelfStyle::Count);
         style = (style + dir + n) % n;
@@ -1020,6 +1801,11 @@ void App::ChangeSetting(int row, int dir, bool press) {
         transfer_kbps = kCapChoices[std::clamp(at + dir, 0, n - 1)];
         break;
     }
+    case kSetDups:
+        if (press) {
+            OpenDups();
+        }
+        return;
     case kSetRescan:
         if (press) {
             std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
@@ -1209,6 +1995,15 @@ void App::Draw(Canvas& c) {
             break;
         case Mode::Health:
             DrawHealth(c);
+            break;
+        case Mode::Unpack:
+            DrawUnpack(c);
+            break;
+        case Mode::PickGame:
+            DrawPickGame(c);
+            break;
+        case Mode::Dups:
+            DrawDups(c);
             break;
         default:
             break;
@@ -1556,7 +2351,7 @@ void App::DrawSheet(Canvas& c) {
         {"Folder", folder + "/"},
         {"Log", there(folder + "/log.txt", "", "(none yet)")},
         {"Crash report", there(folder + "/crash.txt", "(a run ended badly: the file to send with a report)", "(none)")},
-        {"Saved data", there(SlotFolder(*game, SlotInUse()), "", "(none yet)")},
+        {"Saved data", there(SlotDir(*game, SlotInUse()), "", "(none yet)")},
         {"File", game->path + "   " + HumanSize(game->size)},
     };
     int fy = y + h - 102;
@@ -1567,8 +2362,13 @@ void App::DrawSheet(Canvas& c) {
         font.Draw(c, x + 34 + 130, fy, font.TruncateFront(value, 15, w - 68 - 130), 15, val_col);
         fy += 22;
     }
-    const bool opens = sheet_cursor == kSheetSaves || sheet_cursor == kSheetAdvanced || sheet_cursor == kSheetViewLog;
-    DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"X", "Check file"}, {"B", "Back"}});
+    const int id = sheet_cursor < static_cast<int>(rows.size()) ? rows[sheet_cursor].id : -1;
+    const bool opens = id == kSheetSaves || id == kSheetAdvanced || id == kSheetViewLog;
+    if (sheet_layered) {
+        DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"+", "Start it"}, {"B", "Back"}});
+    } else {
+        DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"X", "Check file"}, {"B", "Back"}});
+    }
 }
 
 void App::DrawHealth(Canvas& c) {
@@ -1959,10 +2759,54 @@ void App::DrawAsk(Canvas& c) {
         font.Draw(c, x + 32, ty, line, 18, kColText);
         ty += 25;
     }
-    const int total = PillWidth(font, "A", ask_yes) + 12 + PillWidth(font, "B", ask_no);
+    int total = PillWidth(font, "B", ask_no);
+    if (!ask_yes.empty()) {
+        total += PillWidth(font, "A", ask_yes) + 12;
+    }
+    if (!ask_x.empty()) {
+        total += PillWidth(font, "X", ask_x) + 12;
+    }
     int px = x + (w - total) / 2;
-    px += DrawPill(c, font, px, y + h - 56, "A", ask_yes, true) + 12;
+    if (!ask_yes.empty()) {
+        px += DrawPill(c, font, px, y + h - 56, "A", ask_yes, true) + 12;
+    }
+    if (!ask_x.empty()) {
+        px += DrawPill(c, font, px, y + h - 56, "X", ask_x, ask_yes.empty()) + 12;
+    }
     DrawPill(c, font, px, y + h - 56, "B", ask_no, false);
+}
+
+void App::DrawUnpack(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 860, x = (W - w) / 2, y = 150, h = 330;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    DrawGameHead(c, x, y, w, unpacking, "Unpacking for LayeredFS");
+    const Extract::Progress p = Extract::Look();
+    const double part = p.total ? std::min(1.0, static_cast<double>(p.done) / static_cast<double>(p.total)) : 0.0;
+    int ty = y + 96 + 46;
+    font.Draw(c, x + 34, ty, font.Truncate(p.stage, 20, w - 68), 20, kColText);
+    ty += 26;
+    const int bx = x + 34, bw = w - 68;
+    c.FillRoundRect(bx, ty, bw, 14, 7, kColRail);
+    if (part > 0.0) {
+        c.FillRoundRect(bx, ty, std::max(14, static_cast<int>(bw * part)), 14, 7, kColAccent);
+    }
+    ty += 44;
+    const float seconds = time - unpack_since;
+    std::string said = HumanSize(p.done) + " of " + HumanSize(p.total);
+    if (seconds > 2.0f && p.done) {
+        const double rate = static_cast<double>(p.done) / seconds;
+        said += "   " + Megabytes(rate) + "/s";
+        if (part > 0.02 && part < 1.0) {
+            const int left = static_cast<int>(static_cast<double>(p.total - std::min(p.total, p.done)) / rate);
+            said += "   about " + (left >= 60 ? std::to_string(left / 60) + " min" : std::to_string(left) + " s") + " left";
+        }
+    }
+    font.Draw(c, x + 34, ty, said, 17, kColTextDim);
+    ty += 30;
+    font.Draw(c, x + 34, ty, font.TruncateFront(unpack_into + "/", 15, w - 68), 15, kColTextDim);
+    DrawHints(c, {{"B", "Stop"}});
 }
 
 void App::DrawBusy(Canvas& c) {

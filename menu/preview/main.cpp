@@ -14,6 +14,7 @@
 // a sender: transfer_test.cpp.
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -61,7 +62,65 @@ bool AskText(const std::string&, const std::string&, std::string& out) {
     out = g_typed;
     return !g_typed.empty();
 }
+// (kaiHEN's LayeredFS is the console's: here it says it has it, and starts nothing)
+LayeredSupport LayeredFs() {
+    LayeredSupport s;
+    s.answered = s.usable = true;
+    s.protocol = 13;
+    return s;
+}
+bool PutBackLayered(std::string&) {
+    return true;
+}
+int StartLayered(const LayeredStart&, std::string& message) {
+    message = "Not on a PC.";
+    return -1;
+}
+bool EnlargeSave(std::string& message) {
+    message = "Not on a PC.";
+    return false;
+}
+std::vector<std::pair<std::string, std::string>> Users() {
+    return {{"0123456789abcdef0123456789abcdef", "Player"}};
+}
+void EndNow() {
+    std::exit(0);
+}
+std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int, int, std::uint64_t, bool) {
+    return {{0x0400F00000001000ull, "A native title"}};
+}
 } // namespace Platform
+
+// (unpacking is the console's too: zstd and its AES)
+namespace Extract {
+bool StartNup(const std::vector<Nup::Part>&, const std::string&, std::string& error) {
+    error = "not on a PC";
+    return false;
+}
+bool StartNsp(const std::string&, const std::string&, const std::string&, const std::string&, std::uint64_t, std::string& error) {
+    error = "not on a PC";
+    return false;
+}
+bool Games(const std::string&, const std::string&, std::vector<Title>&, std::string& error) {
+    error = "not on a PC";
+    return false;
+}
+Progress Look() {
+    return {};
+}
+void Cancel() {}
+void Clear() {}
+std::uint64_t FreeSpace(const std::string&) {
+    return 64ull << 30;
+}
+bool NupSize(const std::vector<Nup::Part>& parts, std::uint64_t& size, std::string&) {
+    size = 0;
+    for (const Nup::Part& p : parts) {
+        size += p.size;
+    }
+    return true;
+}
+} // namespace Extract
 
 namespace Transfer {
 void Start(const Tuning& tuning) {

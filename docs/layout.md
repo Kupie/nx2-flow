@@ -11,7 +11,12 @@ Two homebrew programs for a Switch 2, both in one folder of the card so that the
 
 ```
 /nx2-flow/menu.cfg                 the menu's settings, lines of key=value
-/nx2-flow/games/                   the NUP files (the default; menu.cfg's "games" names another folder)
+/nx2-flow/games/                   the games (the default; menu.cfg's "games" names another folder): NUP files, NSP files,
+                                   and game folders (below)
+/nx2-flow/.layered                 while a game is in a title's place through LayeredFS: what was moved, to put it back
+/nx2-flow/layered-restore.txt      what putting it back did, the last time
+/switch/prod.keys                  the console's keys, to unpack an NSP file (Lockpick_RCM writes them there). Read on the
+                                   console only
 /nx2-flow/covers/<ID>.jpg|png      a game's front cover;  covers/full/<ID>.jpg|png  the whole wrap
 /nx2-flow/covers/ids.txt           lines of <title id>=<GameTDB code>: which code a game's cover is filed under
 /nx2-flow/cache/                   the menu's own: what it read of each NUP file (library.txt) and the games' icons
@@ -19,6 +24,10 @@ Two homebrew programs for a Switch 2, both in one folder of the card so that the
 /nx2-flow/<title id>/              one game's folder, named by its title id (16 hex digits, lower case):
     save/                            its saved data: the slot named "default"
     saves/<slot>/                    its saved data, other slots: one folder each, named by the user
+    lfs-save/<user>/                 its saved data when it runs through LayeredFS, one folder for each user of the console
+    lfs-saves/<slot>/<user>/         the same, other slots (apart from the game loader's: the two are kept separately)
+    layered-log.txt                  what the last start through LayeredFS did
+    exefs_patches/                   (also copied to sdmc:/kaihen/exefs_patches/nx2-flow/ while it runs through LayeredFS)
     cache/<index>/                   its "cache storage", what a game keeps that it can make again: one folder for each
                                      index (four hex digits), apart from the saved data and the same for every slot
     log.txt  log.prev.txt  crash.txt the loader's log of the last run, of the one before, and a run that ended badly
@@ -37,11 +46,68 @@ Two homebrew programs for a Switch 2, both in one folder of the card so that the
 
 `<ID>` is the title id, or the code GameTDB names the game's cover by.
 
+## Starting a game through kaiHEN's LayeredFS
+
+kaiHEN 20261128.1 and later serve a game's code and files from the card in place of a title installed on the console (its
+LayeredFS: `sdmc:/kaihen/contents/<title's folder>/`). A game started that way runs with its own code, graphics driver and shaders,
+as on its own console. It is how games start by default (menu.cfg's `start`); a kaiHEN without LayeredFS (its protocol below 13,
+or LayeredFS off) starts NUP files with the game loader as before, and says so.
+
+The game is to be a **game folder**:
+
+```
+<games folder>/<name>/exefs/          its program: main, sdk, subsdk0.. (or exefs.nsp), and <name>.stub for a module it hasn't
+<games folder>/<name>/romfs.bin       its files as one RomFS image (or a romfs/ folder of loose files). Of 4 GB or more: an exFAT card
+<games folder>/<name>/info.txt        title_id, kind (1 compatibility mode, 2 native, 3 enhanced edition), title, publisher,
+                                      version, save, journal: lines of key=value. Optional (then main.npdm says the title id)
+<games folder>/<name>/icon.jpg        its icon (optional); control.nacp, its control data (optional)
+```
+
+nx2-layered's game folders (with its direct.txt) are taken as they are. The menu makes one:
+
+- of a **NUP file**, when it is first started this way: it asks first, unpacks it (the game and its updates' files laid over it;
+  added content isn't kept), and deletes the NUP file once the folder is whole;
+- of an **NSP file** (a game in the compatibility mode: it runs this way only), with `/switch/prod.keys`, and with its update's
+  NSP when it is beside it (its title id ends in 800). Both are deleted once the folder is whole;
+- of a **game card's dump (XCI)**, the same way (its "secure" partition's NCAs; an update on the same card is laid over the
+  game). A card of several games asks which one; such a dump is kept, so that its other games can be unpacked too.
+
+nx2-layered's game folders (`/nx2/<name>/`) are listed too, read where they are, with nx2-layered's own slots of saves
+(`save-lfs/`, `save-lfs-<N>/`: the slot named N). A NUP, NSP or game card's dump of a game whose folder is on the card already is
+listed with the folder, as one game: starting it asks whether to delete that file to keep room (X keeps it, and it isn't asked
+again: game.cfg's `keep_file=on`); where LayeredFS isn't to be used (a kaiHEN without it, or the game set to the game loader), its
+NUP file is what starts.
+
+A 32-bit game runs only in place of a 32-bit title with the same address space (read from each title's own main.npdm).
+
+Its saves through LayeredFS are one for each user, in slots apart from the game loader's (`lfs-save/`, `lfs-saves/<slot>/`): the
+slots screen works on these when the game starts this way, and can copy the game loader's saves of a game (earlier versions of
+nx2-flow) into the slot in use, for each user. When the title's save is smaller than the game asks, the menu says so: the game
+can be started all the same, or the title's save enlarged first (asked in red: it can't be undone; each save is copied to
+`/nx2/.donor-saves/<title>/before-enlarge/` first). When the title is a game card's that isn't in, the menu says what to do, and
+"Load settings" opens the game's options for its start through LayeredFS alone (+ starts it again).
+
+Starting it (lfs/lfs_run.c, after nx2-layered's launcher, whose code it shares):
+
+1. what an earlier start moved is put back (nx2-flow's `.layered`, and nx2-layered's `/nx2/.layered`);
+2. the title to run in place of is picked (game.cfg's `donor`): of the game's kind, the title the menu is opened over first;
+3. the game folder's exefs/ and romfs.bin are moved (renamed) into `sdmc:/kaihen/contents/<title's folder>/`, a folder of mods
+   the title had there set aside; the game's mod set is **copied** there as `romfs/` (loose files, which kaiHEN takes before
+   romfs.bin's; a set with a romfs/ folder in it, as Atmosphère's are, gives that folder; Code/ is the game loader's and isn't
+   copied), and its exefs_patches/ to `sdmc:/kaihen/exefs_patches/nx2-flow/`;
+4. the title's saves are copied to the card the first time (`sdmc:/nx2/.donor-saves/`, shared with nx2-layered), and each user's
+   is given the game's from `lfs-save/<user>/`;
+5. the system is asked to start the title, and the menu ends.
+
+The next start of nx2-flow puts it all back: the game folder's files moved home, the copies deleted, the game's saves copied to
+its slot and the title's own put back.
+
 ## menu.cfg
 
 | key | meaning |
 |---|---|
-| `games` | the folder the NUP files are in (`/nx2-flow/games` when absent) |
+| `games` | the folder the games are in (`/nx2-flow/games` when absent) |
+| `start` | `loader`: games start with the game loader; anything else: through kaiHEN's LayeredFS when it has it |
 | `style` | how the games stand on the shelf, by name (`Showroom` when absent) |
 | `covers` | `hidden`: every game shows its own icon; anything else: covers are shown |
 | `cases` | `off`: covers are flat pictures; anything else: they stand as cases |
@@ -68,6 +134,9 @@ Written by the menu, read by the loader. A key that is absent or empty means the
 | `room` | MB the loader keeps for itself while it opens the game (128 to 2048); what the game turns out not to need of it is given back to the game. **Advanced** | 1024 |
 | `modules` | `whole`: no module is merged with another; `merge`: all that may be are. **Advanced**, by hand: the menu has no row for it | merged only when the game needs the places |
 | `dlc` | `off`: the add-on content the NUP file holds is not given to the game. By hand: the menu has no row for it | given |
+| `start` | `layered` or `loader`: how a NUP file starts (a game folder and an NSP file start through LayeredFS only) | menu.cfg's |
+| `donor` | the title it runs in place of through LayeredFS: `current` (the title the menu is opened over), `random`, or a title id | automatic |
+| `self` | `off`: it never runs in place of its own installed copy | it may |
 
 The advanced ones are shown behind a warning: a wrong value keeps a game from starting. Removing the key puts it right again.
 The detailed log is not a key: it is the file `debug` in the game's folder.

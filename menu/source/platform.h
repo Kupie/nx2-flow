@@ -5,11 +5,53 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "diagnostics.h"
 
 namespace Platform {
+
+/// What kaiHEN says of its LayeredFS (lfs/lfs_run.h): whether games can be started through it, and why not.
+struct LayeredSupport {
+    bool answered{}; // kaiHEN answered.
+    bool usable{};
+    int protocol{};  // Its protocol's version (13 and later have LayeredFS).
+    std::string why; // When not usable.
+};
+LayeredSupport LayeredFs();
+
+/// What an earlier start through LayeredFS moved, put back. False, with `message`, when not all of it could be.
+bool PutBackLayered(std::string& message);
+
+/// A game to start through LayeredFS (lfs/lfs_run.h's LfsGame), with the card's paths as the C library takes them.
+struct LayeredStart {
+    std::string home, data, saves, mods, name;
+    std::uint64_t title{};
+    int kind{};
+    int aspace{-1};         // a 32-bit game's address space; -1 not known
+    std::uint64_t save{}, journal{};
+    int mode{};             // 0 automatic, 1 the title the menu is opened over, 2 at random, 3 `chosen`
+    std::uint64_t chosen{};
+    bool self{true};
+    bool warned{};
+    bool bits_ok{};
+};
+/// 0: the title is starting, the menu is to end at once; 1: set up, it is to be started from HOME (`message`); 2: the title's
+/// save is smaller than the game's (`message`; again with `warned` to go on); -1: not started (`message`).
+int StartLayered(const LayeredStart& start, std::string& message);
+/// The save of the title the last start found too small (StartLayered's 2), made as large as the game asks, each copied to
+/// the card first. False, with `message`, when not every one could be.
+bool EnlargeSave(std::string& message);
+/// The console's users: their ids as a save folder names them (32 hex digits), and their names.
+std::vector<std::pair<std::string, std::string>> Users();
+/// Ends the menu at once, after a start through LayeredFS (the system is starting the title).
+[[noreturn]] void EndNow();
+
+/// The titles a game of this kind can run in place of: id and name.
+std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int kind, int aspace, std::uint64_t game, bool self);
 
 /// Snapshot of the active host title (Program ID, memory, remote GPU memory, SysRes, applet mode).
 Flow::HostInfo QueryHost();

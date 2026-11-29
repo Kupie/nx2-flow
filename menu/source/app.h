@@ -11,12 +11,14 @@
 #include <vector>
 
 #include "diagnostics.h"
+#include "extract.h"
 #include "library.h"
 #include "nup_health.h"
+#include "platform.h"
 
 namespace Flow {
 
-inline constexpr const char* kVersion = "0.2.6";
+inline constexpr const char* kVersion = "0.3.0";
 
 /// What was pressed since the last frame (a direction held repeats: the caller sees to it).
 struct Input {
@@ -45,9 +47,10 @@ public:
     float FramePause() const;
 
 private:
-    enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health };
-    /// A question put to the user over whatever is on screen, and what a yes does.
-    enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning };
+    enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups };
+    /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
+    enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
+                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure };
 
     struct Row {
         std::string label;
@@ -55,6 +58,7 @@ private:
         std::string help;
         bool arrows{}; // Left and right change it.
         bool check{};  // Marked as the one in use.
+        int id{-1};    // Which row it is (a game's options: SheetRow), where some are left out.
     };
 
     void LoadSettings();
@@ -77,6 +81,32 @@ private:
     Request BuildLaunchRequest(const Game& game) const;
     void BeginHealthCheck();
     void FinishHealthCheck();
+
+    // Starting a game through kaiHEN's LayeredFS, and unpacking one for it.
+    /// Whether the game is to start through LayeredFS (its settings, else the menu's; a game folder and an NSP always are).
+    bool StartsLayered(const Game& game) const;
+    /// A press of A on the shelf: the game started, or what it needs first asked.
+    Request StartGame(Game& game);
+    Platform::LayeredStart LayeredFor(const Game& game) const;
+    void DoLayeredStart();
+    void AskUnpack(const Game& game);
+    void BeginUnpack();
+    void UpdateUnpack(const Input& in);
+    void FinishUnpack(const Extract::Progress& p);
+    void DrawUnpack(SwitchFrontend::Ui::Canvas& c);
+    void LookAtDonors();
+    void UpdatePickGame(const Input& in);
+    void DrawPickGame(SwitchFrontend::Ui::Canvas& c);
+    /// A game's slots of saved data as its start has them: the game loader's (save/, saves/<slot>/), or LayeredFS's
+    /// (lfs-save/, lfs-saves/<slot>/, a folder for each user in each).
+    std::string SlotDir(const Game& game, const std::string& slot) const;
+    std::vector<std::string> SlotNames(const Game& game) const;
+    void UseLoaderSaves();
+    // The duplicates screen (the settings): the files of games that are unpacked already, to mark and delete.
+    void OpenDups();
+    void UpdateDups(const Input& in);
+    void DrawDups(SwitchFrontend::Ui::Canvas& c);
+    void DeleteMarked();
 
     void OpenSheet();
     void OpenLogViewer(bool crash);
@@ -165,6 +195,7 @@ private:
     // The question on screen, if any.
     Ask ask{Ask::None};
     std::string ask_title, ask_text, ask_yes, ask_no;
+    std::string ask_x; // A third answer, X: empty when there is none.
     bool ask_warning{};
     std::string ask_name; // The slot it is about.
     bool ask_copy{};
@@ -196,6 +227,36 @@ private:
 
     // Active host diagnostics (queried once at startup).
     HostInfo host;
+
+    // kaiHEN's LayeredFS (asked once at startup), and menu.cfg's "start": games start through it, or with the game loader.
+    Platform::LayeredSupport lfs;
+    bool start_layered{true};
+    // The titles the game whose options are open can run in place of (asked when they are opened).
+    std::vector<std::pair<std::uint64_t, std::string>> donors;
+    bool donors_asked{};
+    // A start through LayeredFS about to be made: on the frame after the one that says so.
+    bool layered_pending{};
+    bool enlarge_pending{}; // The title's save is to be enlarged first (asked, in red).
+    Platform::LayeredStart layered_start;
+    // A game being unpacked: a copy of it as it was listed, and the folder made of it.
+    Game unpacking;
+    std::string unpack_into;
+    float unpack_since{};
+    // A game card's dump of several games: which one is unpacked (0: not chosen yet), how many it has, and the list to choose from.
+    std::uint64_t unpack_want{};
+    int unpack_games{1};
+    std::vector<Extract::Title> pick_games;
+    int pick_cursor{};
+    // The game's options shown for its start through LayeredFS only (from the game card message).
+    bool sheet_layered{};
+    // The duplicates screen: each file, the game folder it repeats, whether it is marked.
+    struct Dup {
+        Game file;
+        std::string folder;
+        bool marked{};
+    };
+    std::vector<Dup> dup_list;
+    int dup_cursor{};
 
     // In-app crash.txt / log.txt tail viewer.
     std::string log_card_path;

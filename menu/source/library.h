@@ -50,6 +50,24 @@ struct Game {
         std::uint64_t size{};
     };
 
+    /// What the game is on the card:
+    ///   Nup     a NUP container (whole or in parts): the game loader runs it, or it is unpacked into a game folder for LayeredFS;
+    ///   Nsp     an NSP file: it is unpacked into a game folder (with the console's keys), and runs through LayeredFS only;
+    ///   Folder  a game folder (extract.h): exefs/ (or exefs.nsp) and romfs.bin (or romfs/), as kaiHEN's LayeredFS takes them,
+    ///           unpacked here or copied from a computer. It runs through LayeredFS only.
+    enum class Form { Nup, Nsp, Folder };
+    Form form{Form::Nup};
+    int kind{};                   // 1 a compatibility-mode game, 2 a native game, 3 an enhanced edition, 4 a 32-bit
+                                  // compatibility-mode game; 0 not known yet.
+    int aspace{-1};               // A 32-bit game's address space (its main.npdm's flags, bits 1-3); -1 not known.
+    std::uint64_t save_size{};    // A user's save, and its journal, as the game asks (its control data); 0 when not known.
+    std::uint64_t journal_size{};
+    std::string update;           // Nsp: its update's NSP beside it (a path of the card), when there is one.
+    // Folder: the same game's NUP, NSP or game card's dump, also on the card (listed with it, not by itself): to be deleted
+    // when the user says so, or (a NUP) run by the game loader where LayeredFS can't be used.
+    std::vector<Game> dups;
+    bool Nx2Layered() const { return form == Form::Folder && path.rfind("/nx2/", 0) == 0; } // nx2-layered's own folder
+
     // The container, as a path of the card: what the game loader is given to run it, and what
     // the game is known by here. A whole file; of a container cut in parts, the first part, or
     // the folder when the parts have no name of their own ("00", "01": the folder is the game).
@@ -76,6 +94,12 @@ struct Game {
         return std::string{kHome} + "/" + id;
     }
 };
+
+/// Whether a folder is a game folder: its program (exefs/main, or exefs.nsp) and its files (romfs.bin, or romfs/).
+bool IsGameFolder(const std::string& card_path);
+
+/// A game folder's name for a game: its title made fit for a folder of the card, or `fallback` when nothing of it is left.
+std::string FolderNameFor(const std::string& title, const std::string& fallback);
 
 /// The games of a folder and of the folders in it (a few levels down), by title. What was read
 /// of each container is kept in a small file under kCache, by the container's name, size and

@@ -17,9 +17,9 @@ $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/de
 endif
 
 TARGET   := nx2-flow
-VERSION  := 0.2.6
+VERSION  := 0.3.0
 OUT      := out
-SOURCES  := app covers diagnostics images library nup transfer nup_health main_switch
+SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch
 # The rules for a NUP file kept in parts are the game loader's own header: one place for both.
 PARTS    := ../loader/runtime
 HEADERS  := $(wildcard source/*.h) $(PARTS)/nupparts.h $(PARTS)/nup_title.h
@@ -35,7 +35,24 @@ LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 CXXFLAGS := -g -O2 -Wall -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDES) -std=gnu++20 -fno-rtti -fno-exceptions
 LDFLAGS  := -specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(OUT)/$(TARGET).map
 TOOLS    := $(DEVKITPRO)/tools/bin
-OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o)
+# The console's own C: a game started through kaiHEN's LayeredFS (source/lfs/, shared with nx2-layered), and the zstd that
+# unpacks a NUP file's game into a folder for it (the game loader's copy).
+ZSTD     := ../loader/third_party/zstd
+ZSTD_C   := common/entropy_common common/error_private common/fse_decompress common/zstd_common common/xxhash \
+            decompress/huf_decompress decompress/zstd_ddict decompress/zstd_decompress decompress/zstd_decompress_block
+CFLAGS   := -g -O2 -Wall -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDES) -std=gnu11 -DZSTD_DISABLE_ASM -DXXH_NAMESPACE=ZSTD_
+OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o) $(OUT)/lfs_run.o $(foreach z,$(ZSTD_C),$(OUT)/zstd/$(z).o)
+HEADERS  += $(wildcard source/lfs/*.h)
+.DEFAULT_GOAL := all
+
+$(OUT)/extract.o: CXXFLAGS += -I$(ZSTD)
+
+$(OUT)/lfs_run.o: source/lfs/lfs_run.c $(wildcard source/lfs/*.h) | $(OUT)
+	$(CC) $(CFLAGS) -Wno-format-truncation -c $< -o $@
+
+$(OUT)/zstd/%.o: $(ZSTD)/%.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ZSTD) -I$(ZSTD)/common -c $< -o $@
 
 # The preview is built by the PC's own compiler, which is not the one the rules above set CXX to.
 HOSTCXX  ?= g++

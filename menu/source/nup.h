@@ -33,6 +33,7 @@ struct Info {
     std::string publisher;
     std::string display_version;   // Of the newest update, or the game's.
     std::vector<std::uint8_t> icon; // A JPEG; empty when there is none.
+    std::vector<std::uint8_t> nacp; // The newest package's control data; empty when none gives it.
     bool container{};              // It begins as a container does (whatever else is wrong with it).
 };
 
@@ -73,6 +74,20 @@ bool NamelessPart(const std::string& name);
 bool Read(const std::string& path, Info& out, std::string& error);
 /// The same of a container in parts.
 bool Read(const std::vector<Part>& parts, Info& out, std::string& error);
+
+/// A container's bytes, whichever of its parts they are in (a whole file is one part).
+class Reader {
+public:
+    explicit Reader(std::vector<Part> parts);
+    ~Reader();
+    Reader(const Reader&) = delete;
+    Reader& operator=(const Reader&) = delete;
+    bool ReadAt(std::uint64_t at, void* to, std::size_t size);
+
+private:
+    struct Impl;
+    Impl* impl;
+};
 
 /// Extracts title, publisher (the first language that has one) and display version from a
 /// control.nacp blob, filling only fields that are currently empty. Supports uncompressed

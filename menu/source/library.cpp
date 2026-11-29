@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -194,13 +195,34 @@ struct Find {
     std::string own_folder; // The folder that was listed as this game, as a path of the card.
 };
 
+/// A game that isn't a NUP container: a game folder, or an NSP file (a path of the card).
+struct Other {
+    std::string path;
+    bool folder{};
+};
+
+bool EndsWith(const std::string& name, const char* end) {
+    const std::size_t n = std::strlen(end);
+    return name.size() > n && Lower(name.substr(name.size() - n)) == end;
+}
+
 /// The containers in a folder and, `deeper` levels down, in the folders in it that aren't one
 /// themselves. What a container is, whole or in parts, is for Nup::Entry to say.
 /// taken: the files of the containers found until now (a part is listed once, with its first).
-void FindGames(const std::string& folder, int deeper, bool nameless_asked, std::vector<Find>& out, std::set<std::string>& taken) {
+/// others: the game folders and NSP files met on the way.
+void FindGames(const std::string& folder, int deeper, bool nameless_asked, std::vector<Find>& out, std::set<std::string>& taken,
+               std::vector<Other>* others = nullptr) {
     std::vector<std::string> files;
     const std::vector<std::string> folders = ListFolders(folder, &files);
     const std::string dir = OnCard(folder);
+    const std::string here = folder == "/" ? std::string{} : folder;
+    if (others) {
+        for (const std::string& file : files) {
+            if (EndsWith(file, ".nsp") || EndsWith(file, ".xci")) {
+                others->push_back({here + "/" + file, false});
+            }
+        }
+    }
     const auto take = [&](Find& one) {
         if (taken.count(one.found.parts[0].path) != 0) {
             return;
@@ -229,13 +251,19 @@ void FindGames(const std::string& folder, int deeper, bool nameless_asked, std::
         if (name[0] == '.' || inside == kCovers || inside == kCache) {
             continue; // (hidden, or the menu's own pictures: no game is there)
         }
+        if (IsGameFolder(inside)) {
+            if (others) {
+                others->push_back({inside, true});
+            }
+            continue;
+        }
         Find one;
         const int n = Nup::Entry(dir, name, true, one.found);
         if (n > 0) {
             one.own_folder = inside;
             take(one);
         } else if (n < 0 && deeper > 0) {
-            FindGames(inside, deeper - 1, true, out, taken);
+            FindGames(inside, deeper - 1, true, out, taken, others);
         }
     }
 }
@@ -245,13 +273,229 @@ std::string CardPath(const std::string& path) {
     return path.substr(g_root.size());
 }
 
+std::uint32_t Le32(const unsigned char* p) {
+    return static_cast<std::uint32_t>(p[0]) | static_cast<std::uint32_t>(p[1]) << 8 | static_cast<std::uint32_t>(p[2]) << 16 |
+           static_cast<std::uint32_t>(p[3]) << 24;
+}
+
+std::vector<unsigned char> ReadSmall(const std::string& path, std::size_t most) {
+    std::vector<unsigned char> out;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+        out.resize(most);
+        out.resize(std::fread(out.data(), 1, most, f));
+        std::fclose(f);
+    }
+    return out;
+}
+
+/// The program's number in a main.npdm, or 0.
+std::uint64_t NpdmId(const std::vector<unsigned char>& npdm) {
+    if (npdm.size() < 0x80 || std::memcmp(npdm.data(), "META", 4) != 0) {
+        return 0;
+    }
+    const std::uint32_t at = Le32(npdm.data() + 0x70);
+    if (at + 0x18ull > npdm.size() || std::memcmp(npdm.data() + at, "ACI0", 4) != 0) {
+        return 0;
+    }
+    return Le32(npdm.data() + at + 0x10) | static_cast<std::uint64_t>(Le32(npdm.data() + at + 0x14)) << 32;
+}
+
+/// A title id written in a file's name as "[0100ABCD12345000]", or 0.
+std::uint64_t IdInName(const std::string& name) {
+    for (std::size_t at = name.find('['); at != std::string::npos; at = name.find('[', at + 1)) {
+        if (at + 17 < name.size() && name[at + 17] == ']') {
+            const std::string hex = name.substr(at + 1, 16);
+            if (hex.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) {
+                return std::strtoull(hex.c_str(), nullptr, 16);
+            }
+        }
+    }
+    return 0;
+}
+
+/// A file's name without its ending and the tags in brackets ("Game [0100...][v0].nsp" -> "Game").
+std::string PlainName(std::string name) {
+    if (const std::size_t dot = name.rfind('.'); dot != std::string::npos) {
+        name.resize(dot);
+    }
+    for (std::size_t a = name.find_first_of("[("); a != std::string::npos; a = name.find_first_of("[(")) {
+        const std::size_t b = name.find_first_of("])", a);
+        if (b == std::string::npos) {
+            break;
+        }
+        name.erase(a, b - a + 1);
+    }
+    return Trim(name);
+}
+
+/// A game folder, as the shelf shows it: info.txt (nx2-flow's), else direct.txt (nx2-layered's), else its program and name.
+Game ReadFolderGame(const std::string& card_path) {
+    Game game;
+    game.form = Game::Form::Folder;
+    game.path = card_path;
+    game.file = card_path.substr(card_path.rfind('/') + 1);
+    game.own_folder = card_path;
+    const Settings info = ReadSettings(card_path + "/info.txt");
+    const auto get = [&](const char* key) {
+        const auto it = info.find(key);
+        return it == info.end() ? std::string{} : it->second;
+    };
+    game.title_id = std::strtoull(get("title_id").c_str(), nullptr, 16);
+    game.kind = std::atoi(get("kind").c_str());
+    game.title = get("title");
+    game.publisher = get("publisher");
+    game.version = get("version");
+    game.save_size = std::strtoull(get("save").c_str(), nullptr, 10);
+    game.journal_size = std::strtoull(get("journal").c_str(), nullptr, 10);
+    if (const std::string a = get("aspace"); !a.empty()) {
+        game.aspace = std::atoi(a.c_str());
+    }
+    if (!game.title_id) {
+        // (nx2-layered's own folder: "<title id> <kind> <name>", then "save <size> <journal>")
+        if (std::FILE* f = std::fopen(OnCard(card_path + "/direct.txt").c_str(), "rb")) {
+            char line[512] = {};
+            unsigned long long id = 0, save = 0, journal = 0;
+            int kind = 0;
+            if (std::fgets(line, sizeof line, f)) {
+                char name[400] = {};
+                if (std::sscanf(line, "%llx %d %399[^\r\n]", &id, &kind, name) >= 2) {
+                    game.title_id = id;
+                    game.kind = kind;
+                    if (game.title.empty()) {
+                        game.title = name;
+                    }
+                }
+            }
+            if (std::fgets(line, sizeof line, f) && std::sscanf(line, "save %llu %llu", &save, &journal) == 2) {
+                game.save_size = save;
+                game.journal_size = journal;
+            }
+            int aspace = -1;
+            if (std::fgets(line, sizeof line, f) && std::sscanf(line, "aspace %d", &aspace) == 1) {
+                game.aspace = aspace;
+            }
+            std::fclose(f);
+        }
+    }
+    const std::vector<unsigned char> npdm = ReadSmall(OnCard(card_path + "/exefs/main.npdm"), 1 << 16);
+    if (!game.title_id) {
+        game.title_id = NpdmId(npdm);
+    }
+    // (its program's own word: a 32-bit game, whatever else was said, runs only in place of a 32-bit title)
+    if (npdm.size() > 0x0C && std::memcmp(npdm.data(), "META", 4) == 0 && !(npdm[0x0C] & 1)) {
+        game.kind = 4;
+        game.aspace = (npdm[0x0C] >> 1) & 7;
+    }
+    if (game.title_id) {
+        game.id = Hex16(game.title_id);
+    } else {
+        game.error = "its title id isn't known: it has no info.txt and no exefs/main.npdm";
+    }
+    if (game.kind == 0 && game.title_id) {
+        // (not said: a 04 id is a native game's; a 01 one is taken as a compatibility-mode game's, which a Switch 2 Edition's
+        // folder made by hand would be wrong about: its info.txt is to say kind=3)
+        game.kind = (game.title_id >> 56) == 0x04 ? 2 : 1;
+    }
+    if (game.title.empty()) {
+        game.title = PlainName(game.file + ".x");
+    }
+    if (!game.id.empty() && Exists(card_path + "/icon.jpg") && !Exists(std::string{kCache} + "/" + game.id + ".jpg")) {
+        const std::vector<unsigned char> icon = ReadSmall(OnCard(card_path + "/icon.jpg"), 1 << 20);
+        MakeFolders(kCache);
+        if (std::FILE* out = std::fopen(OnCard(std::string{kCache} + "/" + game.id + ".jpg").c_str(), "wb")) {
+            std::fwrite(icon.data(), 1, icon.size(), out);
+            std::fclose(out);
+        }
+    }
+    struct stat st;
+    if (stat(OnCard(card_path + "/romfs.bin").c_str(), &st) == 0) {
+        game.size = static_cast<std::uint64_t>(st.st_size);
+        game.mtime = st.st_mtime;
+    }
+    game.note = "Ready for LayeredFS";
+    return game;
+}
+
+/// An NSP file, as the shelf shows it: its title id from its ticket's name (or from its own name), its name from its file's.
+Game ReadNspGame(const std::string& card_path) {
+    Game game;
+    game.form = Game::Form::Nsp;
+    game.path = card_path;
+    game.file = card_path.substr(card_path.rfind('/') + 1);
+    game.parts.push_back({card_path, 0});
+    struct stat st;
+    if (stat(OnCard(card_path).c_str(), &st) == 0) {
+        game.size = static_cast<std::uint64_t>(st.st_size);
+        game.parts[0].size = game.size;
+        game.mtime = st.st_mtime;
+    }
+    // the PFS0's names: "<rights id>.tik", whose first 16 digits are the title's
+    const std::vector<unsigned char> head = ReadSmall(OnCard(card_path), 0x10000);
+    if (head.size() >= 0x104 && std::memcmp(head.data() + 0x100, "HEAD", 4) == 0) {
+        // a game card's dump (XCI): which game (or games) it holds is read when it is unpacked, with the keys
+        game.note = "Game card dump: unpacked for LayeredFS";
+    } else if (head.size() >= 16 && std::memcmp(head.data(), "PFS0", 4) == 0) {
+        const std::uint32_t n = Le32(head.data() + 4), strsize = Le32(head.data() + 8);
+        const std::size_t names = 16 + 24 * static_cast<std::size_t>(n);
+        if (n < 1024 && names + strsize <= head.size()) {
+            for (std::size_t at = names; at < names + strsize;) {
+                const std::string name{reinterpret_cast<const char*>(head.data() + at)};
+                if (name.size() == 36 && EndsWith(name, ".tik")) {
+                    game.title_id = std::strtoull(name.substr(0, 16).c_str(), nullptr, 16);
+                }
+                at += name.size() + 1;
+            }
+        } else {
+            game.error = "it isn't an NSP file this reads";
+        }
+    } else {
+        game.error = "it isn't an NSP file (no PFS0 header)";
+    }
+    if (!game.title_id) {
+        game.title_id = IdInName(game.file);
+    }
+    if (game.title_id) {
+        game.id = Hex16(game.title_id);
+    }
+    game.kind = 1; // (an NSP is a Switch game's: it runs in the compatibility mode)
+    game.title = PlainName(game.file);
+    if (game.note.empty()) {
+        game.note = "NSP: unpacked for LayeredFS";
+    }
+    return game;
+}
+
 } // namespace
+
+bool IsGameFolder(const std::string& card_path) {
+    return (Exists(card_path + "/exefs/main") || Exists(card_path + "/exefs.nsp")) &&
+           (Exists(card_path + "/romfs.bin") || IsFolder(card_path + "/romfs"));
+}
+
+std::string FolderNameFor(const std::string& title, const std::string& fallback) {
+    std::string name;
+    for (const char ch : title) {
+        const bool bad = static_cast<unsigned char>(ch) < 0x20 || std::strchr("\\/:*?\"<>|", ch) != nullptr;
+        if (!bad && name.size() < 80) {
+            name += ch;
+        }
+    }
+    name = Trim(name);
+    while (!name.empty() && (name.back() == '.' || name.back() == ' ')) {
+        name.pop_back();
+    }
+    while (!name.empty() && (name[0] == '.' || name[0] == ' ')) {
+        name.erase(0, 1);
+    }
+    return name.empty() ? fallback : name;
+}
 
 int CountGames(const std::string& card_path) {
     std::vector<Find> finds;
     std::set<std::string> taken;
-    FindGames(card_path.empty() ? "/" : card_path, 0, false, finds, taken);
-    int count = 0;
+    std::vector<Other> others;
+    FindGames(card_path.empty() ? "/" : card_path, 0, false, finds, taken, &others);
+    int count = static_cast<int>(others.size());
     for (const Find& find : finds) {
         // (as ScanGames has it: files that only look like parts count when they are a container)
         Nup::Info info;
@@ -276,7 +520,8 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
     std::vector<Game> games;
     std::vector<Find> finds;
     std::set<std::string> taken;
-    FindGames(games_folder, kDeepest, false, finds, taken);
+    std::vector<Other> others;
+    FindGames(games_folder, kDeepest, false, finds, taken, &others);
 
     // What was read before: a line for each container (name, size, time, then what it said).
     const std::string cache_path = std::string{kCache} + "/library.txt";
@@ -369,7 +614,52 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
             game.title = find.found.name.empty() ? game.file : find.found.name;
         }
         lines.push_back({game.path, size_text, time_text, game.id, game.title, game.publisher, game.version, game.note, game.error});
+        // (a NUP holds a native game or an enhanced edition: which, is told by its id; told for sure once it is unpacked)
+        game.kind = game.title_id == 0 ? 0 : (game.title_id >> 56) == 0x04 ? 2 : 3;
         games.push_back(std::move(game));
+    }
+    // the game folders and the NSP files; an NSP that is an update (its id ends 800) goes with its game's, when that is here
+    std::vector<Game> nsps;
+    for (const Other& other : others) {
+        if (other.folder) {
+            games.push_back(ReadFolderGame(other.path));
+        } else {
+            nsps.push_back(ReadNspGame(other.path));
+        }
+    }
+    for (Game& nsp : nsps) {
+        if ((nsp.title_id & 0xFFF) != 0x800) {
+            continue;
+        }
+        for (Game& base : nsps) {
+            if (base.title_id && base.title_id == (nsp.title_id & ~0xFFFull) && (base.update.empty() || base.update < nsp.path)) {
+                base.update = nsp.path; // (the last by name, of several: the newest, as such files are named)
+                nsp.title_id = 0;       // (taken: not listed by itself)
+            }
+        }
+    }
+    // nx2-layered's game folders (/nx2/<name>/: exefs/ and romfs.bin, direct.txt), read where they are
+    if (games_folder != "/nx2") {
+        for (const std::string& name : ListFolders("/nx2")) {
+            const std::string at = "/nx2/" + name;
+            if (name[0] != '.' && IsGameFolder(at)) {
+                games.push_back(ReadFolderGame(at));
+            }
+        }
+    }
+    for (Game& nsp : nsps) {
+        if (!nsp.update.empty()) {
+            nsp.note = "NSP and its update: unpacked for LayeredFS";
+        }
+        if ((nsp.title_id & 0xFFF) == 0x800) {
+            nsp.error = "it is an update: put its game's NSP beside it";
+        }
+        if (nsp.title_id != 0 || !nsp.error.empty() || nsp.id.empty()) {
+            if (nsp.id.empty() && nsp.error.empty() && nsp.note.rfind("NSP", 0) == 0) {
+                nsp.note = "NSP: unpacked for LayeredFS (its title id is told then)";
+            }
+            games.push_back(std::move(nsp));
+        }
     }
     if (changed || lines.size() != known.size()) {
         MakeFolders(kCache);
@@ -383,6 +673,29 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
             std::fclose(f);
         }
     }
+    // One entry for one game: a NUP, NSP or game card's dump of a game whose folder is here already goes with the folder
+    // (the first of them, when there are several), to be deleted when the user says so.
+    for (Game& folder : games) {
+        if (folder.form != Game::Form::Folder || !folder.title_id) {
+            continue;
+        }
+        for (Game& other : games) {
+            if (other.form != Game::Form::Folder && other.title_id && other.error.empty() &&
+                (other.title_id & ~0xFFFull) == (folder.title_id & ~0xFFFull)) {
+                folder.dups.push_back(other);
+                other.title_id = ~0ull; // (taken: dropped below)
+            }
+        }
+        if (!folder.dups.empty()) {
+            std::uint64_t size = 0;
+            for (const Game& d : folder.dups) {
+                size += d.size;
+            }
+            folder.note += "; also as " + std::string{folder.dups[0].form == Game::Form::Nup ? "a NUP file" : "an NSP file"} + " (" +
+                           HumanSize(size) + ")";
+        }
+    }
+    games.erase(std::remove_if(games.begin(), games.end(), [](const Game& g) { return g.title_id == ~0ull; }), games.end());
     std::sort(games.begin(), games.end(), [](const Game& a, const Game& b) {
         const std::string x = Lower(a.title), y = Lower(b.title);
         return x != y ? x < y : a.file < b.file;

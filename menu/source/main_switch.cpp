@@ -18,6 +18,7 @@
 #include <switch.h>
 
 #include "app.h"
+#include "lfs/lfs_run.h"
 #include "platform.h"
 #include "transfer.h"
 
@@ -321,6 +322,93 @@ void KeepAwake(bool on) {
     appletSetAutoSleepDisabled(on);
 }
 
+LayeredSupport LayeredFs() {
+    LfsSupport s;
+    lfs_support(&s);
+    LayeredSupport out;
+    out.answered = s.answered != 0;
+    out.usable = s.usable != 0;
+    out.protocol = s.protocol;
+    out.why = s.why;
+    return out;
+}
+
+bool PutBackLayered(std::string& message) {
+    char msg[600];
+    const bool ok = lfs_put_back(msg, sizeof msg) == 0;
+    message = msg;
+    return ok;
+}
+
+int StartLayered(const LayeredStart& start, std::string& message) {
+    LfsGame g{};
+    g.home = start.home.c_str();
+    g.data = start.data.c_str();
+    g.saves = start.saves.c_str();
+    g.mods = start.mods.empty() ? nullptr : start.mods.c_str();
+    g.name = start.name.c_str();
+    g.title = start.title;
+    g.kind = start.kind;
+    g.aspace = start.aspace;
+    g.save = start.save;
+    g.journal = start.journal;
+    g.mode = start.mode;
+    g.chosen = start.chosen;
+    g.self = start.self ? 1 : 0;
+    g.warned = start.warned ? 1 : 0;
+    g.bits_ok = start.bits_ok ? 1 : 0;
+    static char msg[1400];
+    const int rc = lfs_launch(&g, msg, sizeof msg);
+    message = msg;
+    return rc;
+}
+
+bool EnlargeSave(std::string& message) {
+    static char msg[700];
+    const bool ok = lfs_enlarge(msg, sizeof msg) == 0;
+    message = msg;
+    return ok;
+}
+
+std::vector<std::pair<std::string, std::string>> Users() {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (R_FAILED(accountInitialize(AccountServiceType_Application))) {
+        return out;
+    }
+    AccountUid uids[ACC_USER_LIST_SIZE];
+    s32 n = 0;
+    if (R_SUCCEEDED(accountListAllUsers(uids, ACC_USER_LIST_SIZE, &n))) {
+        for (s32 k = 0; k < n; ++k) {
+            char id[40];
+            std::snprintf(id, sizeof id, "%016llx%016llx", static_cast<unsigned long long>(uids[k].uid[1]),
+                          static_cast<unsigned long long>(uids[k].uid[0]));
+            std::string name = id;
+            AccountProfile profile;
+            if (R_SUCCEEDED(accountGetProfile(&profile, uids[k]))) {
+                AccountProfileBase base{};
+                if (R_SUCCEEDED(accountProfileGet(&profile, nullptr, &base))) {
+                    name = base.nickname;
+                }
+                accountProfileClose(&profile);
+            }
+            out.emplace_back(id, name);
+        }
+    }
+    accountExit();
+    return out;
+}
+
+std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int kind, int aspace, std::uint64_t game, bool self) {
+    static uint64_t ids[256];
+    static char names[256][80];
+    std::vector<std::pair<std::uint64_t, std::string>> out;
+    const int n = lfs_titles(kind, aspace, game, self ? 1 : 0, ids, names, 256);
+    for (int k = 0; k < n; ++k) {
+        out.emplace_back(ids[k], names[k]);
+    }
+    return out;
+}
+
 bool AskText(const std::string& what_for, const std::string& initial, std::string& out) {
     SwkbdConfig keyboard;
     if (R_FAILED(swkbdCreate(&keyboard, 0))) {
@@ -408,6 +496,21 @@ void Say(Framebuffer& fb, Canvas& canvas, PadState& pad, const std::string& text
 
 } // namespace
 
+namespace {
+Framebuffer* g_fb;
+} // namespace
+
+// (as nx2-layered's programs end once the system is asked to start the title: at once, not back to the homebrew loader, which
+// would start its menu again under a title that is about to be closed)
+void Platform::EndNow() {
+    Transfer::Stop();
+    if (g_fb) {
+        framebufferClose(g_fb);
+    }
+    svcExitProcess();
+    __builtin_unreachable();
+}
+
 int main(int, char**) {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad;
@@ -416,6 +519,7 @@ int main(int, char**) {
     Framebuffer fb;
     framebufferCreate(&fb, nwindowGetDefault(), kPanelW, kPanelH, PIXEL_FORMAT_RGBA_8888, 2);
     framebufferMakeLinear(&fb);
+    g_fb = &fb;
 
     Flow::SetCardRoot("sdmc:");
     auto canvas = std::make_unique<Canvas>();
