@@ -100,6 +100,8 @@ knows the game as that title, so:
   copy a game's saves of the game loader (earlier versions) into a slot, for each user.
 - **Mods** (the game's mod set) are copied, never moved, where LayeredFS reads them (`/kaihen/contents/<title>/romfs/`), and
   deleted again when everything is put back; the set's `Code/` is the game loader's and isn't taken.
+- *Whole RomFS* (Settings, or per game): writes an empty `romfs.whole` next to `romfs.bin` before the start, for a kaiHEN fork
+  that mounts `romfs.bin` as the full RomFS instead of per-file overrides. Stock kaiHEN ignores it.
 
 What a start did is in `/nx2-flow/<title id>/layered-log.txt`; what putting it back did, in `/nx2-flow/layered-restore.txt`.
 `docs/layout.md` has the details.
