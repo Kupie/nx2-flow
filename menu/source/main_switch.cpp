@@ -360,6 +360,8 @@ static LfsGame GameOf(const LayeredStart& start) {
     g.whole = start.whole ? 1 : 0;
     g.self_saves = start.self_saves.empty() ? nullptr : start.self_saves.c_str();
     g.card_save = start.card_save;
+    g.ngc = start.ngc ? 1 : 0;
+    g.svc_ok = start.svc_ok ? 1 : 0;
     return g;
 }
 
@@ -382,6 +384,8 @@ LayeredPreview PreviewLayered(const LayeredStart& start) {
     out.random = p.random != 0;
     out.card_out = p.card_out != 0;
     out.bits_unknown = p.bits_unknown != 0;
+    out.bits = p.bits;
+    out.services = p.services;
     out.small = p.small;
     out.note = p.note;
     out.save = p.save, out.journal = p.journal, out.need = p.need, out.need_journal = p.need_journal;

@@ -47,6 +47,8 @@ typedef struct {
                             // title; NULL: the console's own saves, as they are (nothing swapped)
     uint64_t card_save;     // the game's saves on the card, the largest user's of any slot (bytes; 0: none): what its save size is
                             // taken from when nothing else tells it
+    int ngc;                // the name filter's stand-in (the game folder's ngc-sdk.nso, nx2-layered's) put in as its sdk
+    int svc_ok;             // the user was told the title doesn't allow services the game uses, and goes on
 } LfsGame;
 
 /// What a start would do, told before it: the title it would run in place of and how its save compares. Nothing is moved.
@@ -57,6 +59,8 @@ typedef struct {
     int random;              // taken at random: another may be taken at the start
     int card_out;            // its game card isn't in
     int bits_unknown;        // a 32-bit game, and whether the title is 32-bit can't be read
+    int bits;                // the title's: 32, 64, or 0 not read (through kaiHEN's fsp-ldr)
+    char services[400];      // the services the game uses that the title doesn't allow ("a, b"); empty: none, or not known
     int small;               // 1: the title's save is smaller than the game's; 2: the game's save size isn't known
     int note;                // how the game's save size is known: 0 its control data, 1 its saves on the card, 2 not at all
     uint64_t save, journal;  // the title's save (0 0: none yet)
@@ -69,7 +73,8 @@ int lfs_preview(const LfsGame* g, LfsPreview* out);
 /// Starts a game. 0: the system is starting the title: the menu is to end now, at once (svcExitProcess). 1: set up, and the
 /// title can't be started from here (its game card isn't in): `msg` says what to do. 2: not started: the title's save is
 /// smaller than the game's, or the game's size isn't known (`msg` says so; with `warned` set, it is started all the same). 3: a 32-bit game, and the title's kind
-/// can't be read (`msg`; with `bits_ok`, it is started all the same). -1: nothing done, `msg` says why.
+/// can't be read (`msg`; with `bits_ok`, it is started all the same). 4: the title doesn't allow services the game uses (`msg`;
+/// with `svc_ok`, it is started all the same). -1: nothing done, `msg` says why.
 int lfs_launch(const LfsGame* g, char* msg, size_t size);
 
 /// The save of each user of the title the last start found too small (2 above), made as large as the game asks, each copied

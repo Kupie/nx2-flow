@@ -615,6 +615,7 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
         s.self_saves = OnCard(LayeredSlotFolder(game, self_save));
     }
     s.card_save = CardSave(game);
+    s.ngc = Value(cfg, "ngc") != "off";
     return s;
 }
 
@@ -652,6 +653,7 @@ void App::Launch(Game& game) {
     layered_start = LayeredFor(game);
     // (passed the screen: what it said of the title's save was seen, and Start pressed all the same)
     layered_start.warned = prestart_passed && preview.small != 0;
+    layered_start.svc_ok = prestart_passed && !preview.services.empty();
     prestart_passed = false;
     layered_pending = true;
     busy = "Putting the game in place...";
@@ -686,6 +688,7 @@ void App::PrestartStart() {
         // nx2-layered asks it)
         layered_start = LayeredFor(*game);
         layered_start.warned = preview.small != 0;
+        layered_start.svc_ok = !preview.services.empty();
         PutQuestion(Ask::BitsSure, "Start it anyway? It will most likely fail", kBitsSure, "", "No, choose another title", true);
         ask_x = "Yes, start it all the same";
         return;
@@ -719,6 +722,12 @@ void App::DoLayeredStart() {
     if (rc == 3) {
         // (nx2-layered's two questions: this note, then, if it goes on, the red one)
         PutQuestion(Ask::Bits, "Is that title a 32-bit game?", said + " Start it all the same?", "Start it all the same", "Back", true);
+        ask_x = "Load settings";
+        return;
+    }
+    if (rc == 4) {
+        PutQuestion(Ask::Services, "The title doesn't allow some services", said + " Start it all the same?", "Start it all the same",
+                    "Back", true);
         ask_x = "Load settings";
         return;
     }
@@ -1046,7 +1055,7 @@ Request App::UpdateAsk(const Input& in) {
             busy = "Putting the game in place...";
             return {};
         }
-        if (what == Ask::CardOut || what == Ask::Bits) {
+        if (what == Ask::CardOut || what == Ask::Bits || what == Ask::Services) {
             // the screen before its start through LayeredFS: another title chosen there, and Start
             OpenPrestart();
         } else if (what == Ask::SmallSave) {
@@ -1120,6 +1129,11 @@ Request App::UpdateAsk(const Input& in) {
         break;
     case Ask::SmallSave:
         layered_start.warned = true;
+        layered_pending = true;
+        busy = "Putting the game in place...";
+        break;
+    case Ask::Services:
+        layered_start.svc_ok = true;
         layered_pending = true;
         busy = "Putting the game in place...";
         break;
@@ -2595,6 +2609,11 @@ void App::DrawSheet(Canvas& c) {
                    ": if that is too small, the game closes with an error when it saves. Y enlarges it to " +
                    std::to_string(preview.need >> 20) + " MB, journal " + std::to_string(preview.need_journal >> 20) +
                    " MB, which most games fit in (it asks first); + starts it all the same; or choose a title with a larger save.";
+        } else if (!preview.services.empty()) {
+            head = "The title doesn't allow services this game uses";
+            body = preview.name + " doesn't allow: " + preview.services + ". The game runs with that title's permissions, so it is "
+                   "refused them, and it may close with an error when it uses one (ngc:u, for one, checks a name as it is entered). "
+                   "+ starts it all the same; or choose another title.";
         } else if (preview.bits_unknown) {
             head = "Is that title a 32-bit game?";
             body = "Whether " + preview.name + " is 32-bit can't be read on this console. This game is 32-bit, and in place of a 64-bit "
@@ -2605,6 +2624,9 @@ void App::DrawSheet(Canvas& c) {
         } else {
             const std::string line = preview.self ? "The same game is installed: it runs in place of itself. Recommended: the console's saves."
                                      : (preview.random ? "At random, for example: " : "Runs in place of: ") + preview.name +
+                                           (game->kind == 4 || game->kind == 1
+                                                ? (preview.bits == 64 ? " (64-bit)" : preview.bits == 32 ? " (32-bit)" : " (32/64-bit not read)")
+                                                : "") +
                                            (preview.card_out ? " (its game card isn't in: it is set up, then started from HOME)" : "");
             font.Draw(c, x + 34, top + 18, font.Truncate(line, 16, w - 68), 16, preview.self ? kColAccent : kColTextDim);
             top += 32;

@@ -192,10 +192,14 @@ static int flow_put_back(void) {
     char at[256], from[300], to[300];
     snprintf(at, sizeof at, CONTENTS "/%016llx", (unsigned long long)s.folder);
     int bad = 0;
-    snprintf(from, sizeof from, "%s/exefs", at), snprintf(to, sizeof to, "%s/exefs", s.home), move_back(from, to, &bad);
+    snprintf(from, sizeof from, "%s/exefs", at);
+    stand_in_out(from, s.home);  // (what the start added to the game's code, out first: the name filter's sdk, the srs mark)
+    snprintf(to, sizeof to, "%s/exefs", s.home), move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/exefs.nsp", at), snprintf(to, sizeof to, "%s/exefs.nsp", s.home), move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/romfs.bin", at), snprintf(to, sizeof to, "%s/romfs.bin", s.home), move_back(from, to, &bad);
-    snprintf(from, sizeof from, "%s/romfs.whole", at), snprintf(to, sizeof to, "%s/romfs.whole", s.home), move_back(from, to, &bad);
+    snprintf(from, sizeof from, "%s/romfs.whole", at), snprintf(to, sizeof to, "%s/romfs.whole", s.home);
+    if (exists(from) && exists(to)) remove(from);  // (an empty mark: the game's folder has one already)
+    move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/romfs.layer.bin", at), snprintf(to, sizeof to, "%s/romfs.layer.bin", s.home), move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/romfs", at);
     if (s.romfs_dir) snprintf(to, sizeof to, "%s/romfs", s.home), move_back(from, to, &bad);
@@ -242,6 +246,42 @@ static u64 need_save, need_journal;
 static int save_first;
 
 static int is_self(u64 d) { return folder_of(d) == folder_of(G->title); }
+
+// The game's own main.npdm (its folder's exefs/main.npdm), as nx2-layered's build reads it: its system resource size (word 0x14:
+// a title known to keep less isn't taken, unless Whole RomFS gives the game its own through the modified kaiHEN) and the
+// services its ACI uses (a title that doesn't allow one is warned of). Not known for a game whose code is an exefs.nsp.
+static u32 game_srs;
+static int game_srs_known;
+static char game_sac[1024];
+static void game_npdm(void) {
+    game_srs = 0, game_srs_known = 0, game_sac[0] = 0;
+    char p[300];
+    snprintf(p, sizeof p, "%s/exefs/main.npdm", G->home);
+    FILE *f = fopen(p, "rb");
+    if (!f) return;
+    static u8 d[0x10000];
+    const size_t n = fread(d, 1, sizeof d, f);
+    fclose(f);
+    if (n < 0x80 || memcmp(d, "META", 4)) return;
+    memcpy(&game_srs, d + 0x14, 4);
+    game_srs_known = 1;
+    npdm_services(d, n);
+    snprintf(game_sac, sizeof game_sac, "%s", npdm_sac_last);
+    npdm_sac_last[0] = 0;
+}
+// The services the game uses that the title doesn't allow its process (it runs with the title's main.npdm), into out; how many.
+// 0 when either list isn't known, and for the game itself. ngc:u isn't needed with the name filter's stand-in.
+static int game_services_missing(u64 donor, char *out, size_t size) {
+    out[0] = 0;
+    if (is_self(donor) || !game_sac[0]) return 0;
+    const char *allowed = title_services(donor);
+    if (!allowed) return 0;
+    static char with_ngc[1100];
+    char ngc_sdk[300];
+    snprintf(ngc_sdk, sizeof ngc_sdk, "%s/ngc-sdk.nso", G->home);
+    if (G->ngc && exists(ngc_sdk)) snprintf(with_ngc, sizeof with_ngc, "%s ngc:u ", allowed), allowed = with_ngc;
+    return services_missing(game_sac, allowed, out, size);
+}
 static int allowed(u64 d, int prefer) {
     return listed(d) && of_kind(G->kind, d, prefer) && (G->self || !is_self(d)) &&
            (!save_first || is_self(d) || save_fits(d, need_save, need_journal));
@@ -267,6 +307,10 @@ static u64 pick(void) {
         if (!allowed(d, 0)) {
             if (never_donor(d)) snprintf(why, sizeof why, "%s is never used as a title to run a game in place of. Choose another.", what);
             else if (is_self(d)) snprintf(why, sizeof why, "%s is the game itself, which its options say it may not replace.", what);
+            else if (!srs_fits(d))
+                snprintf(why, sizeof why, "%s keeps %lld KB of system memory for a game's process, and %s needs %u KB: in its place it "
+                         "would close as it starts. Choose a title that keeps as much, or turn Whole RomFS on (a kaiHEN fork).", what,
+                         title_srs(d) >> 10, G->name, (unsigned)(lfs_srs >> 10));
             else snprintf(why, sizeof why, "%s is %s title, and %s %s Open the menu over another title, or change the game's options.",
                           what, kind_of_title(d), G->name, kind_rule(G->kind));
             return 0;
@@ -307,7 +351,7 @@ static u64 pick(void) {
         snprintf(why, sizeof why, "This console has no title to run it in place of: it runs in place of %s%s. Insert any such game card "
                  "and start it once from HOME (the console then knows it), or install such a game.",
                  G->kind == 1 ? "a compatibility-mode title" : G->kind == 2 ? "a native title"
-                 : G->kind == 4 ? "a 32-bit compatibility-mode title with the same address space" : "an enhanced edition or a native title",
+                 : G->kind == 4 ? "a 32-bit compatibility-mode title with the same address space" : "an enhanced edition",
                  G->self ? "" : " other than the game itself");
     return card;
 }
@@ -329,7 +373,7 @@ int lfs_titles(int kind, int aspace, uint64_t game, int self, uint64_t *ids, cha
     if (R_FAILED(nsInitialize())) return -1;
     titles_read();
     lfs_aspace = aspace;
-    lfs_self = game, lfs_by_hand = 1;  // (this list is for choosing one by hand)
+    lfs_self = game, lfs_by_hand = 1, lfs_srs = 0;  // (this list is for choosing one by hand)
     int n = 0;
     for (int pass = 0; pass < (kind == 3 ? 2 : 1); pass++)
         for (int k = 0; k < lfs_n && n < max; k++) {
@@ -523,6 +567,39 @@ static int move_in(u64 folder_id, FlowState *s) {
             return -1;
         }
     }
+    // (nx2-layered's: with Whole RomFS, the game's own system resource size for main.npdm, which the modified kaiHEN serves with
+    // it (the title's otherwise): an empty main.npdm.srs.<8 hex> in the exefs folder, any earlier one taken out first. Put back
+    // removes it (stand_in_out))
+    char ex[300];
+    snprintf(ex, sizeof ex, "%s/exefs", at);
+    if (G->whole && game_srs_known && is_dir(ex)) {
+        DIR *d = opendir(ex);
+        if (d) {
+            struct dirent *e;
+            char name[400];
+            while ((e = readdir(d)))
+                if (!strncmp(e->d_name, "main.npdm.srs.", 14)) snprintf(name, sizeof name, "%s/%s", ex, e->d_name), remove(name);
+            closedir(d);
+        }
+        char name[400];
+        snprintf(name, sizeof name, "%s/main.npdm.srs.%08x", ex, (unsigned)game_srs);
+        FILE *mark = fopen(name, "w");
+        if (mark && !fclose(mark)) say("main.npdm's system resource size: the game's own, %u KB (served by the modified kaiHEN)\n", (unsigned)(game_srs >> 10));
+        else say("main.npdm's system resource size couldn't be set: the title's own is used\n");
+    }
+    // (nx2-layered's name filter stand-in: when the game's folder has ngc-sdk.nso (nx2-layered's install makes it: the game's sdk
+    // with its ProfanityFilter answering without the ngc:u service) and the game's options allow it, it goes in as the game's sdk,
+    // the game's own set aside as sdk.nx2; only renames. Put back moves them back (stand_in_out))
+    char ngc_sdk[300], sdk[400], aside[400];
+    snprintf(ngc_sdk, sizeof ngc_sdk, "%s/ngc-sdk.nso", G->home);
+    snprintf(sdk, sizeof sdk, "%s/sdk", ex), snprintf(aside, sizeof aside, "%s/sdk.nx2", ex);
+    if (G->ngc && exists(ngc_sdk) && exists(sdk) && !exists(aside)) {
+        if (rename(sdk, aside)) say("the name filter couldn't be put in (the game's sdk wasn't set aside): the console's is used\n");
+        else if (rename(ngc_sdk, sdk)) {
+            rename(aside, sdk);
+            say("the name filter couldn't be put in: the console's is used\n");
+        } else say("the name filter: the game's sdk with a filter that needs no service (ngc-sdk.nso)\n");
+    }
     // the mods, COPIED where kaiHEN's LayeredFS reads a title's mods: their files as loose files in romfs/ (kaiHEN takes them
     // before romfs.bin's). A set laid out as AtmosphÃƒÂ¨re's (a romfs/ folder in it) gives that folder; else the set itself is the
     // RomFS's files (nx2-flow's mods/ as the game loader reads it), less its Code/ (the game loader's hooks). Its exefs/, if it has
@@ -694,6 +771,8 @@ int lfs_preview(const LfsGame *g, LfsPreview *o) {
     lfs_host = host;
     lfs_aspace = g->aspace;
     lfs_self = g->title;
+    game_npdm();
+    lfs_srs = g->whole ? 0 : game_srs;  // (Whole RomFS: the modified kaiHEN gives the game its own size)
     lfs_by_hand = g->mode == MODE_CURRENT || g->mode == MODE_TITLE;
     const u64 donor = pick();
     if (!donor) {
@@ -708,6 +787,11 @@ int lfs_preview(const LfsGame *g, LfsPreview *o) {
     o->random = g->mode == MODE_RANDOM;
     o->card_out = !usable(donor);
     o->bits_unknown = g->kind == 4 && !o->self && !is_32bit(donor);
+    if (!o->self) {
+        const int f = npdm_flags(donor);
+        o->bits = f < 0 ? 0 : (f & 1) ? 64 : 32;
+    }
+    game_services_missing(donor, o->services, sizeof o->services);
     o->note = save_note;
     small_donor = 0;
     if (!o->self || self_slot()) {
@@ -749,6 +833,8 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     lfs_host = host;
     lfs_aspace = g->aspace;
     lfs_self = g->title;
+    game_npdm();
+    lfs_srs = g->whole ? 0 : game_srs;
     lfs_by_hand = g->mode == MODE_CURRENT || g->mode == MODE_TITLE;  // (kind 4: a title of unknown kind only when chosen so)
     asked_n = 0;
     say("titles on the console (with any game card it knows): %d; the menu runs over %016llx\n", lfs_n, (unsigned long long)host);
@@ -771,6 +857,18 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
                  "damaged, and opening nx2-flow again puts everything back).", dname);
         nsExit();
         result = 3;
+        goto end;
+    }
+    // (nx2-layered's: the services the game uses that the title doesn't allow: it runs with that title's permissions, and may close
+    // with an error when it uses one. Said once; with `svc_ok` it starts all the same)
+    char missing_svc[400];
+    if (!g->svc_ok && game_services_missing(donor, missing_svc, sizeof missing_svc)) {
+        say("services the game uses that %016llx doesn't allow: %s\n", (unsigned long long)donor, missing_svc);
+        snprintf(msg, size, "%s doesn't allow services this game uses: %s. The game runs with that title's permissions, so it is refused "
+                 "them, and it may close with an error when it uses one (ngc:u, for one, is the check of a name as it is entered).",
+                 dname, missing_svc);
+        nsExit();
+        result = 4;
         goto end;
     }
     u64 sz = 0, jn = 0;

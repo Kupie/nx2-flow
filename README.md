@@ -106,8 +106,14 @@ knows the game as that title, so:
   copy a game's saves of the game loader (earlier versions) into a slot, for each user.
 - **Mods** (the game's mod set) are copied, never moved, where LayeredFS reads them (`/kaihen/contents/<title>/romfs/`), and
   deleted again when everything is put back; the set's `Code/` is the game loader's and isn't taken.
+- **Titles' main.npdm** are read through kaiHEN's fsp-ldr (bits, system resource size, ACI services; a copy in `/nx2/.npdm/`):
+  a Switch 2 Edition runs in place of a Switch 2 Edition only, a title that keeps less system memory than the game asks isn't
+  taken (unless *Whole RomFS* gives the game its own), and a title that doesn't allow a service the game uses is warned of.
+- *Name filter stand-in*: a game folder with nx2-layered's `ngc-sdk.nso` gets it as its `sdk` while it runs (game.cfg `ngc=off`
+  turns it off).
 - *Whole RomFS* (Settings, or per game; on by default): writes an empty `romfs.whole` next to `romfs.bin` before the start, for a kaiHEN fork
-  that mounts `romfs.bin` as the full RomFS instead of per-file overrides. Stock kaiHEN ignores it.
+  that mounts `romfs.bin` as the full RomFS instead of per-file overrides, and `exefs/main.npdm.srs.<hex>` with the game's own
+  system resource size. Stock kaiHEN ignores both.
 
 What a start did is in `/nx2-flow/<title id>/layered-log.txt`; what putting it back did, in `/nx2-flow/layered-restore.txt`.
 `docs/layout.md` has the details.

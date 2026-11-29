@@ -78,7 +78,10 @@ listed with the folder, as one game: starting it asks whether to delete that fil
 again: game.cfg's `keep_file=on`); where LayeredFS isn't to be used (a kaiHEN without it, or the game set to the game loader), its
 NUP file is what starts.
 
-A 32-bit game runs only in place of a 32-bit title with the same address space (read from each title's own main.npdm).
+A 32-bit game runs only in place of a 32-bit title with the same address space, and a Switch 2 Edition only in place of a
+Switch 2 Edition. Each title's main.npdm is read through kaiHEN's fsp-ldr clone (a copy kept in `/nx2/.npdm/<id>.npdm`): its
+bits, its system resource size (a title that keeps less than the game's main.npdm asks isn't taken, unless Whole RomFS is on),
+and its ACI services (one the game uses that the title doesn't allow is warned of before the start).
 
 Its saves through LayeredFS are one for each user, in slots apart from the game loader's (`lfs-save/`, `lfs-saves/<slot>/`): the
 slots screen works on these when the game starts this way, and can copy the game loader's saves of a game (earlier versions of
@@ -105,7 +108,10 @@ Starting it (lfs/lfs_run.c, after nx2-layered's launcher, whose code it shares):
    romfs.bin when the game is to have its whole RomFS (game.cfg's `whole`, else menu.cfg's), and deleted when it isn't; it goes
    in with romfs.bin (and `romfs.layer.bin`, when the folder has one). A fork of kaiHEN serves romfs.bin with that mark as the
    game's whole RomFS, in place of the title's, instead of laying its files over the title's one by one: a game of very many
-   files fits that way. Stock kaiHEN ignores the mark. A game whose files are a romfs/ folder never gets it;
+   files fits that way. Stock kaiHEN ignores the mark. A game whose files are a romfs/ folder never gets it. With it, an empty
+   `exefs/main.npdm.srs.<8 hex>` gives the game its own system resource size (its main.npdm's word 0x14), which the fork serves
+   in the title's main.npdm; and the folder's `ngc-sdk.nso`, when it has one, goes in as `exefs/sdk` (the game's own kept as
+   `sdk.nx2`). Put back takes these out again;
 4. the title's saves are copied to the card the first time (`sdmc:/nx2/.donor-saves/`, shared with nx2-layered), and each user's
    is given the game's from `lfs-save/<user>/`;
 5. the system is asked to start the title, and the menu ends.
@@ -151,6 +157,7 @@ Written by the menu, read by the loader. A key that is absent or empty means the
 | `self` | `off`: it never runs in place of its own installed copy | it may |
 | `whole` | `on` or `off`: whether its `romfs.bin` is served as the whole RomFS (below) | menu.cfg's |
 | `selfsave` | the slot it plays with when it runs in place of itself (its installed copy); empty: the console's own saves, untouched | the console's |
+| `ngc` | `off`: the folder's `ngc-sdk.nso` (nx2-layered's name filter stand-in) isn't put in as the game's sdk | put in, when there is one |
 | `prestart` | `off`: A starts it through LayeredFS at once, without the start settings screen (ZR on the shelf still opens it) | shown |
 
 The advanced ones are shown behind a warning: a wrong value keeps a game from starting. Removing the key puts it right again.

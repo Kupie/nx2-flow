@@ -41,6 +41,8 @@ struct LayeredStart {
     bool whole{};           // romfs.bin served as the whole RomFS (romfs.whole made beside it; deleted when not set)
     std::string self_saves; // in place of itself: a slot's folder to swap in; empty: the console's own saves
     std::uint64_t card_save{}; // the game's saves on the card, the largest user's of any slot (bytes)
+    bool ngc{true};         // the name filter's stand-in (the folder's ngc-sdk.nso, nx2-layered's), when there is one
+    bool svc_ok{};          // told the title doesn't allow services the game uses, and goes on
 };
 
 /// What a start would do, before it (lfs/lfs_run.h's LfsPreview). Nothing is moved.
@@ -49,6 +51,8 @@ struct LayeredPreview {
     std::uint64_t donor{};
     std::string name;
     bool self{}, random{}, card_out{}, bits_unknown{};
+    int bits{};             // the title's: 32, 64, or 0 not read
+    std::string services;   // the services the game uses that the title doesn't allow; empty: none, or not known
     int small{};            // 1 the title's save is smaller than the game's; 2 the game's size isn't known
     int note{};             // the game's size: 0 from its control data, 1 from its saves on the card, 2 not known
     std::uint64_t save{}, journal{}, need{}, need_journal{};
@@ -57,7 +61,8 @@ struct LayeredPreview {
 /// After it, EnlargeSave enlarges a save it found small.
 LayeredPreview PreviewLayered(const LayeredStart& start);
 /// 0: the title is starting, the menu is to end at once; 1: set up, it is to be started from HOME (`message`); 2: the title's
-/// save is smaller than the game's (`message`; again with `warned` to go on); -1: not started (`message`).
+/// save is smaller than the game's (`message`; again with `warned` to go on); 3: a 32-bit game over a title whose kind can't be
+/// read (`bits_ok`); 4: the title doesn't allow services the game uses (`svc_ok`); -1: not started (`message`).
 int StartLayered(const LayeredStart& start, std::string& message);
 /// The save of the title the last start found too small (StartLayered's 2), made as large as the game asks, each copied to
 /// the card first. False, with `message`, when not every one could be.
