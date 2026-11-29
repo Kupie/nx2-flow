@@ -94,7 +94,11 @@ Starting it (lfs/lfs_run.c, after nx2-layered's launcher, whose code it shares):
 3. the game folder's exefs/ and romfs.bin are moved (renamed) into `sdmc:/kaihen/contents/<title's folder>/`, a folder of mods
    the title had there set aside; the game's mod set is **copied** there as `romfs/` (loose files, which kaiHEN takes before
    romfs.bin's; a set with a romfs/ folder in it, as Atmosphère's are, gives that folder; Code/ is the game loader's and isn't
-   copied), and its exefs_patches/ to `sdmc:/kaihen/exefs_patches/nx2-flow/`;
+   copied), and its exefs_patches/ to `sdmc:/kaihen/exefs_patches/nx2-flow/`. Before that, an empty `romfs.whole` is made beside
+   romfs.bin when the game is to have its whole RomFS (game.cfg's `whole`, else menu.cfg's), and deleted when it isn't; it goes
+   in with romfs.bin (and `romfs.layer.bin`, when the folder has one). A fork of kaiHEN serves romfs.bin with that mark as the
+   game's whole RomFS, in place of the title's, instead of laying its files over the title's one by one: a game of very many
+   files fits that way. Stock kaiHEN ignores the mark. A game whose files are a romfs/ folder never gets it;
 4. the title's saves are copied to the card the first time (`sdmc:/nx2/.donor-saves/`, shared with nx2-layered), and each user's
    is given the game's from `lfs-save/<user>/`;
 5. the system is asked to start the title, and the menu ends.
@@ -108,6 +112,7 @@ its slot and the title's own put back.
 |---|---|
 | `games` | the folder the games are in (`/nx2-flow/games` when absent) |
 | `start` | `loader`: games start with the game loader; anything else: through kaiHEN's LayeredFS when it has it |
+| `whole` | `on`: a game started through LayeredFS has its `romfs.bin` served as its whole RomFS, unless its game.cfg says otherwise (below); anything else: off |
 | `style` | how the games stand on the shelf, by name (`Showroom` when absent) |
 | `covers` | `hidden`: every game shows its own icon; anything else: covers are shown |
 | `cases` | `off`: covers are flat pictures; anything else: they stand as cases |
@@ -137,6 +142,7 @@ Written by the menu, read by the loader. A key that is absent or empty means the
 | `start` | `layered` or `loader`: how a NUP file starts (a game folder and an NSP file start through LayeredFS only) | menu.cfg's |
 | `donor` | the title it runs in place of through LayeredFS: `current` (the title the menu is opened over), `random`, or a title id | automatic |
 | `self` | `off`: it never runs in place of its own installed copy | it may |
+| `whole` | `on` or `off`: whether its `romfs.bin` is served as the whole RomFS (below) | menu.cfg's |
 
 The advanced ones are shown behind a warning: a wrong value keeps a game from starting. Removing the key puts it right again.
 The detailed log is not a key: it is the file `debug` in the game's folder.

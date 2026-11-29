@@ -38,6 +38,7 @@ struct LayeredStart {
     bool self{true};
     bool warned{};
     bool bits_ok{};
+    bool whole{};           // romfs.bin served as the whole RomFS (romfs.whole made beside it; deleted when not set)
 };
 /// 0: the title is starting, the menu is to end at once; 1: set up, it is to be started from HOME (`message`); 2: the title's
 /// save is smaller than the game's (`message`; again with `warned` to go on); -1: not started (`message`).

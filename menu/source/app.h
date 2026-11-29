@@ -231,6 +231,9 @@ private:
     // kaiHEN's LayeredFS (asked once at startup), and menu.cfg's "start": games start through it, or with the game loader.
     Platform::LayeredSupport lfs;
     bool start_layered{true};
+    // menu.cfg's "whole": a game started through LayeredFS gets romfs.whole (its romfs.bin served as the whole RomFS, by a kaiHEN
+    // fork) unless its game.cfg says otherwise.
+    bool whole_romfs{false};
     // The titles the game whose options are open can run in place of (asked when they are opened).
     std::vector<std::pair<std::uint64_t, std::string>> donors;
     bool donors_asked{};

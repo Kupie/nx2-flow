@@ -26,7 +26,14 @@ constexpr int kSavesVisible = 6;
 constexpr int kLogVisible = 21;
 
 // The rows of a game's options, of the settings.
-enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, kSheetStart, kSheetDonor, kSheetSelf, kSheetAdvanced, kSheetViewLog };
+enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, kSheetStart, kSheetDonor, kSheetSelf, kSheetWhole, kSheetAdvanced, kSheetViewLog };
+
+// What the whole-RomFS option does, for the settings and a game's options.
+constexpr const char* kWholeHelp =
+    "Needs a fork of kaiHEN that has this; stock kaiHEN ignores it, and the game starts as with Off. On: the game's romfs.bin is "
+    "served as its whole RomFS, in place of the title's, instead of having its files laid over the title's one by one. A large "
+    "game (one of many thousands of files) can then start with all of its files. A game whose files are a romfs/ folder can't "
+    "use it.";
 
 // Where the console's keys are looked for, to unpack an NSP file (Lockpick_RCM writes them there).
 constexpr const char* kKeys = "/switch/prod.keys";
@@ -66,7 +73,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 }
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
-enum SettingRow { kSetFolder, kSetStart, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups };
+enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -234,6 +241,7 @@ void App::LoadSettings() {
         }
     }
     start_layered = Value(cfg, "start") != "loader";
+    whole_romfs = Value(cfg, "whole") == "on";
     covers_shown = Value(cfg, "covers") != "hidden";
     cases = Value(cfg, "cases") != "off";
     light = Value(cfg, "theme") == "light";
@@ -249,6 +257,7 @@ void App::SaveSettings() {
     Settings cfg = ReadSettings(kMenuCfg); // (a key this version doesn't know is kept)
     cfg["games"] = games_folder;
     cfg["start"] = start_layered ? "layered" : "loader";
+    cfg["whole"] = whole_romfs ? "on" : "off";
     cfg["style"] = ShelfStyleName(static_cast<ShelfStyle>(style));
     cfg["covers"] = covers_shown ? "shown" : "hidden";
     cfg["cases"] = cases ? "on" : "off";
@@ -549,6 +558,8 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     s.mode = donor == "current" ? 1 : donor == "random" ? 2 : donor.size() == 16 ? 3 : 0;
     s.chosen = s.mode == 3 ? std::strtoull(donor.c_str(), nullptr, 16) : 0;
     s.self = Value(cfg, "self") != "off";
+    const std::string whole = Value(cfg, "whole");
+    s.whole = whole.empty() ? whole_romfs : whole == "on";
     return s;
 }
 
@@ -1138,6 +1149,13 @@ std::vector<App::Row> App::SheetRows() {
                     "Whether the game may run in place of its own installed copy, which then gives it its installed update, added content "
                     "and saves (they may not match the version unpacked here).",
                     layered});
+    const std::string whole = Value(game_cfg, "whole");
+    rows.push_back({"Whole RomFS",
+                    !layered        ? "(through LayeredFS only)"
+                    : whole.empty() ? std::string{"As the menu says ("} + (whole_romfs ? "on)" : "off)")
+                    : whole == "on" ? "On"
+                                    : "Off",
+                    kWholeHelp, layered});
     std::string advanced;
     if (const std::string memory = Value(game_cfg, "memory"); !memory.empty()) {
         advanced = "memory " + memory + " MB";
@@ -1164,7 +1182,7 @@ std::vector<App::Row> App::SheetRows() {
         // (from the game card message: only what its start through LayeredFS takes)
         std::vector<Row> only;
         for (Row& row : rows) {
-            if (row.id == kSheetDonor || row.id == kSheetSelf || row.id == kSheetSaves) {
+            if (row.id == kSheetDonor || row.id == kSheetSelf || row.id == kSheetWhole || row.id == kSheetSaves) {
                 only.push_back(std::move(row));
             }
         }
@@ -1281,6 +1299,18 @@ void App::ChangeSheet(int row, int dir, bool press) {
         WriteGameCfg();
         donors_asked = false;
         break;
+    case kSheetWhole: {
+        if (!StartsLayered(*game)) {
+            break;
+        }
+        static const char* const choices[] = {"", "on", "off"};
+        const std::string now = Value(game_cfg, "whole");
+        int at = now == "on" ? 1 : now == "off" ? 2 : 0;
+        at = (at + (dir < 0 ? 2 : 1)) % 3;
+        game_cfg["whole"] = choices[at];
+        WriteGameCfg();
+        break;
+    }
     case kSheetAdvanced:
         if (press) {
             PutQuestion(Ask::OpenAdvanced, "Advanced options",
@@ -1719,6 +1749,7 @@ std::vector<App::Row> App::SettingsRows() {
                              "a NUP file runs as before. A game's options can say otherwise for it. ";
     start_help += lfs.usable ? "This kaiHEN has LayeredFS." : "Now: " + lfs.why;
     rows.push_back({"Start games", start_layered ? "Through LayeredFS" : "With the game loader", start_help, true});
+    rows.push_back({"Whole RomFS", whole_romfs ? "On" : "Off", kWholeHelp, true});
     rows.push_back({"Shelf", ShelfStyleName(static_cast<ShelfStyle>(style)), "How the games stand in the library. L and R change it from the library too.", true});
     rows.push_back({"Covers", covers_shown ? "Shown" : "Hidden", "Hidden, every game shows the icon its own file has.", true});
     rows.push_back({"Cases", cases ? "On" : "Off", "Covers stand as cases with a side to them, or as flat pictures.", true});
@@ -1757,6 +1788,9 @@ void App::ChangeSetting(int row, int dir, bool press) {
         return;
     case kSetStart:
         start_layered = !start_layered;
+        break;
+    case kSetWhole:
+        whole_romfs = !whole_romfs;
         break;
     case kSetShelf: {
         const int n = static_cast<int>(ShelfStyle::Count);

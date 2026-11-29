@@ -195,6 +195,8 @@ static int flow_put_back(void) {
     snprintf(from, sizeof from, "%s/exefs", at), snprintf(to, sizeof to, "%s/exefs", s.home), move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/exefs.nsp", at), snprintf(to, sizeof to, "%s/exefs.nsp", s.home), move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/romfs.bin", at), snprintf(to, sizeof to, "%s/romfs.bin", s.home), move_back(from, to, &bad);
+    snprintf(from, sizeof from, "%s/romfs.whole", at), snprintf(to, sizeof to, "%s/romfs.whole", s.home), move_back(from, to, &bad);
+    snprintf(from, sizeof from, "%s/romfs.layer.bin", at), snprintf(to, sizeof to, "%s/romfs.layer.bin", s.home), move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/romfs", at);
     if (s.romfs_dir) snprintf(to, sizeof to, "%s/romfs", s.home), move_back(from, to, &bad);
     else if (s.mods[0]) rm_tree(from);           // (a copy of the mods: the set itself was never moved)
@@ -496,8 +498,22 @@ static int move_in(u64 folder_id, FlowState *s) {
         if (s->kept) snprintf(to, sizeof to, "%s.kept", at), rename(to, at);
         return -1;
     }
-    static const char *const parts[] = {"exefs", "exefs.nsp", "romfs.bin", "romfs"};
-    for (int k = 0; k < 4; k++) {
+    // the whole-RomFS mark (an empty romfs.whole beside romfs.bin): made or deleted in the game's folder as the game's option
+    // says, then moved in with the rest. A kaiHEN fork serves romfs.bin with it as the game's whole RomFS, in place of the
+    // title's, instead of laying its files over the title's one by one (which a game of many files doesn't fit); stock kaiHEN
+    // ignores it. It needs a romfs.bin: a game whose files are a romfs/ folder doesn't get it.
+    snprintf(from, sizeof from, "%s/romfs.whole", G->home);
+    if (G->whole && image) {
+        FILE *mark = exists(from) ? NULL : fopen(from, "w");
+        if (mark) fclose(mark);
+        say(exists(from) ? "romfs.whole: romfs.bin is to be served as the whole RomFS (a kaiHEN fork; stock kaiHEN ignores it)\n"
+                         : "romfs.whole couldn't be made: romfs.bin is laid over the title's files\n");
+    } else {
+        if (G->whole) say("romfs.whole not made: the game's files are a romfs/ folder, not a romfs.bin\n");
+        if (exists(from) && remove(from)) say("romfs.whole couldn't be deleted from %s\n", G->home);
+    }
+    static const char *const parts[] = {"exefs", "exefs.nsp", "romfs.bin", "romfs", "romfs.whole", "romfs.layer.bin"};
+    for (int k = 0; k < 6; k++) {
         snprintf(from, sizeof from, "%s/%s", G->home, parts[k]);
         if (!exists(from)) continue;
         snprintf(to, sizeof to, "%s/%s", at, parts[k]);

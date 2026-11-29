@@ -41,6 +41,8 @@ typedef struct {
     int self;               // it may run in place of its own installed copy
     int warned;             // the user was told the title's save is smaller, and goes on: don't stop for it again
     int bits_ok;            // a 32-bit game: the user was told the title's kind can't be read (twice), and goes on
+    int whole;              // romfs.bin is to be served as the whole RomFS: an empty romfs.whole is made beside it (deleted when
+                            // not set). Needs a kaiHEN fork; stock kaiHEN ignores it
 } LfsGame;
 
 /// Starts a game. 0: the system is starting the title: the menu is to end now, at once (svcExitProcess). 1: set up, and the

@@ -357,6 +357,7 @@ int StartLayered(const LayeredStart& start, std::string& message) {
     g.self = start.self ? 1 : 0;
     g.warned = start.warned ? 1 : 0;
     g.bits_ok = start.bits_ok ? 1 : 0;
+    g.whole = start.whole ? 1 : 0;
     static char msg[1400];
     const int rc = lfs_launch(&g, msg, sizeof msg);
     message = msg;
