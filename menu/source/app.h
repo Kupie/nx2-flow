@@ -232,8 +232,20 @@ private:
     Platform::LayeredSupport lfs;
     bool start_layered{true};
     // menu.cfg's "whole": a game started through LayeredFS gets romfs.whole (its romfs.bin served as the whole RomFS, by a kaiHEN
-    // fork) unless its game.cfg says otherwise.
-    bool whole_romfs{false};
+    // fork) unless its game.cfg says otherwise. On unless it says "off" (nx2-layered's default too).
+    bool whole_romfs{true};
+    // The screen before a start through LayeredFS (sheet_layered): what the start would do, asked again when a setting changes;
+    // and whether it was passed (its Start pressed), so that the start goes on without it.
+    Platform::LayeredPreview preview;
+    bool prestart_passed{};
+    void OpenPrestart();
+    void RefreshPreview();
+    void PrestartStart();
+    /// A game folder's start through LayeredFS: its screen first, unless the game's options say not to show it.
+    void Launch(Game& game);
+    /// The game's saves on the card, the largest user's of any slot (and the game loader's): what its save size is taken from
+    /// when nothing else tells it.
+    std::uint64_t CardSave(const Game& game) const;
     // The titles the game whose options are open can run in place of (asked when they are opened).
     std::vector<std::pair<std::uint64_t, std::string>> donors;
     bool donors_asked{};

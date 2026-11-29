@@ -8,6 +8,8 @@
 #include <cstring>
 #include <memory>
 
+#include <sys/stat.h>
+
 #include "covers.h"
 #include "platform.h"
 #include "transfer.h"
@@ -30,10 +32,48 @@ enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, k
 
 // What the whole-RomFS option does, for the settings and a game's options.
 constexpr const char* kWholeHelp =
-    "Needs a fork of kaiHEN that has this; stock kaiHEN ignores it, and the game starts as with Off. On: the game's romfs.bin is "
-    "served as its whole RomFS, in place of the title's, instead of having its files laid over the title's one by one. A large "
-    "game (one of many thousands of files) can then start with all of its files. A game whose files are a romfs/ folder can't "
-    "use it.";
+    "Needs a fork of kaiHEN that has this; stock kaiHEN ignores it, and the game starts as with Off. On (the default): the game's "
+    "romfs.bin is served as its whole RomFS, in place of the title's, instead of having its files laid over the title's one by "
+    "one. A large game (one of many thousands of files) can then start with all of its files. A game whose files are a romfs/ "
+    "folder can't use it.";
+
+// The rows of the screen before a start through LayeredFS (the game's options for it alone) that the full options have not.
+constexpr int kSheetAsk = 100, kSheetGo = 101;
+
+// The red question before a title's save is enlarged.
+constexpr const char* kEnlargeText =
+    "IMPORTANT, READ THIS FIRST. The save of each user of the title the game runs in place of is made as large as the game asks "
+    "(or, when its size isn't known, as large as most games fit in). This writes to the console's own save system and can't be "
+    "undone: a save can't be made smaller again. If it goes wrong (the console turned off, the card taken out, an error), that "
+    "title's save can be damaged or lost, and in the worst case the console's storage of saves. Each save is copied to the card "
+    "first (/nx2/.donor-saves/<title>/before-enlarge/), and nothing more protects them. It was tried on a few saves only. Do you "
+    "agree, at your own risk?";
+
+// The red question before a 32-bit game starts in place of a title whose kind can't be read.
+constexpr const char* kBitsSure =
+    "This game is 32-bit, and whether the title it would run in place of is 32-bit too can't be read on this console. Most games "
+    "are 64-bit: in place of one, the console closes the game with an error as it starts. Nothing is damaged by that, but the "
+    "title's saves stay swapped and its place stays taken until nx2-flow is opened again. If the screen stays black, open the "
+    "title the homebrew menu runs over plainly first (A only), close it, then open it again holding R.";
+
+/// All the files of a folder of the card, and of the folders in it, in bytes.
+std::uint64_t TreeSize(const std::string& card_path, int depth = 0) {
+    std::vector<std::string> files;
+    const std::vector<std::string> folders = ListFolders(card_path, &files);
+    std::uint64_t total = 0;
+    for (const std::string& f : files) {
+        struct stat st {};
+        if (stat(OnCard(card_path + "/" + f).c_str(), &st) == 0) {
+            total += static_cast<std::uint64_t>(st.st_size);
+        }
+    }
+    if (depth < 8) {
+        for (const std::string& d : folders) {
+            total += TreeSize(card_path + "/" + d, depth + 1);
+        }
+    }
+    return total;
+}
 
 // Where the console's keys are looked for, to unpack an NSP file (Lockpick_RCM writes them there).
 constexpr const char* kKeys = "/switch/prod.keys";
@@ -241,7 +281,7 @@ void App::LoadSettings() {
         }
     }
     start_layered = Value(cfg, "start") != "loader";
-    whole_romfs = Value(cfg, "whole") == "on";
+    whole_romfs = Value(cfg, "whole") != "off";
     covers_shown = Value(cfg, "covers") != "hidden";
     cases = Value(cfg, "cases") != "off";
     light = Value(cfg, "theme") == "light";
@@ -452,6 +492,18 @@ Request App::UpdateShelf(const Input& in) {
     if (in.y) {
         OpenSheet();
     }
+    if (in.zr) {
+        // the screen before a start through LayeredFS, also when it was set not to be shown again
+        const Game& game = games[selected];
+        if (!lfs.usable || !StartsLayered(game)) {
+            Notice(lfs.usable ? "This game starts with the game loader: its start settings are in its options (Y)"
+                              : "This kaiHEN has no LayeredFS: " + lfs.why,
+                   !lfs.usable);
+        } else {
+            OpenPrestart();
+        }
+        return {};
+    }
     if (in.a) {
         return StartGame(games[selected]);
     }
@@ -506,9 +558,7 @@ Request App::StartGame(Game& game) {
             }
             Notice("This kaiHEN has no LayeredFS: started with the game loader");
         } else if (game.form == Game::Form::Folder) {
-            layered_start = LayeredFor(game);
-            layered_pending = true;
-            busy = "Putting the game in place...";
+            Launch(game);
             return {};
         } else {
             AskUnpack(game);
@@ -560,7 +610,89 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     s.self = Value(cfg, "self") != "off";
     const std::string whole = Value(cfg, "whole");
     s.whole = whole.empty() ? whole_romfs : whole == "on";
+    // (in place of itself: the console's saves, unless a slot was chosen for that; game.cfg's selfsave, the slot's name)
+    if (const std::string self_save = Value(cfg, "selfsave"); !self_save.empty()) {
+        s.self_saves = OnCard(LayeredSlotFolder(game, self_save));
+    }
+    s.card_save = CardSave(game);
     return s;
+}
+
+std::uint64_t App::CardSave(const Game& game) const {
+    std::uint64_t most = 0;
+    std::vector<std::string> slots{"default"};
+    const std::vector<std::string> more = SlotNames(game);
+    slots.insert(slots.end(), more.begin(), more.end());
+    for (const std::string& slot : slots) {
+        const std::string folder = LayeredSlotFolder(game, slot);
+        for (const std::string& user : ListFolders(folder)) {
+            if (user.size() == 32) { // (a user's folder)
+                most = std::max(most, TreeSize(folder + "/" + user));
+            }
+        }
+    }
+    if (!game.Nx2Layered()) {
+        // (the game loader's saves of it, one for all users: the same game's files)
+        std::vector<std::string> loader{"default"};
+        const std::vector<std::string> named = SaveSlots(game);
+        loader.insert(loader.end(), named.begin(), named.end());
+        for (const std::string& slot : loader) {
+            most = std::max(most, TreeSize(SlotFolder(game, slot)));
+        }
+    }
+    return most;
+}
+
+void App::Launch(Game& game) {
+    const bool shown = Value(ReadSettings(game.Folder() + "/game.cfg"), "prestart") != "off";
+    if (shown && !prestart_passed) {
+        OpenPrestart();
+        return;
+    }
+    layered_start = LayeredFor(game);
+    // (passed the screen: what it said of the title's save was seen, and Start pressed all the same)
+    layered_start.warned = prestart_passed && preview.small != 0;
+    prestart_passed = false;
+    layered_pending = true;
+    busy = "Putting the game in place...";
+}
+
+void App::OpenPrestart() {
+    OpenSheet();
+    sheet_layered = true;
+    sheet_cursor = 0;
+    RefreshPreview();
+    // (the focus on Start, as nx2-layered's screen has it)
+    const int n = static_cast<int>(SheetRows().size());
+    sheet_cursor = n > 0 ? n - 1 : 0;
+}
+
+void App::RefreshPreview() {
+    preview = {};
+    if (const Game* game = Selected(); game && lfs.usable) {
+        preview = Platform::PreviewLayered(LayeredFor(*game));
+    }
+}
+
+void App::PrestartStart() {
+    Game* game = Selected();
+    if (!game) {
+        return;
+    }
+    mode = Mode::Shelf;
+    sheet_layered = false;
+    if (preview.ok && preview.bits_unknown && game->form == Game::Form::Folder) {
+        // (a 32-bit game over a title whose kind can't be read: said on the screen in yellow, now the red question, as
+        // nx2-layered asks it)
+        layered_start = LayeredFor(*game);
+        layered_start.warned = preview.small != 0;
+        PutQuestion(Ask::BitsSure, "Start it anyway? It will most likely fail", kBitsSure, "", "No, choose another title", true);
+        ask_x = "Yes, start it all the same";
+        return;
+    }
+    prestart_passed = true;
+    StartGame(*game);
+    prestart_passed = false; // (used, or not needed: a file to unpack first, a question)
 }
 
 void App::DoLayeredStart() {
@@ -570,8 +702,12 @@ void App::DoLayeredStart() {
         enlarge_pending = false;
         const bool ok = Platform::EnlargeSave(said);
         busy.clear();
+        const bool on_screen = mode == Mode::Sheet && sheet_layered;
+        if (on_screen) {
+            RefreshPreview(); // (the screen before the start: what it says of the save, again)
+        }
         PutQuestion(Ask::Told, ok ? "The title's save was enlarged" : "Not every save could be enlarged",
-                    said + (ok ? " A on the game starts it." : ""), "OK", "Back", !ok);
+                    said + (ok ? (on_screen ? " + starts the game." : " A on the game starts it.") : ""), "OK", "Back", !ok);
         return;
     }
     const int rc = Platform::StartLayered(layered_start, said);
@@ -911,17 +1047,10 @@ Request App::UpdateAsk(const Input& in) {
             return {};
         }
         if (what == Ask::CardOut || what == Ask::Bits) {
-            // the game's options for its start through LayeredFS alone: another title chosen there, A on the shelf again
-            OpenSheet();
-            sheet_layered = true;
+            // the screen before its start through LayeredFS: another title chosen there, and Start
+            OpenPrestart();
         } else if (what == Ask::SmallSave) {
-            PutQuestion(Ask::Enlarge, "Enlarge the title's save?",
-                        "IMPORTANT, READ THIS FIRST. The save of each user of the title the game runs in place of is made as large as the game "
-                        "asks. This writes to the console's own save system and can't be undone: a save can't be made smaller again. If it "
-                        "goes wrong (the console turned off, the card taken out, an error), that title's save can be damaged or lost, and in "
-                        "the worst case the console's storage of saves. Each save is copied to the card first (/nx2/.donor-saves/<title>/"
-                        "before-enlarge/), and nothing more protects them. It was tried on a few saves only. Do you agree, at your own risk?",
-                        "", "No", true);
+            PutQuestion(Ask::Enlarge, "Enlarge the title's save?", kEnlargeText, "", "No", true);
             ask_x = "Yes, enlarge it";
         } else if (what == Ask::DeleteDups) {
             if (Game* game = Selected()) {
@@ -929,9 +1058,7 @@ Request App::UpdateAsk(const Input& in) {
                 cfg["keep_file"] = "on";
                 MakeFolders(game->Folder());
                 WriteSettings(game->Folder() + "/game.cfg", cfg);
-                layered_start = LayeredFor(*game);
-                layered_pending = true;
-                busy = "Putting the game in place...";
+                Launch(*game);
             }
         } else if (what == Ask::DeleteMarkedSure) {
             DeleteMarked();
@@ -1003,12 +1130,7 @@ Request App::UpdateAsk(const Input& in) {
         UseLoaderSaves();
         break;
     case Ask::Bits:
-        PutQuestion(Ask::BitsSure, "Start it anyway? It will most likely fail",
-                    "This game is 32-bit, and whether the title it would run in place of is 32-bit too can't be read on this console. Most "
-                    "games are 64-bit: in place of one, the console closes the game with an error as it starts. Nothing is damaged by that, "
-                    "but the title's saves stay swapped and its place stays taken until nx2-flow is opened again. If the screen stays black, "
-                    "open the title the homebrew menu runs over plainly first (A only), close it, then open it again holding R.",
-                    "", "No, choose another title", true);
+        PutQuestion(Ask::BitsSure, "Start it anyway? It will most likely fail", kBitsSure, "", "No, choose another title", true);
         ask_x = "Yes, start it all the same";
         break;
     case Ask::DeleteMarked:
@@ -1026,14 +1148,12 @@ Request App::UpdateAsk(const Input& in) {
                     removed = std::remove(OnCard(d.update).c_str()) == 0 && removed;
                 }
             }
-            layered_start = LayeredFor(*game);
             game->dups.clear();
             std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
             if (!removed) {
                 Notice("Not all of the file could be deleted: delete it by hand", true);
             }
-            layered_pending = true;
-            busy = "Putting the game in place...";
+            Launch(*game);
         }
         break;
     case Ask::Told:
@@ -1179,13 +1299,57 @@ std::vector<App::Row> App::SheetRows() {
         rows[k].id = static_cast<int>(k); // (pushed in SheetRow's order)
     }
     if (sheet_layered) {
-        // (from the game card message: only what its start through LayeredFS takes)
+        // The screen before its start through LayeredFS (nx2-layered's): the title it runs in place of, its saves, whole RomFS,
+        // whether to show this again, and Start. Whether it may replace its own copy stays in the full options (Y).
         std::vector<Row> only;
-        for (Row& row : rows) {
-            if (row.id == kSheetDonor || row.id == kSheetSelf || row.id == kSheetWhole || row.id == kSheetSaves) {
-                only.push_back(std::move(row));
+        for (const int id : {kSheetDonor, kSheetSaves, kSheetWhole}) {
+            for (Row& row : rows) {
+                if (row.id == id) {
+                    only.push_back(std::move(row));
+                }
             }
         }
+        for (Row& row : only) {
+            if (row.id != kSheetSaves) {
+                continue;
+            }
+            row.arrows = true;
+            if (preview.ok && preview.self) {
+                // (in place of itself: its saves on the console are its own; a slot of the card only if chosen for that)
+                const std::string self_save = Value(game_cfg, "selfsave");
+                row.label = "Saves (in place of itself)";
+                row.value = self_save.empty() ? "The console's saves (recommended)" : "Slot " + self_save;
+                row.help = "The game runs in place of its own installed copy, so its saves on the console are its own: recommended, as a "
+                           "plain start of it uses them. Left/Right: one of the card's slots instead; the console's own saves are copied "
+                           "aside and put back the next time nx2-flow opens.";
+            } else {
+                row.help = "Which slot of saves on the card the game plays with, one save for each user (" + SlotDir(*game, SlotInUse()) +
+                           "/). Left/Right: another slot; A opens the slots, to make or copy one. An empty slot starts the game anew.";
+            }
+        }
+        const bool shown = Value(game_cfg, "prestart") != "off";
+        Row ask_row{"Don't show this again", shown ? "No" : "Yes",
+                    "Yes: A on this game starts it at once with these settings. ZR on the shelf opens this screen again, where this can "
+                    "be set back.",
+                    true};
+        ask_row.id = kSheetAsk;
+        only.push_back(std::move(ask_row));
+        Row go{"Start " + game->title, "A", "", false};
+        go.id = kSheetGo;
+        if (!preview.ok) {
+            go.help = "Can't start now: " + preview.why;
+        } else if (preview.self) {
+            go.help = Value(game_cfg, "selfsave").empty()
+                          ? "Starts the game in place of itself (its installed copy), with the console's saves: its code and files are put "
+                            "in place of the installed ones, its saves aren't touched, and it is started."
+                          : "Starts the game in place of itself (its installed copy) with the slot above: the console's saves are copied "
+                            "aside, the slot's put in their place, and it is started.";
+        } else {
+            go.help = "Starts the game with these settings: its code and files are put in place of " + preview.name +
+                      (preview.random ? " (or another taken at random)" : "") + ", its saves (the slot above) in that title's, and the "
+                      "title is started.";
+        }
+        only.push_back(std::move(go));
         return only;
     }
     return rows;
@@ -1238,7 +1402,42 @@ void App::ChangeSheet(int row, int dir, bool press) {
         WriteGameCfg();
         break;
     }
+    case kSheetAsk:
+        game_cfg["prestart"] = Value(game_cfg, "prestart") == "off" ? "" : "off";
+        WriteGameCfg();
+        break;
+    case kSheetGo:
+        if (press) {
+            PrestartStart();
+        }
+        break;
     case kSheetSaves:
+        if (sheet_layered && !press) {
+            // (the screen before the start: Left/Right go through the slots; in place of itself, the console's saves first)
+            LookAtSlots();
+            const bool self = preview.ok && preview.self;
+            std::vector<std::string> choices;
+            if (self) {
+                choices.push_back("");
+            }
+            choices.insert(choices.end(), save_slots.begin(), save_slots.end());
+            const char* key = self ? "selfsave" : "save";
+            std::string now = Value(game_cfg, key);
+            if (!self && now.empty()) {
+                now = "default";
+            }
+            int at = 0;
+            for (std::size_t k = 0; k < choices.size(); ++k) {
+                if (choices[k] == now) {
+                    at = static_cast<int>(k);
+                }
+            }
+            const int n = static_cast<int>(choices.size());
+            const std::string next = choices[(at + (dir < 0 ? -1 : 1) + n) % n];
+            game_cfg[key] = !self && next == "default" ? "" : next;
+            WriteGameCfg();
+            break;
+        }
         if (press) {
             LookAtSlots();
             saves_cursor = 0;
@@ -1335,9 +1534,14 @@ void App::UpdateSheet(const Input& in) {
     if (count > 0 && sheet_cursor >= count) {
         sheet_cursor = count - 1;
     }
-    if (in.b || in.y) {
-        mode = Mode::Shelf;
+    if (in.b || (in.y && !sheet_layered)) {
+        mode = Mode::Shelf; // (the screen before a start, too: back to the shelf, nothing started)
         sheet_layered = false;
+        return;
+    }
+    if (sheet_layered && in.y && preview.ok && preview.small) {
+        PutQuestion(Ask::Enlarge, "Enlarge the title's save?", kEnlargeText, "", "No", true);
+        ask_x = "Yes, enlarge it";
         return;
     }
     if (in.up && sheet_cursor > 0) {
@@ -1347,6 +1551,7 @@ void App::UpdateSheet(const Input& in) {
         ++sheet_cursor;
     }
     const int id = sheet_cursor < count ? rows[sheet_cursor].id : -1;
+    const Settings before = game_cfg;
     if (in.left) {
         ChangeSheet(id, -1, false);
     }
@@ -1359,13 +1564,17 @@ void App::UpdateSheet(const Input& in) {
     if (in.x && !sheet_layered) {
         BeginHealthCheck();
     }
-    if (in.plus && sheet_layered) {
-        // (the settings set: started again from here, as A on the shelf does)
-        mode = Mode::Shelf;
-        sheet_layered = false;
-        if (Game* game = Selected()) {
-            StartGame(*game);
-        }
+    if (!sheet_layered || mode != Mode::Sheet) {
+        return;
+    }
+    if (in.plus) {
+        PrestartStart();
+        return;
+    }
+    // (what the start would do, asked again when the title or the saves changed)
+    if (Value(before, "donor") != Value(game_cfg, "donor") || Value(before, "save") != Value(game_cfg, "save") ||
+        Value(before, "selfsave") != Value(game_cfg, "selfsave")) {
+        RefreshPreview();
     }
 }
 
@@ -2184,7 +2393,7 @@ void App::DrawShelfScreen(Canvas& c) {
                 const char* hint;
                 const char* label;
             };
-            const Pill pills[] = {{"A", "Play"}, {"X", "Flip"}, {"Y", "Options"}, {"L R", "Shelf"}};
+            const Pill pills[] = {{"A", "Play"}, {"X", "Flip"}, {"Y", "Options"}, {"ZR", "Start settings"}, {"L R", "Shelf"}};
             int total = 0;
             for (const Pill& p : pills) {
                 total += PillWidth(font, p.hint, p.label) + 10;
@@ -2358,22 +2567,69 @@ void App::DrawSheet(Canvas& c) {
     const int W = c.Width();
     const int w = 860, x = (W - w) / 2, y = 26, h = 610;
     c.FillRoundRect(x, y, w, h, 16, kColBg);
-    DrawGameHead(c, x, y, w, *game, nullptr);
+    DrawGameHead(c, x, y, w, *game, sheet_layered ? "Start settings (LayeredFS)" : nullptr);
 
     const std::vector<Row> rows = SheetRows();
     int top = y + 96 + 12;
     const bool warn = HostNeedsWarning(host);
-    if (warn) {
+    if (warn && !sheet_layered) {
         top += DrawBanner(c, font, x + 28, top, w - 56, HostWarningTitle(host), HostWarningBody(host)) + 10;
     }
+    if (sheet_layered) {
+        // the screen before the start: what it would do, its warnings first (nx2-layered's)
+        const auto kb = [](std::uint64_t b) { return std::to_string(b >> 10) + " KB"; };
+        std::string head, body;
+        if (!lfs.usable) {
+            head = "This kaiHEN can't start it", body = lfs.why;
+        } else if (!preview.ok) {
+            head = "No title to run it in place of", body = preview.why;
+        } else if (preview.small == 1) {
+            head = "The title's save is smaller than the game's";
+            body = preview.name + "'s save (" + kb(preview.save) + ", journal " + kb(preview.journal) + ") is smaller than this game asks for (" +
+                   kb(preview.need) + ", journal " + kb(preview.need_journal) + (preview.note == 1 ? ", as taken from its saves on the card" : "") +
+                   "): the game may close when it saves. Y enlarges it (it asks first); + starts it all the same; or choose another title.";
+        } else if (preview.small == 2) {
+            head = "How large a save this game needs isn't known";
+            body = "Its files have no control data, and it has no saves on the card yet. It saves into " + preview.name + "'s" +
+                   (preview.save ? " (" + kb(preview.save) + ", journal " + kb(preview.journal) + ")" : std::string{}) +
+                   ": if that is too small, the game closes with an error when it saves. Y enlarges it to " +
+                   std::to_string(preview.need >> 20) + " MB, journal " + std::to_string(preview.need_journal >> 20) +
+                   " MB, which most games fit in (it asks first); + starts it all the same; or choose a title with a larger save.";
+        } else if (preview.bits_unknown) {
+            head = "Is that title a 32-bit game?";
+            body = "Whether " + preview.name + " is 32-bit can't be read on this console. This game is 32-bit, and in place of a 64-bit "
+                   "title the console closes it with an error as it starts (nothing is damaged). Start asks once more.";
+        }
+        if (!head.empty()) {
+            top += DrawBanner(c, font, x + 28, top, w - 56, head, body) + 10;
+        } else {
+            const std::string line = preview.self ? "The same game is installed: it runs in place of itself. Recommended: the console's saves."
+                                     : (preview.random ? "At random, for example: " : "Runs in place of: ") + preview.name +
+                                           (preview.card_out ? " (its game card isn't in: it is set up, then started from HOME)" : "");
+            font.Draw(c, x + 34, top + 18, font.Truncate(line, 16, w - 68), 16, preview.self ? kColAccent : kColTextDim);
+            top += 32;
+        }
+    }
     // (as many rows as fit above the help's two lines and the facts at the bottom; the rest scroll)
-    const int visible = std::max(3, (y + h - 124 - top - 58) / (kRowH + kRowGap));
+    const int bottom = sheet_layered ? y + h - 14 : y + h - 124; // (the screen before a start has no facts at the bottom)
+    const int visible = std::max(3, (bottom - top - 58) / (kRowH + kRowGap));
     DrawRows(c, x + 28, top, w - 56, rows, sheet_cursor, visible);
     const int shown = visible > 0 ? std::min(static_cast<int>(rows.size()), visible) : static_cast<int>(rows.size());
     if (sheet_cursor < static_cast<int>(rows.size())) {
         DrawHelp(c, x + 34, top + shown * (kRowH + kRowGap) + 12, w - 68, rows[sheet_cursor].help);
     }
 
+    const int id = sheet_cursor < static_cast<int>(rows.size()) ? rows[sheet_cursor].id : -1;
+    const bool opens = id == kSheetSaves || id == kSheetAdvanced || id == kSheetViewLog;
+    if (sheet_layered && preview.ok && preview.small) {
+        DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"+", "Start"}, {"Y", "Enlarge its save"}, {"B", "Back"}});
+        return;
+    }
+    if (sheet_layered) {
+        DrawHints(c, {id == kSheetGo ? std::pair{"A", "Start"} : opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"+", "Start"},
+                      {"B", "Back"}});
+        return;
+    }
     // Where the game's things are on the card.
     c.FillRect(x + 28, y + h - 124, w - 56, 1, kColLine);
     const std::string folder = game->Folder();
@@ -2396,13 +2652,7 @@ void App::DrawSheet(Canvas& c) {
         font.Draw(c, x + 34 + 130, fy, font.TruncateFront(value, 15, w - 68 - 130), 15, val_col);
         fy += 22;
     }
-    const int id = sheet_cursor < static_cast<int>(rows.size()) ? rows[sheet_cursor].id : -1;
-    const bool opens = id == kSheetSaves || id == kSheetAdvanced || id == kSheetViewLog;
-    if (sheet_layered) {
-        DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"+", "Start it"}, {"B", "Back"}});
-    } else {
-        DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"X", "Check file"}, {"B", "Back"}});
-    }
+    DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"X", "Check file"}, {"B", "Back"}});
 }
 
 void App::DrawHealth(Canvas& c) {

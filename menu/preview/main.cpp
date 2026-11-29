@@ -76,6 +76,15 @@ int StartLayered(const LayeredStart&, std::string& message) {
     message = "Not on a PC.";
     return -1;
 }
+LayeredPreview PreviewLayered(const LayeredStart&) {
+    LayeredPreview p;
+    p.ok = true;
+    p.donor = 0x0100000000010000ull;
+    p.name = "A title on the console";
+    p.small = 1;
+    p.save = 512 << 10, p.journal = 512 << 10, p.need = 4 << 20, p.need_journal = 2 << 20;
+    return p;
+}
 bool EnlargeSave(std::string& message) {
     message = "Not on a PC.";
     return false;
@@ -203,6 +212,7 @@ Flow::Input Key(char which) {
     case 'l': in.l = true; break;
     case 'r': in.r = true; break;
     case 'z': in.zl = true; break;
+    case 'Z': in.zr = true; break;
     case '+': in.plus = true; break;
     case '-': in.minus = true; break;
     case 'U': in.up = true; break;
@@ -228,6 +238,10 @@ int main(int argc, char** argv) {
     run.Press({}, 240);
     run.Press(Key('R'), 2, 90);
     run.Shot("01-shelf");
+    // the screen before a start through LayeredFS (ZR), with what it says of the title's save; B back to the shelf
+    run.Press(Key('Z'), 30);
+    run.Shot("01b-start-settings");
+    run.Press(Key('b'), 30);
     run.Press(Key('x'));
     run.Shot("02-flipped");
     run.Press(Key('x'));

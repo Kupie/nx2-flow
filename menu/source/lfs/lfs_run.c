@@ -639,6 +639,89 @@ int lfs_enlarge(char *msg, size_t size) {
     return bad ? -1 : 0;
 }
 
+// The game's save size (need_save, need_journal): what it gives, else its installed copy's control data, else its saves on the
+// card (nx2-layered's: twice what is there, the journal one and a half times), else not known (save_note 2).
+static int save_note;
+static void need_of(const LfsGame *g) {
+    need_save = g->save, need_journal = g->journal, save_note = 0;
+    if (!need_save && !need_journal && has(g->title) && save_sizes(g->title, &need_save, &need_journal))
+        say("the game's save, as its installed copy's control data asks: %llu KB, journal %llu KB\n", (unsigned long long)(need_save >> 10),
+            (unsigned long long)(need_journal >> 10));
+    if (need_save || need_journal) return;
+    if (g->card_save) {
+        const u64 mb = 1ull << 20, total = g->card_save;
+        need_save = ((total * 2 + mb - 1) / mb) * mb;
+        need_journal = ((total + total / 2 + mb - 1) / mb) * mb;
+        save_note = 1;
+        say("the game's save isn't told by any control data; from its saves on the card (%llu KB): taken as %llu KB, journal %llu KB\n",
+            (unsigned long long)(total >> 10), (unsigned long long)(need_save >> 10), (unsigned long long)(need_journal >> 10));
+    } else {
+        save_note = 2;
+        say("the game's save isn't told by any control data, and it has no saves on the card: its size isn't known\n");
+    }
+}
+// (a size most games fit in, offered when the game's own isn't known: a part of the title's already larger is kept)
+static const u64 kGuess = 32ull << 20, kJGuess = 16ull << 20;
+// Whether the title's save is to be told of before the game runs in it: 1 smaller than the game's, 2 the game's size not known.
+// The title to enlarge (lfs_enlarge) is remembered with the size it would take.
+static int save_warning(u64 donor, u64 *sz, u64 *jn) {
+    *sz = *jn = 0;
+    const int known = save_sizes(donor, sz, jn);
+    if (save_note == 2) {
+        small_donor = donor, small_need = *sz > kGuess ? *sz : kGuess, small_journal = *jn > kJGuess ? *jn : kJGuess;
+        return 2;
+    }
+    if ((need_save || need_journal) && known && (*sz < need_save || *jn < need_journal)) {
+        small_donor = donor, small_need = need_save, small_journal = need_journal;
+        return 1;
+    }
+    return 0;
+}
+// the saves the game plays with in its own place: the console's own, unless the game's options chose a slot for that
+static const char *self_slot(void) { return G->self_saves && G->self_saves[0] ? G->self_saves : NULL; }
+
+int lfs_preview(const LfsGame *g, LfsPreview *o) {
+    G = g;
+    memset(o, 0, sizeof *o);
+    log_file = NULL;  // (nothing of this is logged)
+    if (R_FAILED(nsInitialize())) {
+        snprintf(o->why, sizeof o->why, "The console's list of games can't be read.");
+        return -1;
+    }
+    titles_read();
+    need_of(g);
+    host = read_host();
+    lfs_host = host;
+    lfs_aspace = g->aspace;
+    lfs_self = g->title;
+    lfs_by_hand = g->mode == MODE_CURRENT || g->mode == MODE_TITLE;
+    const u64 donor = pick();
+    if (!donor) {
+        snprintf(o->why, sizeof o->why, "%s", why);
+        nsExit();
+        return -1;
+    }
+    o->donor = donor;
+    name_of(donor, o->name, sizeof o->name);
+    if (!o->name[0]) snprintf(o->name, sizeof o->name, "the title %016llx", (unsigned long long)donor);
+    o->self = is_self(donor);
+    o->random = g->mode == MODE_RANDOM;
+    o->card_out = !usable(donor);
+    o->bits_unknown = g->kind == 4 && !o->self && !is_32bit(donor);
+    o->note = save_note;
+    small_donor = 0;
+    if (!o->self || self_slot()) {
+        u64 sz = 0, jn = 0;
+        if (o->self) save_sizes(donor, &sz, &jn);
+        else o->small = save_warning(donor, &sz, &jn);
+        o->save = sz, o->journal = jn;
+        o->need = o->small == 2 ? small_need : need_save, o->need_journal = o->small == 2 ? small_journal : need_journal;
+        if (o->small) snprintf(small_log, sizeof small_log, "%s/layered-log.txt", g->data);
+    }
+    nsExit();
+    return 0;
+}
+
 int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     G = g;
     msg[0] = 0;
@@ -661,10 +744,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
         goto end;
     }
     titles_read();
-    need_save = g->save, need_journal = g->journal;
-    if (!need_save && !need_journal && has(g->title) && save_sizes(g->title, &need_save, &need_journal))
-        say("the game's save, as its installed copy's control data asks: %llu KB, journal %llu KB\n", (unsigned long long)(need_save >> 10),
-            (unsigned long long)(need_journal >> 10));
+    need_of(g);
     host = read_host();
     lfs_host = host;
     lfs_aspace = g->aspace;
@@ -694,15 +774,26 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
         goto end;
     }
     u64 sz = 0, jn = 0;
-    if (!is_self(donor) && !g->warned && (need_save || need_journal) && save_sizes(donor, &sz, &jn) && (sz < need_save || jn < need_journal)) {
-        say("the donor's save is smaller than the game's: %llu/%llu KB, journal %llu/%llu KB\n", (unsigned long long)(sz >> 10),
-            (unsigned long long)(need_save >> 10), (unsigned long long)(jn >> 10), (unsigned long long)(need_journal >> 10));
-        snprintf(msg, size, "%s's save (%llu KB, journal %llu KB) is smaller than this game's asks for (%llu KB, journal %llu KB). The game "
-                 "saves into it and can't make it larger: saving may fail, or the game may close when it saves.", dname,
-                 (unsigned long long)(sz >> 10), (unsigned long long)(jn >> 10), (unsigned long long)(need_save >> 10),
-                 (unsigned long long)(need_journal >> 10));
+    const int warn = is_self(donor) || g->warned ? 0 : save_warning(donor, &sz, &jn);
+    if (warn) {
+        char has_[96] = "";
+        if (sz || jn) snprintf(has_, sizeof has_, " (%llu KB, journal %llu KB)", (unsigned long long)(sz >> 10), (unsigned long long)(jn >> 10));
+        if (warn == 1) {
+            say("the donor's save is smaller than the game's: %llu/%llu KB, journal %llu/%llu KB\n", (unsigned long long)(sz >> 10),
+                (unsigned long long)(need_save >> 10), (unsigned long long)(jn >> 10), (unsigned long long)(need_journal >> 10));
+            snprintf(msg, size, "%s's save%s is smaller than this game's asks for (%llu KB, journal %llu KB%s). The game saves into it and "
+                     "can't make it larger: saving may fail, or the game may close when it saves.", dname, has_,
+                     (unsigned long long)(need_save >> 10), (unsigned long long)(need_journal >> 10),
+                     save_note == 1 ? ", as taken from its saves on the card" : "");
+        } else {
+            say("the game's save size isn't known: said before it starts (enlarging offered: %llu KB, journal %llu KB)\n",
+                (unsigned long long)(small_need >> 10), (unsigned long long)(small_journal >> 10));
+            snprintf(msg, size, "How large a save this game needs isn't known (its files have no control data, and it has no saves on the "
+                     "card yet). It saves into %s's%s: if that is too small, the game closes with an error when it saves. Enlarging "
+                     "makes it %llu MB, journal %llu MB, which most games fit in.", dname, has_, (unsigned long long)(small_need >> 20),
+                     (unsigned long long)(small_journal >> 20));
+        }
         nsExit();
-        small_donor = donor, small_need = need_save, small_journal = need_journal;
         snprintf(small_log, sizeof small_log, "%s/layered-log.txt", g->data);
         result = 2;
         goto end;
@@ -712,18 +803,24 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     nsExit();
     say("the donor: %016llx, %s (runs as %016llx)%s%s\n", (unsigned long long)donor, dname, (unsigned long long)run,
         is_self(donor) ? " (the game itself)" : "", card_out ? "; its game card isn't in" : "");
-    if (!is_self(donor)) back_up_saves(donor);
+    // the slot the game plays with, swapped into the title's saves. In its own place the console's saves are its own, used as they
+    // are unless its options chose a slot for that (nx2-layered's selfsave): then swapped as any title's, its own copied aside first
+    const char *slot = is_self(donor) ? self_slot() : g->saves;
+    if (slot) back_up_saves(donor);
     FlowState s;
     if (move_in(run, &s) < 0) {
         snprintf(msg, size, "The game couldn't be put in place: its code or files couldn't be moved (a romfs.bin of 4 GB or more needs an "
                  "exFAT card). Nothing was started.");
         goto end;
     }
-    if (!is_self(donor)) {
+    if (slot) {
         s.donor = folder_of(donor);
-        s.saves = swap_in(donor, g->saves);
+        snprintf(s.slot, sizeof s.slot, "%s", slot);
+        s.saves = swap_in(donor, slot);
         if (state_write(&s) && s.saves)
             say("saves: the state file can't be written: the swapped saves would not be put back\n");
+    } else {
+        say("saves: the console's own (the game runs in place of itself; no slot chosen for that): nothing swapped\n");
     }
     if (card_out) {
         snprintf(msg, size, "%s is set up in place of %s, which isn't here now. In this order:\n1. Close this title: HOME, then X. Don't take "

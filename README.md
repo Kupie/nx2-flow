@@ -92,15 +92,21 @@ knows the game as that title, so:
   its slot and the donor's own put back. The donor's saves are also kept once, the first time it is used, in
   `/nx2/.donor-saves/<title>/` (shared with nx2-layered). **Back up your saves before using this.** Don't play the donor as
   itself before opening nx2-flow again.
-- **A donor's save smaller than the game asks** is said before it starts: it can start all the same, or the donor's save be
-  enlarged first (a red question: it can't be undone; each save is copied first).
+- **Start settings.** Before a game starts through LayeredFS, a screen shows what the start will do: the donor, the slot of
+  saves, and any warning of the donor's save. It has *Don't show this again*; **ZR** on the shelf opens it at any time, and B
+  goes back to the shelf. What it changes is nx2-flow's own settings of the game, not nx2-layered's.
+- **A donor's save smaller than the game asks**, or a game whose save size isn't known (no control data: taken from its saves
+  on the card when it has some), is said before it starts: it can start all the same, or the donor's save be enlarged first (a
+  red question: it can't be undone; each save is copied first).
+- **In place of itself** (its installed copy) the game plays with the console's own saves, untouched, unless a slot is chosen
+  for that on the start settings screen.
 - **A donor on a game card that isn't in** is set up all the same, and the menu says what to do (close this title, insert the
   card, start it from HOME); X there opens the game's start settings, to choose another donor.
 - **Slots of saved data** through LayeredFS are one save for each user, kept apart from the game loader's; the slots screen can
   copy a game's saves of the game loader (earlier versions) into a slot, for each user.
 - **Mods** (the game's mod set) are copied, never moved, where LayeredFS reads them (`/kaihen/contents/<title>/romfs/`), and
   deleted again when everything is put back; the set's `Code/` is the game loader's and isn't taken.
-- *Whole RomFS* (Settings, or per game): writes an empty `romfs.whole` next to `romfs.bin` before the start, for a kaiHEN fork
+- *Whole RomFS* (Settings, or per game; on by default): writes an empty `romfs.whole` next to `romfs.bin` before the start, for a kaiHEN fork
   that mounts `romfs.bin` as the full RomFS instead of per-file overrides. Stock kaiHEN ignores it.
 
 What a start did is in `/nx2-flow/<title id>/layered-log.txt`; what putting it back did, in `/nx2-flow/layered-restore.txt`.

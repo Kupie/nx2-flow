@@ -1,4 +1,4 @@
-// From nx2-layered (MIT; layered/lfs_core.h of its development, 01ebef9), shared with it: changes made here go there too, and
+// From nx2-layered (MIT; layered/lfs_core.h of its development, 575c117), shared with it: changes made here go there too, and
 // back. nx2-flow's one change: swap_out_dir, swap_out with the slot's folder given whole (nx2-flow keeps a game's saves in its
 // own folder).
 //

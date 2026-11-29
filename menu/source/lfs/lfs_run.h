@@ -43,11 +43,32 @@ typedef struct {
     int bits_ok;            // a 32-bit game: the user was told the title's kind can't be read (twice), and goes on
     int whole;              // romfs.bin is to be served as the whole RomFS: an empty romfs.whole is made beside it (deleted when
                             // not set). Needs a kaiHEN fork; stock kaiHEN ignores it
+    const char* self_saves; // when it runs in place of itself (its installed copy): a slot's folder swapped in as with any other
+                            // title; NULL: the console's own saves, as they are (nothing swapped)
+    uint64_t card_save;     // the game's saves on the card, the largest user's of any slot (bytes; 0: none): what its save size is
+                            // taken from when nothing else tells it
 } LfsGame;
+
+/// What a start would do, told before it: the title it would run in place of and how its save compares. Nothing is moved.
+typedef struct {
+    uint64_t donor;          // 0: none (`why`)
+    char name[256];
+    int self;                // the game itself (its installed copy)
+    int random;              // taken at random: another may be taken at the start
+    int card_out;            // its game card isn't in
+    int bits_unknown;        // a 32-bit game, and whether the title is 32-bit can't be read
+    int small;               // 1: the title's save is smaller than the game's; 2: the game's save size isn't known
+    int note;                // how the game's save size is known: 0 its control data, 1 its saves on the card, 2 not at all
+    uint64_t save, journal;  // the title's save (0 0: none yet)
+    uint64_t need, need_journal;  // the game's (or, with small 2, a size most games fit in: what Y enlarges it to)
+    char why[300];
+} LfsPreview;
+/// 0, or -1 with `why`. A save found small (or of unknown size) can then be enlarged with lfs_enlarge.
+int lfs_preview(const LfsGame* g, LfsPreview* out);
 
 /// Starts a game. 0: the system is starting the title: the menu is to end now, at once (svcExitProcess). 1: set up, and the
 /// title can't be started from here (its game card isn't in): `msg` says what to do. 2: not started: the title's save is
-/// smaller than the game's (`msg` says so; with `warned` set, it is started all the same). 3: a 32-bit game, and the title's kind
+/// smaller than the game's, or the game's size isn't known (`msg` says so; with `warned` set, it is started all the same). 3: a 32-bit game, and the title's kind
 /// can't be read (`msg`; with `bits_ok`, it is started all the same). -1: nothing done, `msg` says why.
 int lfs_launch(const LfsGame* g, char* msg, size_t size);
 

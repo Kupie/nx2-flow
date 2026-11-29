@@ -39,7 +39,23 @@ struct LayeredStart {
     bool warned{};
     bool bits_ok{};
     bool whole{};           // romfs.bin served as the whole RomFS (romfs.whole made beside it; deleted when not set)
+    std::string self_saves; // in place of itself: a slot's folder to swap in; empty: the console's own saves
+    std::uint64_t card_save{}; // the game's saves on the card, the largest user's of any slot (bytes)
 };
+
+/// What a start would do, before it (lfs/lfs_run.h's LfsPreview). Nothing is moved.
+struct LayeredPreview {
+    bool ok{};              // false: no title to run it in place of (`why`)
+    std::uint64_t donor{};
+    std::string name;
+    bool self{}, random{}, card_out{}, bits_unknown{};
+    int small{};            // 1 the title's save is smaller than the game's; 2 the game's size isn't known
+    int note{};             // the game's size: 0 from its control data, 1 from its saves on the card, 2 not known
+    std::uint64_t save{}, journal{}, need{}, need_journal{};
+    std::string why;
+};
+/// After it, EnlargeSave enlarges a save it found small.
+LayeredPreview PreviewLayered(const LayeredStart& start);
 /// 0: the title is starting, the menu is to end at once; 1: set up, it is to be started from HOME (`message`); 2: the title's
 /// save is smaller than the game's (`message`; again with `warned` to go on); -1: not started (`message`).
 int StartLayered(const LayeredStart& start, std::string& message);

@@ -87,6 +87,13 @@ can be started all the same, or the title's save enlarged first (asked in red: i
 `/nx2/.donor-saves/<title>/before-enlarge/` first). When the title is a game card's that isn't in, the menu says what to do, and
 "Load settings" opens the game's options for its start through LayeredFS alone (+ starts it again).
 
+Before it starts, a screen shows what the start will do (nx2-layered's): the title it runs in place of, the slot of saves (in
+place of itself: the console's own saves, recommended, or a slot), whole RomFS, "Don't show this again" and Start. A warning of
+the title's save comes first: smaller than the game's, or the game's size not known (its files have no control data: then it is
+taken from its saves on the card, or not known at all); Y enlarges the title's save there (asked in red). B goes back to the
+shelf. ZR on the shelf opens the screen, also when it was set not to be shown. What it changes is the game's game.cfg, never
+nx2-layered's donor.cfg.
+
 Starting it (lfs/lfs_run.c, after nx2-layered's launcher, whose code it shares):
 
 1. what an earlier start moved is put back (nx2-flow's `.layered`, and nx2-layered's `/nx2/.layered`);
@@ -112,7 +119,7 @@ its slot and the title's own put back.
 |---|---|
 | `games` | the folder the games are in (`/nx2-flow/games` when absent) |
 | `start` | `loader`: games start with the game loader; anything else: through kaiHEN's LayeredFS when it has it |
-| `whole` | `on`: a game started through LayeredFS has its `romfs.bin` served as its whole RomFS, unless its game.cfg says otherwise (below); anything else: off |
+| `whole` | `off`: a game started through LayeredFS has its `romfs.bin` laid over the title's files one by one, unless its game.cfg says otherwise (below); anything else: served as its whole RomFS |
 | `style` | how the games stand on the shelf, by name (`Showroom` when absent) |
 | `covers` | `hidden`: every game shows its own icon; anything else: covers are shown |
 | `cases` | `off`: covers are flat pictures; anything else: they stand as cases |
@@ -143,6 +150,8 @@ Written by the menu, read by the loader. A key that is absent or empty means the
 | `donor` | the title it runs in place of through LayeredFS: `current` (the title the menu is opened over), `random`, or a title id | automatic |
 | `self` | `off`: it never runs in place of its own installed copy | it may |
 | `whole` | `on` or `off`: whether its `romfs.bin` is served as the whole RomFS (below) | menu.cfg's |
+| `selfsave` | the slot it plays with when it runs in place of itself (its installed copy); empty: the console's own saves, untouched | the console's |
+| `prestart` | `off`: A starts it through LayeredFS at once, without the start settings screen (ZR on the shelf still opens it) | shown |
 
 The advanced ones are shown behind a warning: a wrong value keeps a game from starting. Removing the key puts it right again.
 The detailed log is not a key: it is the file `debug` in the game's folder.

@@ -340,7 +340,7 @@ bool PutBackLayered(std::string& message) {
     return ok;
 }
 
-int StartLayered(const LayeredStart& start, std::string& message) {
+static LfsGame GameOf(const LayeredStart& start) {
     LfsGame g{};
     g.home = start.home.c_str();
     g.data = start.data.c_str();
@@ -358,10 +358,35 @@ int StartLayered(const LayeredStart& start, std::string& message) {
     g.warned = start.warned ? 1 : 0;
     g.bits_ok = start.bits_ok ? 1 : 0;
     g.whole = start.whole ? 1 : 0;
+    g.self_saves = start.self_saves.empty() ? nullptr : start.self_saves.c_str();
+    g.card_save = start.card_save;
+    return g;
+}
+
+int StartLayered(const LayeredStart& start, std::string& message) {
+    const LfsGame g = GameOf(start);
     static char msg[1400];
     const int rc = lfs_launch(&g, msg, sizeof msg);
     message = msg;
     return rc;
+}
+
+LayeredPreview PreviewLayered(const LayeredStart& start) {
+    const LfsGame g = GameOf(start);
+    static LfsPreview p;
+    LayeredPreview out;
+    out.ok = lfs_preview(&g, &p) == 0;
+    out.donor = p.donor;
+    out.name = p.name;
+    out.self = p.self != 0;
+    out.random = p.random != 0;
+    out.card_out = p.card_out != 0;
+    out.bits_unknown = p.bits_unknown != 0;
+    out.small = p.small;
+    out.note = p.note;
+    out.save = p.save, out.journal = p.journal, out.need = p.need, out.need_journal = p.need_journal;
+    out.why = p.why;
+    return out;
 }
 
 bool EnlargeSave(std::string& message) {

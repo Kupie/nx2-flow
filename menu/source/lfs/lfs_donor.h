@@ -1,4 +1,4 @@
-// From nx2-layered (MIT; layered/lfs_donor.h of its development, 64fe62e), shared with it unchanged: changes made here go there
+// From nx2-layered (MIT; layered/lfs_donor.h of its development, 575c117), shared with it unchanged: changes made here go there
 // too, and back. (cfg_read and cfg_write are nx2-layered's own: nx2-flow keeps a game's choice in its game.cfg.)
 //
 // Which titles a direct program's game can run in place of (its "donor"), and what Donor options chose for it. Shared by the
@@ -26,13 +26,17 @@
 #pragma GCC diagnostic ignored "-Wunused-function"  // (each program uses some of these)
 
 enum { MODE_AUTO, MODE_CURRENT, MODE_RANDOM, MODE_TITLE };
+// (selfsave: the saves the game plays with when it runs in place of itself, its installed copy: 0 the console's own (the default,
+// and what a plain start of it uses), 1 to 9 a save slot of the card, swapped in as with any other donor. slot is for other donors)
+// (whole: the game's files (romfs.bin) served as its whole RomFS, in place of the title's own (romfs.whole put beside them in
+// kaiHEN's folder): what a game of many files needs. It takes a modified kaiHEN; stock kaiHEN ignores the mark. Yes by default)
 typedef struct {
-    int mode, self, slot, ask;
+    int mode, self, slot, ask, selfsave, whole;
     u64 title;
 } DonorCfg;
 
 static void cfg_read(const char *game, DonorCfg *c) {
-    c->mode = MODE_AUTO, c->self = 1, c->title = 0, c->slot = 1, c->ask = 1;
+    c->mode = MODE_AUTO, c->self = 1, c->title = 0, c->slot = 1, c->ask = 1, c->selfsave = 0, c->whole = 1;
     char p[256], line[128];
     snprintf(p, sizeof p, "sdmc:/nx2/%s/donor.cfg", game);
     FILE *f = fopen(p, "r");
@@ -48,10 +52,13 @@ static void cfg_read(const char *game, DonorCfg *c) {
         else if (!strcmp(line, "title")) c->title = strtoull(v, NULL, 16);
         else if (!strcmp(line, "slot")) c->slot = atoi(v);
         else if (!strcmp(line, "ask")) c->ask = atoi(v) != 0;
+        else if (!strcmp(line, "selfsave")) c->selfsave = atoi(v);
+        else if (!strcmp(line, "whole")) c->whole = atoi(v) != 0;
     }
     fclose(f);
     if (c->mode == MODE_TITLE && !c->title) c->mode = MODE_AUTO;
     if (c->slot < 1 || c->slot > 9) c->slot = 1;
+    if (c->selfsave < 0 || c->selfsave > 9) c->selfsave = 0;
 }
 static int cfg_write(const char *game, const DonorCfg *c) {
     static const char *const modes[] = {"auto", "current", "random", "title"};
@@ -59,7 +66,8 @@ static int cfg_write(const char *game, const DonorCfg *c) {
     snprintf(p, sizeof p, "sdmc:/nx2/%s/donor.cfg", game);
     FILE *f = fopen(p, "w");
     if (!f) return -1;
-    fprintf(f, "mode=%s\nself=%d\nslot=%d\nask=%d\n", modes[c->mode], c->self, c->slot, c->ask);
+    fprintf(f, "mode=%s\nself=%d\nslot=%d\nask=%d\nselfsave=%d\nwhole=%d\n", modes[c->mode], c->self, c->slot, c->ask, c->selfsave,
+            c->whole);
     if (c->title) fprintf(f, "title=%016llx\n", (unsigned long long)c->title);
     return fclose(f) ? -1 : 0;
 }
