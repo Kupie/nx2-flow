@@ -103,7 +103,7 @@ typedef struct {
     int kept, saves, romfs_dir;
 } FlowState;
 
-static int state_write(const FlowState *s) {
+static int flow_state_write(const FlowState *s) {
     FILE *f = fopen(FLOW_STATE, "w");
     if (!f) return -1;
     fprintf(f, "nx2-flow layered 1\nhome\t%s\nfolder\t%016llx\nkept\t%d\ndonor\t%016llx\nsaves\t%d\nslot\t%s\nmods\t%s\npatches\t%s\nromfs_dir\t%d\n",
@@ -111,7 +111,7 @@ static int state_write(const FlowState *s) {
             s->romfs_dir);
     return fclose(f) ? -1 : 0;
 }
-static int state_read(FlowState *s) {
+static int flow_state_read(FlowState *s) {
     memset(s, 0, sizeof *s);
     FILE *f = fopen(FLOW_STATE, "r");
     if (!f) return 0;
@@ -171,8 +171,10 @@ static void copy_tree(const char *from, const char *to, const char *skip, int de
     closedir(d);
 }
 
+static int moved_back;  // (how many things a put back found in the title's place and moved home)
 static int move_back(const char *from, const char *to, int *bad) {
     if (!to[0] || !exists(from)) return 0;
+    moved_back++;
     if (rename(from, to)) {
         say("  %s not moved back to %s\n", from, to);
         *bad = 1;
@@ -183,7 +185,7 @@ static int move_back(const char *from, const char *to, int *bad) {
 
 static int flow_put_back(void) {
     FlowState s;
-    const int got = state_read(&s);
+    const int got = flow_state_read(&s);
     if (got == 0) return 0;
     if (got < 0) {
         say("the state file " FLOW_STATE " can't be read: left as it is\n");
@@ -192,6 +194,16 @@ static int flow_put_back(void) {
     char at[256], from[300], to[300];
     snprintf(at, sizeof at, CONTENTS "/%016llx", (unsigned long long)s.folder);
     int bad = 0;
+    moved_back = 0;
+    // (nothing of the game in the title's place, nor its folder there: it was put back already, by nx2-layered or by hand. The
+    // title's saves are then its own again, whoever did it: swapped "back" now, an empty or old copy would take their place. So
+    // nothing is touched, and only this out-of-date record goes)
+    if (!is_dir(at) && !listed_in(CONTENTS, at + strlen(CONTENTS "/"))) {
+        say("%s: nothing of it is in the place of %016llx (put back already): its saves and everything else left as they are\n",
+            s.home, (unsigned long long)s.folder);
+        remove(FLOW_STATE);
+        return 0;
+    }
     snprintf(from, sizeof from, "%s/exefs", at);
     stand_in_out(from, s.home);  // (what the start added to the game's code, out first: the name filter's sdk, the srs mark)
     snprintf(to, sizeof to, "%s/exefs", s.home), move_back(from, to, &bad);
@@ -206,15 +218,24 @@ static int flow_put_back(void) {
     else if (s.mods[0]) rm_tree(from);           // (a copy of the mods: the set itself was never moved)
     if (s.patches[0] && is_dir(PATCHES)) rm_tree(PATCHES);  // (a copy too)
     if (s.mods[0] && !s.romfs_dir && exists(from)) say("  the copy of the mods, %s, couldn't all be deleted\n", from), bad = 1;
+    // (anything of the game's still listed in the title's place: not moved, whatever a stat said)
+    if (listed_in(at, "exefs") || listed_in(at, "romfs.bin") || listed_in(at, "exefs.nsp")) {
+        say("  %s still holds the game's code or files\n", at);
+        bad = 1;
+    }
     if (!bad) {
         rmdir(at);
         if (s.kept) {
             snprintf(from, sizeof from, "%s.kept", at);
-            if (rename(from, at)) say("  the donor's own mods, %s, not put back as %s\n", from, at), bad = 1;
+            if (!exists(from) && !is_dir(from)) say("  the donor's own mods, %s, aren't there (put back already, or never set aside)\n", from);
+            else if (rename(from, at)) say("  the donor's own mods, %s, not put back as %s\n", from, at), bad = 1;
         }
     }
     say("%s: its code and files %s from the place of %016llx\n", s.home, bad ? "NOT all moved back" : "moved back", (unsigned long long)s.folder);
-    if (s.saves && swap_out_dir(s.donor, s.slot, SAVES_ROOT) < 0) bad = 1;
+    // (the saves only once the game's code and files are out of the title's place: swapped while the game is still there, the
+    // title's saves would be the game's again at its next start, and every retry would copy one over the other)
+    if (s.saves && !bad && swap_out_dir(s.donor, s.slot, SAVES_ROOT) < 0) bad = 1;
+    if (s.saves && bad) say("saves: left as they are, until the code and files are back\n");
     if (!bad) remove(FLOW_STATE);
     return bad ? -1 : 0;
 }
@@ -225,7 +246,7 @@ int lfs_in_place(void) { return exists(FLOW_STATE) || state_left(); }
 // the other program), and which is can't be told from here. Nothing is moved then, either way, until one of them is taken away.
 static int states_clash(u64 *folder) {
     FlowState s;
-    if (state_read(&s) != 1) return 0;
+    if (flow_state_read(&s) != 1) return 0;
     FILE *f = fopen(STATE, "r");
     if (!f) return 0;
     char game[64] = {0};
@@ -551,7 +572,17 @@ static int move_in(u64 folder_id, FlowState *s) {
     snprintf(s->slot, sizeof s->slot, "%s", G->saves);
     s->folder = folder_of(folder_id);
     s->romfs_dir = loose;
-    if (exists(at)) {  // (the donor's own mods, set aside while the game is in its place)
+    char name[24], game_ex[300];
+    snprintf(name, sizeof name, "%016llx", (unsigned long long)s->folder);
+    snprintf(game_ex, sizeof game_ex, "%s/exefs", at);
+    // (a game another start put there, nx2-layered's or one whose record is lost: not the donor's own mods. Set aside as them,
+    // it would be put back in the title's place, and its saves swapped over the title's, at the next put back)
+    if ((exists(at) || listed_in(CONTENTS, name)) &&
+        (listed_in(game_ex, "sdk.nx2") || listed_in(at, "romfs.bin") || listed_in(at, "romfs.whole") || listed_in(at, "romfs.layer.bin"))) {
+        say("%s holds a game another start put there (nx2-layered's?): put it back from there first. Nothing moved\n", at);
+        return -1;
+    }
+    if (exists(at) || listed_in(CONTENTS, name)) {  // (the donor's own mods, set aside while the game is in its place)
         snprintf(to, sizeof to, "%s.kept", at);
         if (exists(to) || rename(at, to)) {
             say("%s is there (the donor's own mods) and can't be set aside: nothing moved\n", at);
@@ -561,7 +592,7 @@ static int move_in(u64 folder_id, FlowState *s) {
         say("the donor's own mods set aside: %s\n", to);
     }
     mkdir(at, 0777);
-    if (state_write(s)) {
+    if (flow_state_write(s)) {
         say("the state file can't be written: nothing moved\n");
         rmdir(at);
         if (s->kept) snprintf(to, sizeof to, "%s.kept", at), rename(to, at);
@@ -643,10 +674,10 @@ static int move_in(u64 folder_id, FlowState *s) {
             snprintf(to, sizeof to, "%s/romfs", at);
             snprintf(s->mods, sizeof s->mods, "%s", G->mods);
             mods_errors = mods_files = 0;
-            if (state_write(s) || mkdir(to, 0777)) {
+            if (flow_state_write(s) || mkdir(to, 0777)) {
                 say("the mods (%s) couldn't be copied in: the game starts without them\n", G->mods);
                 s->mods[0] = 0;
-                state_write(s);
+                flow_state_write(s);
             } else {
                 copy_tree(src, to, atmosphere ? NULL : "Code", 0);
                 say("the mods (%s%s): %d files copied to %s%s\n", src, atmosphere ? ", laid out as AtmosphÃƒÂ¨re's" : "", mods_files, to,
@@ -660,10 +691,10 @@ static int move_in(u64 folder_id, FlowState *s) {
         mkdir("sdmc:/kaihen/exefs_patches", 0777);
         snprintf(s->patches, sizeof s->patches, "%s", from);
         mods_errors = mods_files = 0;
-        if (state_write(s) || mkdir(PATCHES, 0777)) {
+        if (flow_state_write(s) || mkdir(PATCHES, 0777)) {
             say("the patches (%s) couldn't be copied in: the game starts without them\n", from);
             s->patches[0] = 0;
-            state_write(s);
+            flow_state_write(s);
         } else {
             copy_tree(from, PATCHES, NULL, 0);
             say("the patches: %d files copied to " PATCHES "%s\n", mods_files, mods_errors ? " WITH ERRORS" : "");
@@ -940,7 +971,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
         s.donor = folder_of(donor);
         snprintf(s.slot, sizeof s.slot, "%s", slot);
         s.saves = swap_in(donor, slot);
-        if (state_write(&s) && s.saves)
+        if (flow_state_write(&s) && s.saves)
             say("saves: the state file can't be written: the swapped saves would not be put back\n");
     } else {
         say("saves: the console's own (the game runs in place of itself; no slot chosen for that): nothing swapped\n");
