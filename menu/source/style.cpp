@@ -452,7 +452,7 @@ bool ParseStyle(const std::string& text, Style& out) {
         } else {
             JS_FreeValue(ctx, nav);
         }
-        if (!endless_said && (out.arrange_columns > 0 || out.navigation == "grid")) {
+        if (!endless_said && (out.arrange || out.navigation == "grid")) {
             out.endless = false; // (a grid that doesn't say: its rows end)
         }
         if (JSValue colors = r.Get("colors"); JS_IsObject(colors)) {
