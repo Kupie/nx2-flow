@@ -358,8 +358,9 @@ Model ParseModel(JSContext* ctx, JSValueConst def, const Style& style) {
                     for (uint32_t i = 0; i < 6; ++i) {
                         JSValue e = JS_GetPropertyUint32(ctx, box, i);
                         double d = b[i];
-                        JS_ToFloat64(ctx, &d, e);
-                        b[i] = static_cast<float>(d);
+                        if (JS_IsNumber(e) && JS_ToFloat64(ctx, &d, e) == 0 && std::isfinite(d)) {
+                            b[i] = static_cast<float>(d);
+                        }
                         JS_FreeValue(ctx, e);
                     }
                 }
@@ -384,6 +385,13 @@ Model ParseModel(JSContext* ctx, JSValueConst def, const Style& style) {
                     if (const char* str = JS_IsString(val) ? JS_ToCString(ctx, val) : nullptr) {
                         materials[name ? name : ""] = str;
                         JS_FreeCString(ctx, str);
+                    }
+                    if (materials[name ? name : ""] != "label") {
+                        // (as "#RRGGBB", what the OBJ reader takes: from "#RGB", "#RRGGBBAA" or [r, g, b] too)
+                        const u32 color = ParseColor(ctx, val, 0xFFB4B4B4u);
+                        char hex[8];
+                        std::snprintf(hex, sizeof hex, "#%06X", static_cast<unsigned>(color & 0xFFFFFFu));
+                        materials[name ? name : ""] = hex;
                     }
                     JS_FreeValue(ctx, val);
                     JS_FreeCString(ctx, name);
@@ -418,6 +426,12 @@ bool ParseStyle(const std::string& text, Style& out) {
         out.description = r.Str("description");
         out.native = out.builtin ? r.Str("native") : std::string{};
         out.endless = r.Bool("endless", true);
+        const bool endless_said = [&] {
+            JSValue e = r.Get("endless");
+            const bool said = !JS_IsUndefined(e);
+            JS_FreeValue(ctx, e);
+            return said;
+        }();
         out.folders = r.Bool("folders", false);
         out.theme = r.Str("theme", "user");
         out.layout_name = r.Str("layout", "layout.js");
@@ -437,6 +451,9 @@ bool ParseStyle(const std::string& text, Style& out) {
             JS_FreeValue(ctx, nav);
         } else {
             JS_FreeValue(ctx, nav);
+        }
+        if (!endless_said && (out.arrange_columns > 0 || out.navigation == "grid")) {
+            out.endless = false; // (a grid that doesn't say: its rows end)
         }
         if (JSValue colors = r.Get("colors"); JS_IsObject(colors)) {
             for (const char* role : kColorRoles) {
@@ -530,7 +547,9 @@ bool ParseStyle(const std::string& text, Style& out) {
                 }
                 JS_FreeValue(ctx, v);
             };
-            if (JSValue bat = t.Get("battery"); JS_IsObject(bat)) {
+            if (JSValue bat = t.Get("battery"); JS_IsBool(bat)) {
+                out.show_battery = JS_ToBool(ctx, bat) != 0;
+            } else if (JS_IsObject(bat)) {
                 const Reader br{ctx, bat};
                 out.show_battery = br.Bool("show", true);
                 out.battery_x = static_cast<int>(br.Num("x", out.battery_x));
@@ -618,6 +637,9 @@ bool ParseStyle(const std::string& text, Style& out) {
             } else if (JS_IsArray(pills)) {
                 int64_t n = 0;
                 JS_GetLength(ctx, pills, &n);
+                if (n == 0) {
+                    out.show_pills = false;
+                }
                 for (int64_t k = 0; k < n && k < 12; ++k) {
                     JSValue p = JS_GetPropertyUint32(ctx, pills, static_cast<uint32_t>(k));
                     if (JS_IsObject(p)) {
@@ -942,7 +964,20 @@ void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float f
         if (l.fit == "tile") {
             u0 -= sx / iw, u1 -= sx / iw, v0 -= sy / ih, v1 -= sy / ih;
         } else {
-            x0 += std::fmod(sx, W), x1 += std::fmod(sx, W), y0 += std::fmod(sy, H), y1 += std::fmod(sy, H);
+            const float ox = std::fmod(sx, W), oy = std::fmod(sy, H);
+            x0 += ox, x1 += ox, y0 += oy, y1 += oy;
+            if (ox != 0.0f || oy != 0.0f) {
+                const float wx = ox > 0 ? -W : W, wy = oy > 0 ? -H : H;
+                if (ox != 0.0f) {
+                    Picture(c, img, x0 + wx, y0, x1 + wx, y1, u0, v0, u1, v1, alpha);
+                }
+                if (oy != 0.0f) {
+                    Picture(c, img, x0, y0 + wy, x1, y1 + wy, u0, v0, u1, v1, alpha);
+                }
+                if (ox != 0.0f && oy != 0.0f) {
+                    Picture(c, img, x0 + wx, y0 + wy, x1 + wx, y1 + wy, u0, v0, u1, v1, alpha);
+                }
+            }
         }
         Picture(c, img, x0, y0, x1, y1, u0, v0, u1, v1, alpha);
     } else if (l.type == "waves") {

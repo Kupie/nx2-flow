@@ -3284,7 +3284,7 @@ void App::DrawShelfScreen(Canvas& c) {
             };
             static const std::pair<const char*, std::pair<const char*, const char*>> kActions[] = {
                 {"play", {"A", "Play"}}, {"flip", {"X", "Flip"}}, {"options", {"Y", "Options"}},
-                {"start_settings", {"ZR", "Start settings"}}, {"shelf", {"L R", "Style"}}, {"settings", {"-", "Settings"}},
+                {"start_settings", {"ZR", "Start settings"}}, {"shelf", {"L R", "Style"}}, {"style", {"L R", "Style"}}, {"settings", {"-", "Settings"}},
                 {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}, {"views", {"V", "Views"}}, {"dump", {"D", "Back up a card"}}};
             std::vector<Pill> pills;
             if (look && !look->pills.empty()) {
@@ -3321,7 +3321,8 @@ void App::DrawShelfScreen(Canvas& c) {
             const char* hint;
         } kRow[] = {{"settings", Icon::Gear, "-"},        {"transfer", Icon::Link, "ZL"}, {"style", Icon::Shelf, "L R"},
                     {"options", Icon::Info, "Y"},         {"start_settings", Icon::Check, "ZR"}, {"flip", Icon::Flip, "X"},
-                    {"exit", Icon::Power, "+"}};
+                    {"exit", Icon::Power, "+"},           {"shelf", Icon::Shelf, "L R"}, {"play", Icon::Check, "A"},
+                    {"views", Icon::Search, "V"},         {"dump", Icon::Refresh, "D"}};
         const int n = static_cast<int>(look->button_row.size());
         int bx = W / 2 - (n - 1) * look->button_row_gap / 2;
         for (const std::string& name : look->button_row) {
@@ -4242,9 +4243,18 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
         in.page_columns = st.arrange_columns;
         in.page_rows = st.arrange_rows;
     }
+    std::vector<LayoutItem> before;
+    before.swap(layout_items);
     if (!script.Layout(in, layout_items, error)) {
-        StyleFailed(error);
-        return false;
+        if (error.find("interrupted") != std::string::npos && ++style_slow < 4 && !before.empty()) {
+            layout_items.swap(before);
+        } else {
+            style_slow = 0;
+            StyleFailed(error);
+            return false;
+        }
+    } else {
+        style_slow = 0;
     }
     style_good = style;
     std::vector<ShelfPlaced> placed;

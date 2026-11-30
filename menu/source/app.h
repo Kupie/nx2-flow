@@ -131,6 +131,7 @@ private:
     };
     mutable std::vector<AskHit> ask_hits; // (a question's buttons, where they were drawn)
     bool AnswerAt(int x, int y, Input& as) const;
+    int style_slow{}; // (frames in a row whose layout() ran out of time)
     bool dumping{};      // What Mode::Unpack shows is the game card's backup.
     bool dump_xci{};     // ...into an XCI file (else a game folder).
     void DrawUnpack(SwitchFrontend::Ui::Canvas& c);
