@@ -1,5 +1,5 @@
 // Showroom (nx2-flow's own style): A row of cases, each turned towards the one in the middle.
-// layout(ctx) gives each game drawn: where its middle is, how tall, how it is turned. docs/styles.md has the rest.
+// layout(ctx) gives each game drawn: where its middle is, how tall, how it is turned. docs/wiki/Styles.md has the rest.
 
 // What every one of the menu's flows shares: the places to draw, each game's distance from the selected one, and its hover.
 function places(ctx, reach) {

@@ -1,0 +1,108 @@
+# Settings
+
+Open Settings with the gear button on the shelf: move the focus onto it with the D-pad and press **A** (or tap it, or click
+it with the pointer).
+
+![Settings](images/settings.png)
+
+| Button | What it does |
+|---|---|
+| Up / Down | Move between rows. Seven show at a time; the rest scroll. |
+| Left / Right | Change a row that has arrows. |
+| **A** | Open a row that opens a screen, or do what it says. |
+| **B** or **-** | Close Settings. The settings are saved. |
+
+The help under the rows says what the focused row does. The bottom shows the host and the game loader's path. The game
+loader's line is red, with "NOT THERE", when `/switch/nx2-flow/nx2-game.nro` is missing.
+
+The settings are kept in `/nx2-flow/menu.cfg`.
+
+## The rows
+
+| Row | Choices | What it does |
+|---|---|---|
+| Games folder | A folder of the card | Where the games are. **A** opens the folder picker (below). Default: `/nx2-flow/games`. |
+| Start games | Through LayeredFS, With the game loader | How NUP files start. Game folders, NSP and XCI files always start through LayeredFS. A game's options can say otherwise for one game. The help says whether this kaiHEN has LayeredFS. |
+| Whole RomFS | On, Off | On (default): writes a mark that a fork of kaiHEN reads, to serve the game's `romfs.bin` as its whole RomFS. A large game (many thousands of files) can then start. Stock kaiHEN ignores it. A game's options can say otherwise for one game. |
+| Style | The styles | Left and right: the next style (L and R on the shelf do the same). **A** opens the list of styles. See [Styles](Styles). |
+| Covers | Shown, Hidden | Hidden: every game shows its own icon. |
+| Cases | On, Off | Covers stand as cases with a side, or as flat pictures. |
+| Theme | Dark, Light | The colours of the screens. |
+| Download covers | A | Downloads covers from GameTDB for the games that `/nx2-flow/covers/ids.txt` has a code for. Needs internet access. The help shows how far it got. |
+| Receive files from a computer | A | Opens the receiver. See [Using the menu](Using-the-menu#receiving-files-from-a-computer). |
+| Most the receiver takes | No limit, 0.5 MB/s, 1 to 48 MB/s | Caps the receiver's speed. A card that slows down now and then is often quicker at a steady pace. |
+| Look for games again | A | Reads the games folder again, from scratch. Use it after you copy games with the card out of the console. |
+| Check for duplicates | A | Lists NUP, NSP and XCI files of games that are already unpacked to a game folder. See below. |
+| Renderer | Automatic, GPU, Software | What draws the menu, from the next time it opens. See below. |
+| Show frame rate | Off, On | Shows frames a second, and GPU or software, at the top right. |
+| Endless shelf | On, Off | On: after the last game the first comes again, and the shelf goes round. Not in styles where that makes no sense (a pile). |
+| Views and folders | A | Opens the views screen. See [Views and folders](Views-and-folders). |
+| Back up a game card | A | Backs up the game card in the slot. See [Game card backup](Game-card-backup). |
+
+![The lower rows of Settings](images/settings-more.png)
+
+## Games folder picker
+
+![The folder picker](images/picker.png)
+
+1. In Settings, select **Games folder** and press **A**.
+2. The picker shows the folders inside the one you are in, and how many games are there (top right).
+3. **A** opens the selected folder. **B** goes up a folder (or closes the picker at the top).
+4. **X** uses the folder you are in. The games are looked for again.
+
+Folders inside the games folder are looked into too, three levels deep. nx2-layered's game folders in `/nx2/` are always
+listed, whatever the games folder is.
+
+## Renderer
+
+| Choice | What it does |
+|---|---|
+| Automatic | The console's GPU: smoother, and more games on each side. If the GPU stopped the menu the last time (a hang or a crash), the menu draws in software from then on. |
+| GPU | Always tries the GPU, even after a failure. Choosing it forgets the earlier failure. |
+| Software | Never the GPU, as earlier versions. |
+
+- The change takes effect the next time nx2-flow opens.
+- The row says what draws the menu now: "(GPU now)" or "(software now)". The help says why the GPU isn't used, when it isn't.
+- If the GPU can't start, the menu draws in software and says why in a note on the shelf.
+- **Show frame rate** helps to compare the two.
+
+## Check for duplicates
+
+When a game is on the card twice (its game folder, and its NUP, NSP or XCI file), the shelf shows it once. The file takes room
+that LayeredFS doesn't need.
+
+1. Select **Check for duplicates** and press **A**. The row's value says how many files and how much room.
+2. The list shows each file, its size, and the folder it is unpacked in.
+3. **A** marks or unmarks a file. **Y** marks them all (or none).
+4. **X** deletes the marked files. It asks twice. The second answer is **X** only, so two presses of A can't delete.
+5. **B** goes back.
+
+The games stay, unpacked, with their saves and settings. Without its NUP file a game can't start with the game loader any
+more.
+
+> [!NOTE]
+> The list is made from the games of the view in use. To see them all, use a view that shows all games (see
+> [Views and folders](Views-and-folders)).
+
+## Download covers
+
+1. Put lines of `<title id>=<GameTDB code>` in `/nx2-flow/covers/ids.txt`, one per game.
+2. Connect the console to the internet.
+3. Select **Download covers** and press **A**.
+4. The help under the row shows the progress, then how many were downloaded and how many weren't found.
+
+The whole wrap is tried first, then the front. They are saved in `/nx2-flow/covers/full/` and `/nx2-flow/covers/`. A game
+that already has a cover is skipped. Only the games of the view in use are looked at.
+
+## menu.cfg
+
+Most settings are written for you. A few can only be set by hand in `/nx2-flow/menu.cfg`:
+
+| Key | What it does |
+|---|---|
+| `transfer_block_kb` | The receiver's write to the card, in KB (64 to 4096; 1024 when absent). |
+| `transfer_queue` | How many blocks may wait for the card (2 to 64; 8 when absent). |
+| `transfer_rcvbuf_kb` | The network buffer, in KB (64 to 2048; 256 when absent). |
+| `split` | MB: a received file larger than this is written in parts of this size. |
+
+`docs/layout.md` in the repository lists every key.

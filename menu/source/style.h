@@ -3,7 +3,7 @@
 // The menu's styles: how the library looks and moves. A style is a folder: style.json (its colours, background, text,
 // buttons, cursor and rules) and layout.js (where each game stands, each frame: JavaScript, run by QuickJS-ng). The ones
 // that come with the menu are built in (styles/ in the source, styles_builtin.h); a user's go in /nx2-flow/styles/<id>/.
-// docs/styles.md says everything a style can say.
+// The wiki's Styles pages (docs/wiki/Styles.md) say everything a style can say.
 #pragma once
 
 #include <map>

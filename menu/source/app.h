@@ -125,6 +125,12 @@ private:
     void UpdateUnpack(const Input& in);
     void FinishUnpack(const Extract::Progress& p);
     void BeginDump(bool layered);
+    struct AskHit {
+        int x0, y0, x1, y1;
+        char key; // 'a', 'x' or 'b'
+    };
+    mutable std::vector<AskHit> ask_hits; // (a question's buttons, where they were drawn)
+    bool AnswerAt(int x, int y, Input& as) const;
     bool dumping{};      // What Mode::Unpack shows is the game card's backup.
     bool dump_xci{};     // ...into an XCI file (else a game folder).
     void DrawUnpack(SwitchFrontend::Ui::Canvas& c);

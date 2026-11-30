@@ -141,7 +141,7 @@ function layout(ctx) {
 def write(sid, name, desc, endless, js):
     folder = os.path.join(ROOT, sid)
     os.makedirs(folder, exist_ok=True)
-    header = f'// {name} (nx2-flow\'s own style): {desc}\n// layout(ctx) gives each game drawn: where its middle is, how tall, how it is turned. docs/styles.md has the rest.\n'
+    header = f'// {name} (nx2-flow\'s own style): {desc}\n// layout(ctx) gives each game drawn: where its middle is, how tall, how it is turned. docs/wiki/Styles.md has the rest.\n'
     with open(os.path.join(folder, 'layout.js'), 'w', newline='\n') as f:
         f.write(header + COMMON + js)
     with open(os.path.join(folder, 'style.json'), 'w', newline='\n') as f:

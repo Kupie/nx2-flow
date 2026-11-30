@@ -1,0 +1,105 @@
+# Views and folders
+
+A **view** decides what the shelf shows: your games, your homebrew programs, both, or only the ones you pick. A **folder**
+groups games inside a view, in the grid styles made for it.
+
+![A view's name shown as it changes](images/views.png)
+
+## Changing the view on the shelf
+
+- Press the **left stick** in: the next view.
+- Or focus the **Views** button and press **A**.
+
+A note shows the view's name and how many things it has. The top left of the shelf shows the view in use. The view is
+remembered the next time nx2-flow opens.
+
+## The views you start with
+
+| View | Shows |
+|---|---|
+| All games | Every game: NUP, NSP, XCI files and game folders. |
+| Switch 2 | Switch 2 games and Switch 2 Editions. |
+| Switch 1 | Switch games. |
+| Homebrew | Homebrew programs (`.nro` files). |
+| Everything | Games and homebrew. |
+
+### Homebrew programs
+
+The menu finds `.nro` files in `/switch/` and in the folders directly inside it (`/switch/<folder>/<name>.nro`). nx2-flow's
+own two files are left out. Each shows its own icon and name.
+
+**A** on a program starts it, as the homebrew menu would. nx2-flow closes.
+
+## The views screen
+
+Open it from **Settings > Views and folders**.
+
+The screen has one row for each view, then **New view**, then one row for each folder of the view in use, then
+**New folder**.
+
+| On a row | Button | What it does |
+|---|---|---|
+| A view | **A** | Use this view. |
+| A view | Left / Right | Change what it shows: *All games*, *This console's games*, *The earlier console's games*, *Homebrew programs*, *Games and homebrew*, *The ones you pick*. |
+| A view | **Y** | The view keeps its own style (the one in use now), or not. Switching to the view then switches the style too. |
+| A view | **X** | Delete the view. The games and programs stay. The last view can't be deleted. |
+| New view | **A** | Asks for a name. The new view shows *The ones you pick*. |
+| A folder | **A** | Open the folder on the shelf. |
+| A folder | **X** | Delete the folder. What was in it goes back to the view's top. |
+| New folder | **A** | Asks for a name, and makes a folder in the view in use. |
+| Any | **B** | Save and go back to Settings. |
+
+The views are kept in `/nx2-flow/views.txt`.
+
+## Folders
+
+Folders show only in the grid styles made for them (for example Channels, Glass, Pastel, Grid and Cards). In other styles, the
+games of a folder show at the view's top like any other.
+
+- A folder stands on the shelf like a game, with how many things it has.
+- **A** opens it. The top left shows the view and the folder's name.
+- **B** (or a right click) closes it, and selects the folder again.
+- A game is in one folder of a view at a time.
+
+## Putting things in a view or a folder
+
+For a **homebrew program**:
+
+1. Select it on the shelf.
+2. Focus **Options** and press **A**. A screen lists the views that show *The ones you pick*, and the folders of the view in
+   use.
+3. **A** (or left / right) puts it in that view or folder, or takes it out.
+4. **B** goes back. The shelf is made again.
+
+For a **game**, the Options button opens the game's options, not this screen. To put a game in a view of your own or in a
+folder, edit `/nx2-flow/views.txt` (below).
+
+### views.txt
+
+One line per entry, the fields separated by a **tab**:
+
+```
+view	<name>	<what it shows>	[<style id>]
+pick	<path of a game or program>
+folder	<name>
+in	<path of a game or program>
+```
+
+- `<what it shows>` is one of `games`, `switch2`, `switch1`, `homebrew`, `all`, `picks`.
+- `pick` lines follow their `view` line (for a view that shows `picks`).
+- `in` lines follow their `folder` line.
+- A path is the path on the card, as the menu lists it. For example `/nx2-flow/games/My Game.nup`,
+  `/nx2-flow/games/My Game` (a game folder), or `/switch/app/app.nro`.
+
+An example (the gaps are tabs):
+
+```
+view	Favourites	picks
+pick	/nx2-flow/games/My Game
+pick	/switch/app/app.nro
+view	All games	games
+folder	Racing
+in	/nx2-flow/games/Fast Game
+```
+
+Edit it with nx2-flow closed: the menu writes the file again when you leave the views screen.

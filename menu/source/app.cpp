@@ -31,7 +31,7 @@ constexpr int kSavesVisible = 6;
 constexpr int kLogVisible = 21;
 
 // The rows of a game's options, of the settings.
-enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, kSheetStart, kSheetDonor, kSheetSelf, kSheetWhole, kSheetAdvanced, kSheetViewLog };
+enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, kSheetStart, kSheetDonor, kSheetSelf, kSheetWhole, kSheetAdvanced, kSheetViewLog, kSheetPlace = 40 };
 
 // What the whole-RomFS option does, for the settings and a game's options.
 constexpr const char* kWholeHelp =
@@ -597,6 +597,15 @@ Request App::Update(const Input& in, float dt) {
             pointer_on = false;
         }
     }
+    if (ask != Ask::None && pointer_on && (in.click || in.right_click)) {
+        // (a question: a click answers on its buttons only; the other button is B)
+        Input as;
+        as.b = in.right_click;
+        if (!as.b && !AnswerAt(pointer_x, pointer_y, as)) {
+            return {};
+        }
+        return Update(as, 0.0f);
+    }
     if (in.touch || touch_was) {
         if (Request r = UpdateTouch(in); r.kind != Request::Kind::None) {
             return r;
@@ -967,6 +976,18 @@ void App::SelectHit(const Hit& h) {
     flipped = false;
 }
 
+bool App::AnswerAt(int x, int y, Input& as) const {
+    for (const AskHit& h : ask_hits) {
+        if (x >= h.x0 && x < h.x1 && y >= h.y0 && y < h.y1) {
+            as.a = h.key == 'a';
+            as.x = h.key == 'x';
+            as.b = h.key == 'b';
+            return true;
+        }
+    }
+    return false;
+}
+
 Request App::UpdateTouch(const Input& in) {
     // a finger: a tap is a click where it touched; a slide from side to side moves the games, up and down a list or a grid
     if (in.touch) {
@@ -985,6 +1006,11 @@ Request App::UpdateTouch(const Input& in) {
     touch_was = false;
     const int mx = touch_x - touch_x0, my = touch_y - touch_y0;
     if (std::abs(mx) < 24 && std::abs(my) < 24) {
+        if (ask != Ask::None) {
+            // (a question: a tap answers on its buttons only)
+            Input as;
+            return AnswerAt(touch_x, touch_y, as) ? Update(as, 0.0f) : Request{};
+        }
         if (mode != Mode::Shelf) {
             Input tap;
             tap.a = true;
@@ -1394,7 +1420,7 @@ void App::AskUnpack(const Game& game) {
                 "Started through kaiHEN's LayeredFS, a game runs as on its own console, in place of a title installed on it. For that, "
                 "this game is unpacked once into a folder of its own: " + HumanSize(size) + ", a few minutes. When it is whole, the " +
                     what + " is deleted, to keep room" + (nsp ? "" : ", and with it the game's added content") +
-                    ". Not unpacked, it starts with the game loader: its options (Y) can say so.",
+                    ". Not unpacked, it starts with the game loader: its options can say so.",
                 "Unpack", "Back");
 }
 
@@ -1426,7 +1452,11 @@ void App::UpdateUnpack(const Input& in) {
         return;
     }
     if (in.b) {
-        PutQuestion(Ask::StopUnpack, "Stop unpacking?", "What is unpacked so far is deleted, and the file stays as it is.", "Stop", "Go on", true);
+        if (dumping) {
+            PutQuestion(Ask::StopUnpack, "Stop the backup?", "What is copied so far is deleted; the game card is as it was.", "Stop", "Go on", true);
+        } else {
+            PutQuestion(Ask::StopUnpack, "Stop unpacking?", "What is unpacked so far is deleted, and the file stays as it is.", "Stop", "Go on", true);
+        }
     }
 }
 
@@ -1528,7 +1558,7 @@ void App::DrawPickGame(Canvas& c) {
 
 void App::OpenDups() {
     dup_list.clear();
-    for (const Game& g : games) {
+    for (const Game& g : library) {
         for (const Game& d : g.dups) {
             dup_list.push_back({d, g.path, false});
         }
@@ -1902,7 +1932,7 @@ std::vector<App::Row> App::SheetRows() {
         }
     }
     const char* kind_rule = game->kind == 2   ? "A native game runs in place of a native title."
-                            : game->kind == 3 ? "An enhanced edition runs in place of an enhanced edition, or of a native title when there is none."
+                            : game->kind == 3 ? "An enhanced edition runs in place of another enhanced edition."
                             : game->kind == 4 ? "A 32-bit game runs in place of a 32-bit compatibility-mode title with the same address space."
                                               : "A game run in the compatibility mode runs in place of another such title.";
     rows.push_back({"In place of", layered ? donor_said : "(through LayeredFS only)",
@@ -1943,6 +1973,11 @@ std::vector<App::Row> App::SheetRows() {
     for (std::size_t k = 0; k < rows.size(); ++k) {
         rows[k].id = static_cast<int>(k); // (pushed in SheetRow's order)
     }
+    if (!sheet_layered) {
+        Row place{"Views and folders", "A", "The views of your own and the folders this game is in: A to choose them."};
+        place.id = kSheetPlace;
+        rows.push_back(std::move(place));
+    }
     if (sheet_layered) {
         // The screen before its start through LayeredFS (nx2-layered's): the title it runs in place of, its saves, whole RomFS,
         // whether to show this again, and Start. Whether it may replace its own copy stays in the full options (Y).
@@ -1974,8 +2009,8 @@ std::vector<App::Row> App::SheetRows() {
         }
         const bool shown = Value(game_cfg, "prestart") != "off";
         Row ask_row{"Don't show this again", shown ? "No" : "Yes",
-                    "Yes: A on this game starts it at once with these settings. ZR on the shelf opens this screen again, where this can "
-                    "be set back.",
+                    "Yes: A on this game starts it at once with these settings. The Start settings button on the shelf opens this screen "
+                    "again, where this can be set back.",
                     true};
         ask_row.id = kSheetAsk;
         only.push_back(std::move(ask_row));
@@ -2166,6 +2201,11 @@ void App::ChangeSheet(int row, int dir, bool press) {
     case kSheetViewLog:
         if (press) {
             OpenLogViewer(Exists(folder + "/crash.txt"));
+        }
+        break;
+    case kSheetPlace:
+        if (press) {
+            OpenPlace();
         }
         break;
     default:
@@ -2621,15 +2661,15 @@ std::vector<App::Row> App::SettingsRows() {
     rows.push_back({"Download covers", Covers::Downloading() ? "Working..." : "A",
                     status.empty() ? std::string{"From GameTDB, for the games that covers/ids.txt has a code for. Needs internet access."} : status, false});
     rows.push_back({"Receive files from a computer", "A",
-                    "Games and anything else, over the local network, from the program that sends to Toronja Transfer. ZL opens it from "
-                    "the library too.",
+                    "Games and anything else, over the local network, from the program that sends to Toronja Transfer. The Receive button "
+                    "on the shelf opens it too, in the styles that show one.",
                     false});
     rows.push_back({"Most the receiver takes", CapText(transfer_kbps),
                     "A card that chokes now and then is quicker at a pace it always keeps. No limit: as fast as the card writes.", true});
     rows.push_back({"Look for games again", "A", Count(games.size(), "game", "games") + " found in the games folder.", false});
     std::size_t dups = 0;
     std::uint64_t dup_size = 0;
-    for (const Game& g : games) {
+    for (const Game& g : library) {
         for (const Game& d : g.dups) {
             ++dups;
             dup_size += d.size;
@@ -2654,7 +2694,7 @@ std::vector<App::Row> App::SettingsRows() {
                     "What the shelf shows (games, homebrew, both, or the ones you pick) and its folders. On the shelf: the left stick pressed in, "
                     "or the Views button.",
                     false});
-    rows.push_back({"Back up a game card", "",
+    rows.push_back({"Back up a game card", "A",
                     "The game card in the slot, read as it is, into an XCI file or straight into a game folder for LayeredFS (with "
                     "the console's keys). Only for the console that owns the card.",
                     false});
@@ -2695,8 +2735,17 @@ void App::ChangeSetting(int row, int dir, bool press) {
         made.clear();
         break;
     case kSetDownload:
-        if (press && !Covers::StartDownload(games)) {
-            Notice(Covers::Status(), true);
+        if (press) {
+            std::vector<Game> all;
+            for (const Game& g : library) {
+                if (g.IsGame()) {
+                    all.push_back(g);
+                }
+            }
+            if (!Covers::StartDownload(all)) {
+                const std::string said = Covers::Status();
+                Notice(said, said.rfind("Every game", 0) != 0);
+            }
         }
         return;
     case kSetTransfer:
@@ -3132,9 +3181,9 @@ void App::DrawShelfScreen(Canvas& c) {
         const bool all_games = views.empty() || (views[view].source == "games" && open_group.empty());
         const char* lines[] = {all_games ? "No games here yet" : "Nothing in this view", nullptr, nullptr, nullptr};
         const std::string where = all_games ? "Put NUP files in " + games_folder + " on the card,"
-                                            : std::string{"Up and down, or the left stick pressed in, show another view;"};
+                                            : std::string{"The left stick pressed in, or the Views button, shows another view;"};
         const std::string or_else = all_games ? "or pick another folder in Settings." : "Settings > Views and folders changes them.";
-        const std::string by_network = all_games ? "ZL receives them from a computer, over the local network." : "";
+        const std::string by_network = all_games ? "Settings > Receive files takes them from a computer, over the local network." : "";
         lines[1] = where.c_str();
         lines[2] = or_else.c_str();
         lines[3] = by_network.c_str();
@@ -3373,7 +3422,7 @@ void App::DrawShelfScreen(Canvas& c) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The views screen (Settings > Views and folders) and the place screen (Y on a program or folder: its views and folders)
+// The views screen (Settings > Views and folders) and the place screen (a game's or program's views and folders)
 
 namespace {
 const char* const kSources[] = {"games", "switch2", "switch1", "homebrew", "all", "picks"};
@@ -3446,7 +3495,7 @@ void App::UpdateViews(const Input& in) {
         std::string name;
         if (Platform::AskText("The new view's name", "", name)) {
             views.push_back({name, "picks", {}, {}, {}});
-            Notice("Y on a game or program on the shelf puts it in this view");
+            Notice("A game's or program's options (Options on the shelf) put it in this view");
         }
     } else if (k > nv && k <= nv + nf && !views.empty()) {
         if (in.a) {
@@ -3466,7 +3515,7 @@ void App::UpdateViews(const Input& in) {
         if (Platform::AskText("The new folder's name", "", name)) {
             views[view].folders.push_back({name, {}});
             BuildView();
-            Notice(!styles.empty() && CurStyle().folders ? "Y on a game or program on the shelf puts it in the folder"
+            Notice(!styles.empty() && CurStyle().folders ? "A game's or program's options (Options on the shelf) put it in the folder"
                                                           : "This style shows no folders: a grid one does (Channels, Glass, Pastel, Grid, Cards)");
         }
     }
@@ -3488,10 +3537,10 @@ void App::DrawViews(Canvas& c) {
         r.check = static_cast<int>(k) == view;
         r.help = "A shows it. Left and right: what it shows. Y: it keeps its own style (the one in use now), or not. X deletes it." +
                  std::string{views[k].style.empty() ? "" : " Its style: " + views[k].style + "."} +
-                 (views[k].source == "picks" ? " Y on a game or program on the shelf puts it in this view." : "");
+                 (views[k].source == "picks" ? " Its options (the Options button, on a game or program on the shelf) put it in this view." : "");
         rows.push_back(std::move(r));
     }
-    rows.push_back({"New view", "A", "A view of the games and programs you pick (Y on one on the shelf)."});
+    rows.push_back({"New view", "A", "A view of the games and programs you pick (with their options: Views and folders)."});
     if (!views.empty()) {
         for (const ViewDef::Folder& fo : views[view].folders) {
             rows.push_back({"Folder: " + fo.name, Count(fo.members.size(), "thing", "things"),
@@ -3499,7 +3548,7 @@ void App::DrawViews(Canvas& c) {
         }
         rows.push_back({"New folder in " + views[view].name, "A",
                         "Folders show in the grid styles made for them (Channels, Glass, Pastel, Grid, Cards: style.json's \"folders\"). "
-                        "Y on a game or program on the shelf puts it in one."});
+                        "Its options (the Options button, on a game or program on the shelf) put it in one."});
     }
     constexpr int kVisible = 7;
     DrawRows(c, x + 28, y + 76, w - 56, rows, views_cursor, kVisible);
@@ -4590,7 +4639,7 @@ void App::DrawSheet(Canvas& c) {
     }
 
     const int id = sheet_cursor < static_cast<int>(rows.size()) ? rows[sheet_cursor].id : -1;
-    const bool opens = id == kSheetSaves || id == kSheetAdvanced || id == kSheetViewLog;
+    const bool opens = id == kSheetSaves || id == kSheetAdvanced || id == kSheetViewLog || id == kSheetPlace;
     if (sheet_layered && preview.ok && preview.small) {
         DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"+", "Start"}, {"Y", "Enlarge its save"}, {"B", "Back"}});
         return;
@@ -5021,13 +5070,20 @@ void App::DrawAsk(Canvas& c) {
         total += PillWidth(font, "X", ask_x) + 12;
     }
     int px = x + (w - total) / 2;
+    ask_hits.clear();
+    const int py = y + h - 56;
     if (!ask_yes.empty()) {
-        px += DrawPill(c, font, px, y + h - 56, "A", ask_yes, true) + 12;
+        const int pw = DrawPill(c, font, px, py, "A", ask_yes, true);
+        ask_hits.push_back({px, py - 6, px + pw, py + 46, 'a'});
+        px += pw + 12;
     }
     if (!ask_x.empty()) {
-        px += DrawPill(c, font, px, y + h - 56, "X", ask_x, ask_yes.empty()) + 12;
+        const int pw = DrawPill(c, font, px, py, "X", ask_x, ask_yes.empty());
+        ask_hits.push_back({px, py - 6, px + pw, py + 46, 'x'});
+        px += pw + 12;
     }
-    DrawPill(c, font, px, y + h - 56, "B", ask_no, false);
+    const int bw = DrawPill(c, font, px, py, "B", ask_no, false);
+    ask_hits.push_back({px, py - 6, px + bw, py + 46, 'b'});
 }
 
 void App::DrawUnpack(Canvas& c) {
