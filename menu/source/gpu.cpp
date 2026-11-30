@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 
 #include <unordered_map>
+#include <vector>
 
 #include "ui_views.h"
 
@@ -59,6 +60,15 @@ precision mediump float;
 varying vec2 v_st;
 uniform sampler2D u_tex;
 void main() { gl_FragColor = texture2D(u_tex, v_st); }
+)";
+
+// A style's picture, its own see-through parts kept.
+const char* const kPicture = R"(
+precision mediump float;
+varying vec2 v_st;
+uniform sampler2D u_tex;
+uniform float u_alpha;
+void main() { vec4 c = texture2D(u_tex, v_st); gl_FragColor = vec4(c.rgb, c.a * u_alpha); }
 )";
 
 // BlitQuad.
@@ -114,7 +124,9 @@ void main() {
     bool bare = false;
     float dark = 0.0;
     float rim = 0.014;
-    if (u_kind < 1.5) {
+    if (u_kind > 5.5) {
+        // a plain card: its corners only
+    } else if (u_kind < 1.5) {
         float from_spine = u_kind < 0.5 ? x : u_face.x - x;
         float from_open = u_face.x - from_spine;
         if (y < rim || y > u_face.y - rim || from_open < rim) {
@@ -176,7 +188,7 @@ struct Program {
         return loc;
     }
 };
-Program g_color, g_layer, g_quad, g_box;
+Program g_color, g_layer, g_quad, g_box, g_picture;
 GLuint g_layer_tex;
 
 struct Texture {
@@ -352,6 +364,31 @@ public:
         };
         Draw(p, v, 3);
     }
+    void Picture(const Image& img, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+                 float alpha) override {
+        if (img.Empty()) {
+            return;
+        }
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        Bind(img);
+        glUseProgram(g_picture.id);
+        glUniform1f(g_picture.U("u_alpha"), std::clamp(alpha, 0.0f, 1.0f));
+        Rect(g_picture, x0, y0, x1, y1, 0xFFFFFFFFu, 0xFFFFFFFFu, u0, v0, u1, v1);
+    }
+
+    void Triangles(const float* xy, const u32* colors, int count) override {
+        if (count < 3) {
+            return;
+        }
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        std::vector<Vertex> v(static_cast<std::size_t>(count));
+        for (int k = 0; k < count; ++k) {
+            float c[3];
+            Rgb(colors[k], c);
+            v[k] = {xy[2 * k], xy[2 * k + 1], c[0], c[1], c[2], ((colors[k] >> 24) & 0xFF) / 255.0f, 0, 0, 0};
+        }
+        Draw(g_color, v.data(), count - count % 3);
+    }
 };
 Sink g_sink;
 
@@ -425,7 +462,8 @@ bool Start(std::string& why) {
     }
     Log("GL: %s, %s, %s\n", (const char*)glGetString(GL_VENDOR), (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
     eglSwapInterval(g_display, 1);
-    if (!Link(g_color, kColor, why) || !Link(g_layer, kLayer, why) || !Link(g_quad, kQuad, why) || !Link(g_box, kBox, why)) {
+    if (!Link(g_color, kColor, why) || !Link(g_layer, kLayer, why) || !Link(g_quad, kQuad, why) || !Link(g_box, kBox, why) ||
+        !Link(g_picture, kPicture, why)) {
         Log("failed: %s\n", why.c_str());
         Stop();
         return false;

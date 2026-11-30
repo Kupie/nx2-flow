@@ -1,0 +1,7 @@
+{
+  "name": "Stack",
+  "author": "nx2-flow",
+  "description": "A fanned hand of cards.",
+  "native": "stack",
+  "endless": true
+}

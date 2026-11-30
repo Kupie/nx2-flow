@@ -19,7 +19,7 @@ endif
 TARGET   := nx2-flow
 VERSION  := 0.3.2
 OUT      := out
-SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu
+SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style
 # The rules for a NUP file kept in parts are the game loader's own header: one place for both.
 PARTS    := ../loader/runtime
 HEADERS  := $(wildcard source/*.h) $(PARTS)/nupparts.h $(PARTS)/nup_title.h
@@ -44,14 +44,27 @@ ZSTD     := ../loader/third_party/zstd
 ZSTD_C   := common/entropy_common common/error_private common/fse_decompress common/zstd_common common/xxhash \
             decompress/huf_decompress decompress/zstd_ddict decompress/zstd_decompress decompress/zstd_decompress_block
 CFLAGS   := -g -O2 -Wall -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDES) -std=gnu11 -DZSTD_DISABLE_ASM -DXXH_NAMESPACE=ZSTD_
-OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o) $(OUT)/lfs_run.o $(foreach z,$(ZSTD_C),$(OUT)/zstd/$(z).o)
+# The styles' JavaScript (style/): QuickJS-ng, MIT (third_party/quickjs, its LICENSE).
+QJS      := third_party/quickjs
+QJS_C    := quickjs libregexp libunicode dtoa
+OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o) $(OUT)/lfs_run.o $(foreach z,$(ZSTD_C),$(OUT)/zstd/$(z).o) $(foreach q,$(QJS_C),$(OUT)/qjs/$(q).o)
 HEADERS  += $(wildcard source/lfs/*.h)
 .DEFAULT_GOAL := all
 
 $(OUT)/extract.o: CXXFLAGS += -I$(ZSTD)
+$(OUT)/style.o: CXXFLAGS += -I$(QJS)
+$(OUT)/style.o: source/styles_builtin.h
+
+# The menu's own styles, built in from styles/ (each folder's style.json and layout.js).
+source/styles_builtin.h: tools/embed_styles.py $(wildcard styles/*/*)
+	$(PYTHON) tools/embed_styles.py
 
 $(OUT)/lfs_run.o: source/lfs/lfs_run.c $(wildcard source/lfs/*.h) | $(OUT)
 	$(CC) $(CFLAGS) -Wno-format-truncation -c $< -o $@
+
+$(OUT)/qjs/%.o: $(QJS)/%.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -w -c $< -o $@
 
 $(OUT)/zstd/%.o: $(ZSTD)/%.c
 	mkdir -p $(dir $@)
@@ -79,11 +92,17 @@ $(OUT)/$(TARGET).nacp: | $(OUT)
 $(OUT)/$(TARGET).nro: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp icon.jpg
 	$(TOOLS)/elf2nro $< $@ --nacp=$(OUT)/$(TARGET).nacp --icon=icon.jpg
 
-PREVIEW_SOURCES := preview/main.cpp source/app.cpp source/covers.cpp source/diagnostics.cpp source/images.cpp source/library.cpp source/nup.cpp source/nup_health.cpp
+PREVIEW_SOURCES := preview/main.cpp source/app.cpp source/covers.cpp source/diagnostics.cpp source/images.cpp source/library.cpp source/nup.cpp source/nup_health.cpp source/style.cpp
+HOSTCC   ?= gcc
+PREVIEW_QJS := $(foreach q,$(QJS_C),$(OUT)/preview/qjs/$(q).o)
 
-$(OUT)/preview/preview$(EXE): $(PREVIEW_SOURCES) $(HEADERS)
+$(OUT)/preview/qjs/%.o: $(QJS)/%.c
+	mkdir -p $(dir $@)
+	$(HOSTCC) -O2 -w -c $< -o $@
+
+$(OUT)/preview/preview$(EXE): $(PREVIEW_SOURCES) $(HEADERS) $(PREVIEW_QJS) source/styles_builtin.h
 	mkdir -p $(OUT)/preview
-	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Isource -I$(PARTS) $(PREVIEW_SOURCES) -o $@
+	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Isource -I$(PARTS) -I$(QJS) $(PREVIEW_SOURCES) $(PREVIEW_QJS) -o $@
 
 preview: $(OUT)/preview/preview$(EXE)
 	rm -rf $(OUT)/preview/card $(OUT)/preview/*.ppm $(OUT)/preview/*.png

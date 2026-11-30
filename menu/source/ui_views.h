@@ -51,6 +51,11 @@ struct GpuSink {
                       float mirror_gap) = 0;
     virtual void Triangle(const Image* img, u32 solid, const BoxFace& face, const BoxVertex& a, const BoxVertex& b,
                           const BoxVertex& d, float shade, u32 shade_to, float mirror_floor, float mirror_span) = 0;
+    /// A picture's part (u, v 0..1) into a rectangle of the screen, its own see-through parts kept, at `alpha`.
+    virtual void Picture(const Image& img, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+                         float alpha) = 0;
+    /// Triangles of plain colour: `count` corners (x, y each), three a triangle, a colour each (alpha kept).
+    virtual void Triangles(const float* xy, const u32* colors, int count) = 0;
 };
 inline GpuSink* g_gpu = nullptr;
 inline const Canvas* g_gpu_canvas = nullptr; // (the canvas whose drawing goes to it: the screen's, not a cover being made)
@@ -502,6 +507,11 @@ struct BoxPose {
     float h{};                    // Its height on screen when it faces the eye.
     float yaw{}, roll{}, pitch{}; // Radians, applied in this order.
     float shade{};
+    // (a style's own shape: its width and thickness as shares of its height, and whether it is a plain card with no case's
+    // rim, hinge or seams)
+    float aspect{kCaseAspect};
+    float depth{kCaseDepth};
+    bool plain{};
 };
 
 inline BoxPose MixPose(const BoxPose& a, const BoxPose& b, float t) {
@@ -513,6 +523,9 @@ inline BoxPose MixPose(const BoxPose& a, const BoxPose& b, float t) {
     p.roll = a.roll + (b.roll - a.roll) * t;
     p.pitch = a.pitch + (b.pitch - a.pitch) * t;
     p.shade = a.shade + (b.shade - a.shade) * t;
+    p.aspect = a.aspect + (b.aspect - a.aspect) * t;
+    p.depth = a.depth + (b.depth - a.depth) * t;
+    p.plain = t < 0.5f ? a.plain : b.plain;
     return p;
 }
 
@@ -526,7 +539,7 @@ struct BoxVertex {
 /// What a triangle needs to know about the face of the case it is part of. `u` and `v` of
 /// its corners run 0..1 across that face (left to right, top to bottom, seen from outside).
 struct BoxFace {
-    int kind{};         // 0 front, 1 back, 2 spine, 3 opening side, 4 top, 5 bottom
+    int kind{};         // 0 front, 1 back, 2 spine, 3 opening side, 4 top, 5 bottom, 6 a plain card's (no case's details)
     float w{1}, h{1};   // The face's size, in case heights.
     float u0{}, u1{1};  // The part of the picture that goes across it.
     u32 plastic{};      // The case itself, where no print covers it.
@@ -548,6 +561,8 @@ inline bool CaseDetail(const BoxFace& f, float s, float t, bool& plastic, float&
     dark = 0.0f;
     constexpr float rim = 0.014f; // The edge of the case round the printed sleeve.
     switch (f.kind) {
+    case 6: // A plain card: its rounded corners only.
+        break;
     case 0:   // Front: the spine is at its left.
     case 1: { // Back: the spine is at its right.
         const float from_spine = f.kind == 0 ? x : f.w - x;
@@ -750,7 +765,7 @@ inline void DrawCase3D(Canvas& c, Font& font, const ShelfItem& item, const BoxPo
         }
     }
 
-    const float H = pose.h, W = H * kCaseAspect, D = H * kCaseDepth;
+    const float H = pose.h, W = H * pose.aspect, D = H * pose.depth;
     const float cyaw = std::cos(pose.yaw), syaw = std::sin(pose.yaw);
     const float croll = std::cos(pose.roll), sroll = std::sin(pose.roll);
     const float cpitch = std::cos(pose.pitch), spitch = std::sin(pose.pitch);
@@ -841,9 +856,9 @@ inline void DrawCase3D(Canvas& c, Font& font, const ShelfItem& item, const BoxPo
         v[0].v = v[1].v = 0.0f;
         v[2].v = v[3].v = 1.0f;
         BoxFace info;
-        info.kind = face.kind;
-        info.w = face.kind == 2 || face.kind == 3 ? kCaseDepth : kCaseAspect;
-        info.h = face.kind >= 4 ? kCaseDepth : 1.0f;
+        info.kind = pose.plain ? 6 : face.kind;
+        info.w = face.kind == 2 || face.kind == 3 ? pose.depth : pose.aspect;
+        info.h = face.kind >= 4 ? pose.depth : 1.0f;
         info.u0 = u0;
         info.u1 = u1;
         info.plastic = face.kind == 5 ? plastic_dark : plastic;
@@ -1114,6 +1129,42 @@ inline void DrawShelfCases(Canvas& c, Font& font, const ShelfView& v,
         draw(centre, true);
     }
     draw(centre, false);
+}
+
+/// One game where a style's layout put it.
+struct ShelfPlaced {
+    int place{};
+    BoxPose pose;
+    bool reflect{true};
+    float z{};
+};
+
+/// The games where a style's layout put them: their reflections first, then the games, each from the lowest z to the
+/// highest. The selected one can be turned over (flip).
+inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vector<ShelfPlaced> items,
+                            const std::function<ShelfItem(int)>& get) {
+    std::stable_sort(items.begin(), items.end(), [](const ShelfPlaced& a, const ShelfPlaced& b) { return a.z < b.z; });
+    const float floor = ShelfFloorY(v);
+    const u32 shade_to = g_theme_light ? kColShelfHorizon : MakeColor(0, 0, 0);
+    const int centre = static_cast<int>(std::lround(v.position));
+    std::vector<ShelfItem> got;
+    got.reserve(items.size());
+    for (const ShelfPlaced& it : items) {
+        got.push_back(get(ShelfIndex(v, it.place)));
+    }
+    if (g_shelf_reflections) {
+        for (std::size_t k = 0; k < items.size(); ++k) {
+            if (items[k].reflect) {
+                const BoxPose p = items[k].place == centre ? ForwardPose(v, items[k].pose) : items[k].pose;
+                DrawCase3D(c, font, got[k], p, shade_to, false, floor);
+            }
+        }
+    }
+    for (std::size_t k = 0; k < items.size(); ++k) {
+        const bool selected = items[k].place == centre;
+        const BoxPose p = selected ? ForwardPose(v, items[k].pose) : items[k].pose;
+        DrawCase3D(c, font, got[k], p, shade_to, selected);
+    }
 }
 
 /// Draws the shelf. `get` supplies each game on demand, so nothing is built for games that are

@@ -257,8 +257,8 @@ void App::Start() {
         PutQuestion(Ask::Told, "Not everything could be put back", said, "OK", "Back", true);
     }
     LoadSettings();
-    ApplyTheme(light);
-    g_shelf_cases = cases;
+    LoadAllStyles();
+    ApplyLook();
     Covers::EnsureFolders();
     if (games_folder == kDefaultGames) {
         MakeFolders(kDefaultGames); // (so that there is somewhere to put the first game)
@@ -274,12 +274,12 @@ void App::LoadSettings() {
             games_folder.pop_back();
         }
     }
-    const std::string name = Value(cfg, "style");
-    style = static_cast<int>(ShelfStyle::Showroom); // (how the games stand when menu.cfg doesn't say)
-    for (int k = 0; k < static_cast<int>(ShelfStyle::Count); ++k) {
-        if (name == ShelfStyleName(static_cast<ShelfStyle>(k))) {
-            style = k;
-        }
+    style_wanted = Value(cfg, "style"); // (its id; an earlier version wrote the flow's name, which is the same in lower case)
+    styles_off.clear();
+    for (std::string list = Value(cfg, "styles_off"); !list.empty();) {
+        const std::size_t comma = list.find(',');
+        styles_off.insert(list.substr(0, comma));
+        list = comma == std::string::npos ? std::string{} : list.substr(comma + 1);
     }
     start_layered = Value(cfg, "start") != "loader";
     whole_romfs = Value(cfg, "whole") != "off";
@@ -308,7 +308,14 @@ void App::SaveSettings() {
     cfg["renderer"] = renderer;
     cfg["fps"] = show_fps ? "on" : "off";
     cfg["endless"] = endless ? "on" : "off";
-    cfg["style"] = ShelfStyleName(static_cast<ShelfStyle>(style));
+    if (style >= 0 && style < static_cast<int>(styles.size())) {
+        cfg["style"] = styles[style].id;
+    }
+    std::string off;
+    for (const std::string& id : styles_off) {
+        off += (off.empty() ? "" : ",") + id;
+    }
+    cfg["styles_off"] = off;
     cfg["covers"] = covers_shown ? "shown" : "hidden";
     cfg["cases"] = cases ? "on" : "off";
     cfg["theme"] = light ? "light" : "dark";
@@ -353,7 +360,7 @@ void App::Rescan() {
 
 bool App::ShelfLoops() const {
     // (endless where the games run from side to side; not a pile, whose games go under the floor)
-    return endless && games.size() > 1 && static_cast<ShelfStyle>(style) != ShelfStyle::Pile;
+    return endless && games.size() > 1 && !styles.empty() && styles[style].endless;
 }
 
 void App::Notice(std::string text, bool error) {
@@ -467,6 +474,9 @@ Request App::Update(const Input& in, float dt) {
     case Mode::Dups:
         UpdateDups(in);
         break;
+    case Mode::Styles:
+        UpdateStyles(in);
+        break;
     }
     return {};
 }
@@ -519,10 +529,8 @@ Request App::UpdateShelf(const Input& in) {
         flipped = false;
     }
     if (in.l || in.r) {
-        const int n = static_cast<int>(ShelfStyle::Count);
-        style = (style + (in.r ? 1 : n - 1)) % n;
-        settings_changed = true;
-        Notice(std::string{"Shelf: "} + ShelfStyleName(static_cast<ShelfStyle>(style)));
+        StepStyle(in.r ? 1 : -1);
+        Notice(std::string{"Style: "} + CurStyle().name);
     }
     if (in.x) {
         flipped = !flipped;
@@ -2012,7 +2020,11 @@ std::vector<App::Row> App::SettingsRows() {
     start_help += lfs.usable ? "This kaiHEN has LayeredFS." : "Now: " + lfs.why;
     rows.push_back({"Start games", start_layered ? "Through LayeredFS" : "With the game loader", start_help, true});
     rows.push_back({"Whole RomFS", whole_romfs ? "On" : "Off", kWholeHelp, true});
-    rows.push_back({"Shelf", ShelfStyleName(static_cast<ShelfStyle>(style)), "How the games stand in the library. L and R change it from the library too.", true});
+    rows.push_back({"Style", styles.empty() ? std::string{"-"} : CurStyle().name,
+                    "How the library looks and moves. Left and Right: the next style (L and R on the shelf too). A opens the "
+                    "list of styles: the menu's own and yours (/nx2-flow/styles/), which of them L and R go through, and a copy "
+                    "of one to start your own from.",
+                    true});
     rows.push_back({"Covers", covers_shown ? "Shown" : "Hidden", "Hidden, every game shows the icon its own file has.", true});
     rows.push_back({"Cases", cases ? "On" : "Off", "Covers stand as cases with a side to them, or as flat pictures.", true});
     rows.push_back({"Theme", light ? "Light" : "Dark", "", true});
@@ -2066,8 +2078,11 @@ void App::ChangeSetting(int row, int dir, bool press) {
         whole_romfs = !whole_romfs;
         break;
     case kSetShelf: {
-        const int n = static_cast<int>(ShelfStyle::Count);
-        style = (style + dir + n) % n;
+        if (press) {
+            OpenStyles();
+            return;
+        }
+        StepStyle(dir);
         break;
     }
     case kSetCovers:
@@ -2075,11 +2090,11 @@ void App::ChangeSetting(int row, int dir, bool press) {
         break;
     case kSetCases:
         cases = !cases;
-        g_shelf_cases = cases;
+        ApplyLook();
         break;
     case kSetTheme:
         light = !light;
-        ApplyTheme(light);
+        ApplyLook();
         made.clear();
         break;
     case kSetDownload:
@@ -2329,6 +2344,9 @@ void App::Draw(Canvas& c) {
         case Mode::Dups:
             DrawDups(c);
             break;
+        case Mode::Styles:
+            DrawStyles(c);
+            break;
         default:
             break;
         }
@@ -2361,7 +2379,7 @@ void App::DrawShelfScreen(Canvas& c) {
     shelf.y = 58;
     shelf.w = W;
     shelf.h = H - 58 - 164;
-    shelf.style = static_cast<ShelfStyle>(style);
+    shelf.style = NativeStyle();
     shelf.position = position;
     shelf.loop = ShelfLoops();
     shelf.count = count;
@@ -2371,19 +2389,24 @@ void App::DrawShelfScreen(Canvas& c) {
     // Backdrop: a wall that brightens towards the horizon, then a floor that takes the
     // reflections and falls away into the bottom of the screen.
     const int floor = static_cast<int>(ShelfFloorY(shelf));
-    FillGradientV(c, 0, 0, W, floor, kColShelfTop, kColShelfHorizon);
-    FillGradientV(c, 0, floor, W, H - floor, kColFloorNear, kColFloorFar);
+    Style* look = styles.empty() ? nullptr : &CurStyle();
+    if (!look || !DrawStyleBackground(c, *look, time, static_cast<float>(floor))) {
+        FillGradientV(c, 0, 0, W, floor, kColShelfTop, kColShelfHorizon);
+        FillGradientV(c, 0, floor, W, H - floor, kColFloorNear, kColFloorFar);
+    }
 
     // Top line: the menu on the left, subtle host summary in the middle, library position on the right.
-    font.Draw(c, 28, 40, kName, 24, kColText);
+    if (!look || look->show_header) {
+        font.Draw(c, 28, 40, kName, 24, kColText);
+    }
     int right_edge = W - 28;
-    if (count > 0) {
+    if (count > 0 && (!look || look->show_counter)) {
         const std::string counter = std::to_string(selected + 1) + " of " + std::to_string(count);
         const int cw = font.Measure(counter, 17);
         font.Draw(c, W - 28 - cw, 38, counter, 17, kColTextDim);
         right_edge = W - 28 - cw - 28;
     }
-    if (mode == Mode::Shelf) {
+    if (mode == Mode::Shelf && (!look || look->show_host)) {
         if (const std::string host_line = FormatHostSummary(host); !host_line.empty()) {
             const int left_edge = 28 + font.Measure(kName, 24) + 28;
             const int room = right_edge - left_edge;
@@ -2418,7 +2441,7 @@ void App::DrawShelfScreen(Canvas& c) {
         // stall the menu; what isn't ready yet shows as a case with the game's name.
         int budget = 2;
         std::vector<std::shared_ptr<const Covers::Art>> held; // (kept until the frame is drawn)
-        DrawShelf(c, font, shelf, [&](int index) {
+        const auto get = [&](int index) {
             ShelfItem item;
             Game& game = games[index];
             if (covers_shown) {
@@ -2456,13 +2479,23 @@ void App::DrawShelfScreen(Canvas& c) {
                 item.back_text.push_back("Can't be started: " + game.error);
             }
             return item;
-        });
+        };
+        // (the menu's own drawing of a built-in style when it draws in software; else the style's layout.js)
+        const bool native = NativeStyle() != ShelfStyle::Count && !gpu_now && !force_scripts;
+        if (native || !DrawStyleShelf(c, shelf, get)) {
+            DrawShelf(c, font, shelf, get);
+        }
 
         // Title block, centred under the shelf.
         const Game& game = games[selected];
         const int text_w = W - 2 * 220;
-        const std::string title = font.Truncate(game.title, 28, text_w);
-        font.Draw(c, (W - font.Measure(title, 28)) / 2, H - 126, title, 28, kColText);
+        const int title_size = look ? look->title_size : 28, sub_size = look ? look->subtitle_size : 17;
+        const int title_y = look ? (look->title_y < 0 ? H + look->title_y : look->title_y) : H - 126;
+        const int sub_y = look ? (look->subtitle_y < 0 ? H + look->subtitle_y : look->subtitle_y) : H - 100;
+        const std::string title = font.Truncate(game.title, title_size, text_w);
+        if (!look || look->show_title) {
+            font.Draw(c, (W - font.Measure(title, title_size)) / 2, title_y, title, title_size, kColText);
+        }
         std::string under = game.publisher;
         if (!game.version.empty()) {
             under += (under.empty() ? "" : "   ") + std::string{"v"} + game.version;
@@ -2473,15 +2506,33 @@ void App::DrawShelfScreen(Canvas& c) {
         if (!game.error.empty()) {
             under = "Can't be started: " + game.error;
         }
-        under = font.Truncate(under, 17, text_w);
-        font.Draw(c, (W - font.Measure(under, 17)) / 2, H - 100, under, 17, game.error.empty() ? kColTextDim : kColError);
+        under = font.Truncate(under, sub_size, text_w);
+        if (!look || look->show_subtitle) {
+            font.Draw(c, (W - font.Measure(under, sub_size)) / 2, sub_y, under, sub_size, game.error.empty() ? kColTextDim : kColError);
+        }
 
-        if (mode == Mode::Shelf) {
+        if (mode == Mode::Shelf && (!look || look->show_pills)) {
+            // (the style says which buttons are shown, and their words: what each does stays the menu's)
             struct Pill {
-                const char* hint;
-                const char* label;
+                std::string hint;
+                std::string label;
             };
-            const Pill pills[] = {{"A", "Play"}, {"X", "Flip"}, {"Y", "Options"}, {"ZR", "Start settings"}, {"L R", "Shelf"}};
+            static const std::pair<const char*, std::pair<const char*, const char*>> kActions[] = {
+                {"play", {"A", "Play"}}, {"flip", {"X", "Flip"}}, {"options", {"Y", "Options"}},
+                {"start_settings", {"ZR", "Start settings"}}, {"shelf", {"L R", "Style"}}, {"settings", {"-", "Settings"}},
+                {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}};
+            std::vector<Pill> pills;
+            if (look && !look->pills.empty()) {
+                for (const StylePill& sp : look->pills) {
+                    for (const auto& [action, hl] : kActions) {
+                        if (sp.action == action) {
+                            pills.push_back({hl.first, sp.label.empty() ? hl.second : sp.label});
+                        }
+                    }
+                }
+            } else {
+                pills = {{"A", "Play"}, {"X", "Flip"}, {"Y", "Options"}, {"ZR", "Start settings"}, {"L R", "Style"}};
+            }
             int total = 0;
             for (const Pill& p : pills) {
                 total += PillWidth(font, p.hint, p.label) + 10;
@@ -2493,9 +2544,245 @@ void App::DrawShelfScreen(Canvas& c) {
         }
     }
     // The bar's corners: the settings and the receiver on the left, the way out on the right.
-    DrawRoundButton(c, font, Icon::Gear, 26 + radius, bar_y, radius, "-", mode == Mode::Settings || mode == Mode::Picker);
-    DrawRoundButton(c, font, Icon::Link, 26 + radius + 2 * radius + 22, bar_y, radius, "ZL", false);
-    DrawRoundButton(c, font, Icon::Power, W - 26 - radius, bar_y, radius, "+", false);
+    if (!look || look->show_corners) {
+        DrawRoundButton(c, font, Icon::Gear, 26 + radius, bar_y, radius, "-", mode == Mode::Settings || mode == Mode::Picker);
+        DrawRoundButton(c, font, Icon::Link, 26 + radius + 2 * radius + 22, bar_y, radius, "ZL", false);
+        DrawRoundButton(c, font, Icon::Power, W - 26 - radius, bar_y, radius, "+", false);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Styles (style.h)
+
+void App::LoadAllStyles() {
+    styles = LoadStyles();
+    style = 0;
+    const std::string wanted = LowerCase(style_wanted);
+    for (std::size_t k = 0; k < styles.size(); ++k) {
+        if (styles[k].problem.empty() && (styles[k].id == style_wanted || LowerCase(styles[k].name) == wanted)) {
+            style = static_cast<int>(k);
+        }
+    }
+    script.Unload();
+}
+
+void App::UseStyle(int index) {
+    if (index < 0 || index >= static_cast<int>(styles.size()) || index == style) {
+        return;
+    }
+    style = index;
+    script.Unload();
+    ApplyLook();
+    if (!ShelfLoops()) {
+        lap = 0;
+        position = static_cast<float>(selected);
+    }
+    settings_changed = true;
+}
+
+void App::StepStyle(int dir) {
+    const int n = static_cast<int>(styles.size());
+    for (int step = 1; step <= n; ++step) {
+        const int k = ((style + dir * step) % n + n) % n;
+        if (styles[k].problem.empty() && styles_off.count(styles[k].id) == 0) {
+            UseStyle(k);
+            return;
+        }
+    }
+}
+
+void App::ApplyLook() {
+    if (styles.empty()) {
+        ApplyTheme(light);
+        g_shelf_cases = cases;
+        return;
+    }
+    const Style& st = CurStyle();
+    ApplyTheme(st.theme == "dark" ? false : st.theme == "light" ? true : light);
+    ApplyStyleColors(st);
+    g_shelf_cases = cases && st.cases;
+    g_shelf_reflections = st.reflection;
+    g_shelf_floating = st.floating;
+    made.clear(); // (the covers made here take the theme's colours)
+}
+
+ShelfStyle App::NativeStyle() const {
+    if (styles.empty()) {
+        return ShelfStyle::Showroom;
+    }
+    const std::string& native = styles[style].native;
+    for (int k = 0; k < static_cast<int>(ShelfStyle::Count); ++k) {
+        if (!native.empty() && LowerCase(ShelfStyleName(static_cast<ShelfStyle>(k))) == native) {
+            return static_cast<ShelfStyle>(k);
+        }
+    }
+    return ShelfStyle::Count;
+}
+
+void App::StyleFailed(const std::string& error) {
+    Style& bad = CurStyle();
+    bad.problem = error;
+    if (std::FILE* f = std::fopen(OnCard("/nx2-flow/style-log.txt").c_str(), "a")) {
+        std::fprintf(f, "%s (%s): %s\n", bad.name.c_str(), bad.id.c_str(), error.c_str());
+        std::fclose(f);
+    }
+    Notice("The style " + bad.name + " failed: " + error + " (/nx2-flow/style-log.txt)", true);
+    // (back to the last one that ran, else the first that has no problem)
+    int back = style_good >= 0 && style_good != style && styles[style_good].problem.empty() ? style_good : -1;
+    for (int k = 0; back < 0 && k < static_cast<int>(styles.size()); ++k) {
+        if (styles[k].problem.empty()) {
+            back = k;
+        }
+    }
+    if (back >= 0) {
+        UseStyle(back);
+    }
+}
+
+bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<ShelfItem(int)>& get) {
+    if (styles.empty()) {
+        return false;
+    }
+    Style& st = CurStyle();
+    std::string error;
+    if (script.Loaded() != st.id && !script.Load(st, error)) {
+        StyleFailed(error);
+        return false;
+    }
+    LayoutInput in;
+    in.count = shelf.count;
+    in.position = shelf.position;
+    in.selected = static_cast<int>(std::lround(shelf.position));
+    in.time = shelf.time;
+    in.flip = shelf.flip;
+    in.x = shelf.x, in.y = shelf.y, in.w = shelf.w, in.h = shelf.h;
+    in.case_h = ShelfCaseHeight(shelf);
+    in.floor = ShelfFloorY(shelf);
+    in.loop = shelf.loop;
+    in.gpu = gpu_now;
+    in.columns = st.columns;
+    if (!script.Layout(in, layout_items, error)) {
+        StyleFailed(error);
+        return false;
+    }
+    style_good = style;
+    std::vector<ShelfPlaced> placed;
+    placed.reserve(layout_items.size());
+    for (const LayoutItem& it : layout_items) {
+        if (!shelf.loop && (it.place < 0 || it.place >= shelf.count)) {
+            continue;
+        }
+        ShelfPlaced p;
+        p.place = it.place;
+        p.pose.cx = it.x, p.pose.cy = it.y, p.pose.h = it.h;
+        p.pose.yaw = it.yaw, p.pose.pitch = it.pitch, p.pose.roll = it.roll;
+        p.pose.shade = std::clamp(it.shade, 0.0f, 1.0f);
+        p.pose.aspect = std::clamp(it.aspect, 0.05f, 4.0f);
+        p.pose.depth = std::clamp(it.depth, 0.0f, 1.0f);
+        p.pose.plain = it.plain || !g_shelf_cases;
+        p.reflect = it.reflect;
+        p.z = it.z;
+        placed.push_back(p);
+    }
+    DrawShelfPlaced(c, font, shelf, std::move(placed), get);
+    return true;
+}
+
+void App::OpenStyles() {
+    styles_cursor = style;
+    mode = Mode::Styles;
+}
+
+void App::UpdateStyles(const Input& in) {
+    const int n = static_cast<int>(styles.size());
+    if (in.b) {
+        mode = Mode::Settings;
+        return;
+    }
+    if (n == 0) {
+        return;
+    }
+    if (in.up && styles_cursor > 0) {
+        --styles_cursor;
+    }
+    if (in.down && styles_cursor < n - 1) {
+        ++styles_cursor;
+    }
+    Style& st = styles[styles_cursor];
+    if ((in.left || in.right) && st.problem.empty()) {
+        // (in the cycle of L and R, or not: the one in use stays in it)
+        if (styles_off.count(st.id)) {
+            styles_off.erase(st.id);
+        } else if (styles_cursor != style) {
+            styles_off.insert(st.id);
+        } else {
+            Notice("The style in use stays in the cycle");
+        }
+        settings_changed = true;
+    }
+    if (in.a) {
+        if (!st.problem.empty()) {
+            Notice("It can't be used: " + st.problem, true);
+        } else {
+            styles_off.erase(st.id);
+            UseStyle(styles_cursor);
+        }
+    }
+    if (in.x) {
+        std::string to, error;
+        if (CopyStyle(st, to, error)) {
+            Notice("Copied to " + to + "/: edit its style.json and layout.js there");
+            const std::string keep = st.id;
+            styles = LoadStyles();
+            for (std::size_t k = 0; k < styles.size(); ++k) {
+                if (styles[k].id == keep) {
+                    style = static_cast<int>(k);
+                }
+            }
+            script.Unload();
+        } else {
+            Notice(error, true);
+        }
+    }
+    if (in.y) {
+        // (the card's styles read again: one just copied there, or edited on a computer)
+        const std::string keep = CurStyle().id;
+        style_wanted = keep;
+        LoadAllStyles();
+        ApplyLook();
+        styles_cursor = std::min(styles_cursor, static_cast<int>(styles.size()) - 1);
+        Notice(Count(styles.size(), "style", "styles") + " found");
+    }
+}
+
+void App::DrawStyles(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 860, x = (W - w) / 2, y = 30, h = 598;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    font.Draw(c, x + 28, y + 46, "Styles", 26, kColText);
+    const std::string where = "Yours: /nx2-flow/styles/<name>/";
+    font.Draw(c, x + w - 28 - font.Measure(where, 16), y + 44, where, 16, kColTextDim);
+    c.FillRect(x + 28, y + 64, w - 56, 1, kColLine);
+    std::vector<Row> rows;
+    for (std::size_t k = 0; k < styles.size(); ++k) {
+        const Style& st = styles[k];
+        Row row;
+        row.label = st.name + (st.builtin ? "" : "  (yours)");
+        row.check = static_cast<int>(k) == style;
+        row.arrows = st.problem.empty();
+        row.value = !st.problem.empty() ? "can't be used" : styles_off.count(st.id) ? "Not in L / R" : "In L / R";
+        row.help = !st.problem.empty() ? "It can't be used: " + st.problem
+                                       : st.description + (st.author.empty() ? "" : "  By " + st.author + ".") +
+                                             (st.builtin ? "  X copies it to /nx2-flow/styles/, to make your own from it." : "  " + st.folder + "/");
+        rows.push_back(std::move(row));
+    }
+    constexpr int kVisible = 7;
+    DrawRows(c, x + 28, y + 76, w - 56, rows, styles_cursor, kVisible);
+    if (styles_cursor < static_cast<int>(rows.size())) {
+        DrawHelp(c, x + 34, y + 76 + kVisible * (kRowH + kRowGap) + 14, w - 68, rows[styles_cursor].help);
+    }
+    DrawHints(c, {{"A", "Use it"}, {"< >", "In L / R"}, {"X", "Copy"}, {"Y", "Read again"}, {"B", "Back"}});
 }
 
 const Image* App::MadeCover(Game& game) {

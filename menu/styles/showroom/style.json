@@ -1,0 +1,7 @@
+{
+  "name": "Showroom",
+  "author": "nx2-flow",
+  "description": "A row of cases, each turned towards the one in the middle.",
+  "native": "showroom",
+  "endless": true
+}

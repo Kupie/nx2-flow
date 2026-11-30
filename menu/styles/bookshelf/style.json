@@ -1,0 +1,7 @@
+{
+  "name": "Bookshelf",
+  "author": "nx2-flow",
+  "description": "A row of spines that never moves aside; the selected game is lifted out and turned to show its front.",
+  "native": "bookshelf",
+  "endless": true
+}

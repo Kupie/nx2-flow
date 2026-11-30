@@ -255,7 +255,7 @@ int main(int argc, char** argv) {
     for (int k = 1; k < static_cast<int>(ShelfStyle::Count); ++k) {
         run.Press(Key('r'), 400); // (long enough for the note that names it to go)
         char name[64];
-        std::snprintf(name, sizeof name, "03-style-%d-%s", k, ShelfStyleName(static_cast<ShelfStyle>(k)));
+        std::snprintf(name, sizeof name, "03-style-%d", k);
         run.Shot(name);
     }
     run.Press(Key('r'), 400);
@@ -538,5 +538,25 @@ int main(int argc, char** argv) {
     warn.Press(Key('b'));
     warn.Press(Key('a'), 30);
     warn.Shot("48-launch-warning");
+
+    // every style drawn by its layout.js (as on the GPU), and the list of styles
+    Run scripts;
+    scripts.out = argv[2];
+    Flow::SetCardRoot(argv[1]);
+    scripts.app.ForceScriptLayouts(true);
+    scripts.app.Start();
+    scripts.Press({}, 60);
+    scripts.Press(Key('R'), 2, 90);
+    for (int k = 0; k < 9; ++k) {
+        char name[64];
+        std::snprintf(name, sizeof name, "50-script-%d", k);
+        scripts.Press({}, 400);
+        scripts.Shot(name);
+        scripts.Press(Key('r'), 1);
+    }
+    scripts.Press(Key('-'), 30);
+    scripts.Press(Key('D'), 3, 20);
+    scripts.Press(Key('a'), 30);
+    scripts.Shot("51-styles");
     return 0;
 }

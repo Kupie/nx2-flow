@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <functional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -15,6 +17,7 @@
 #include "library.h"
 #include "nup_health.h"
 #include "platform.h"
+#include "style.h"
 
 namespace Flow {
 
@@ -50,9 +53,11 @@ public:
     /// What draws the menu now: the GPU, or software (`why_not`: why the GPU isn't used, when it isn't by choice).
     void SetRenderer(bool on_gpu, const std::string& why_not);
     void SetFrameRate(float fps) { frame_rate = fps; }
+    /// The styles' layout.js even where the menu's own drawing of a built-in one would do (software): for the PC's previews.
+    void ForceScriptLayouts(bool on) { force_scripts = on; }
 
 private:
-    enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups };
+    enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups, Styles };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
                      Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services };
@@ -171,12 +176,35 @@ private:
     bool gpu_now{};
     std::string gpu_why_not;
     bool show_fps{};
+    bool force_scripts{};
     bool endless{true}; // menu.cfg's "endless": the shelf goes round
     int lap{};          // (an endless shelf: how many times it went round, either way; position is then past the games' own places)
     bool ShelfLoops() const;
     float frame_rate{};
     std::string games_folder{kDefaultGames};
-    int style{};
+    int style{};                 // (its index in styles)
+    std::string style_wanted;    // (menu.cfg's, until the styles are read)
+    std::set<std::string> styles_off; // (the ids L and R don't go through)
+    std::vector<Style> styles;
+    StyleScript script;
+    int style_good{-1};          // (the last style whose layout ran: gone back to when one fails)
+    std::vector<LayoutItem> layout_items;
+    int styles_cursor{};
+    void LoadAllStyles();
+    Style& CurStyle() { return styles[style]; }
+    void UseStyle(int index);
+    void StepStyle(int dir);
+    /// The theme and the style's colours and drawing options, applied.
+    void ApplyLook();
+    /// The menu's own drawing of the style in use (a built-in's "native"); Count when it has none.
+    SwitchFrontend::Ui::ShelfStyle NativeStyle() const;
+    void OpenStyles();
+    void UpdateStyles(const Input& in);
+    void DrawStyles(SwitchFrontend::Ui::Canvas& c);
+    /// The games on the shelf as the style's layout.js places them. False when it failed (then another style is used).
+    void StyleFailed(const std::string& error);
+    bool DrawStyleShelf(SwitchFrontend::Ui::Canvas& c, const SwitchFrontend::Ui::ShelfView& shelf,
+                        const std::function<SwitchFrontend::Ui::ShelfItem(int)>& get);
     bool covers_shown{true};
     bool cases{true};
     bool light{};
