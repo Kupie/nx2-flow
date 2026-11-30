@@ -7,13 +7,14 @@ function layout(ctx) {
     var place = c + k;
     if (!ctx.loop && (place < 0 || place >= ctx.count)) continue;
     var d = place - ctx.position, ad = Math.abs(d), t = Math.min(ad, 1);
-    var label = 110 - 34 * t;
-    var x = ctx.centerX + d * 230 - (d < 0 ? -1 : 1) * 0;
-    if (x < -200 || x > ctx.screenWidth + 200) continue;
+    var tall = 150 - 46 * t;
+    var x = ctx.centerX + d * 250;
+    if (x < -260 || x > ctx.screenWidth + 260) continue;
     var y = 330 - 26 * (1 - t) + 4 * Math.sin(ctx.time * 2 + place);
-    out.push({ place: place, x: x, y: y, h: label, aspect: 1, depth: 0, plain: true, radius: 0, art: 'icon', reflect: false,
-               shade: Math.min(0.35, 0.12 * ad), outline: ad < 0.5,
-               plate: { padX: label * 0.62, padY: label * 0.30, radius: 10, top: '#C8C8D0', bottom: '#8C8C98' }, z: -ad });
+    // (the style's own model, "snes" in style.json: a wide grey cartridge, its picture on the label)
+    out.push({ place: place, x: x, y: y, h: tall, model: 'snes', aspect: 1.36, outline: ad < 0.5, art: 'icon', reflect: false,
+               yaw: -d * 0.22 + (ad < 0.5 ? 0.12 * Math.sin(ctx.time * 1.2) : 0), pitch: -0.10,
+               shade: Math.min(0.35, 0.12 * ad), z: -ad });
   }
   return out;
 }

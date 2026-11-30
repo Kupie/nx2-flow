@@ -30,11 +30,11 @@ function layout(ctx) {
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     var bobY = Math.sin(ctx.time * 1.4 + i * 1.3) * 3;
     if (g < 0) {
-      out.push({ empty: true, place: -1, x: p.x, y: p.y + bobY, h: th, aspect: 1,
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y + bobY, h: th, aspect: 1,
                  plate: { pad: 9, radius: 30, top: '#FFFFFF60', bottom: '#FFFFFF20' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
-    out.push({ place: g, x: p.x, y: p.y + bobY, h: th * (sel ? 1.08 : 1), aspect: 1, depth: 0.04, plain: true, radius: 0.18,
+    out.push({ place: g, slot: i, x: p.x, y: p.y + bobY, h: th * (sel ? 1.08 : 1), aspect: 1, depth: 0.04, plain: true, radius: 0.18,
                art: 'icon', reflect: false, gloss: 0.85, outline: sel && ctx.carrying < 0, plate: glass, z: sel ? 10 : 0 });
   }
   if (ctx.carrying >= 0) {

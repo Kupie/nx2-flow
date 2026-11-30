@@ -18,6 +18,7 @@ namespace Flow {
 using SwitchFrontend::Ui::Canvas;
 using SwitchFrontend::Ui::Image;
 using SwitchFrontend::Ui::u32;
+using SwitchFrontend::Ui::Model;
 
 /// One layer of a style's background, drawn back to front.
 struct StyleLayer {
@@ -122,11 +123,13 @@ struct Style {
     bool show_pills{true}, show_corners{true};
     std::vector<StylePill> pills; // empty: the menu's own
     std::string cursor_file;
+    std::string cursor_shape;    // (with no picture: hand, or the menu's arrow)
     int cursor_hot_x{}, cursor_hot_y{}, cursor_size{48};
     bool cursor_player{};
     std::string cursor_player_text{"P1"};
     u32 cursor_player_color{0xFFE0B000u};
     bool cursor_loaded{};
+    std::map<std::string, Model> models; // (style.json's "models": made of boxes, or read from an OBJ file of its folder)
     Image cursor;
     std::string problem;        // what was wrong with it (it is listed, and not used)
 };
@@ -190,6 +193,8 @@ struct LayoutItem {
     float plate_pad{}, plate_pad_y{}, plate_radius{};  // a plate behind it, round its edges (glass, a frame): how far out, how round
     u32 plate_top{}, plate_bottom{};
     bool empty{};          // an empty place of an arranged grid (only its plate is drawn)
+    int slot{-1};          // its place in an arranged style (for the pointer)
+    std::string model;     // a model of the style's, in place of a case
     // (its title written beside it: dx, dy from its middle; align left, center or right)
     bool label{};
     float label_dx{}, label_dy{};

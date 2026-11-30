@@ -30,6 +30,14 @@ struct Input {
     bool plus{}, minus{};
     bool hold_a{}; // A is held down (not only pressed this frame)
     bool lstick{}; // the left stick pressed in: the next view
+    // (a Joy-Con 2 slid on a table as a mouse: where it points, its clicks and its wheel, this frame)
+    bool pointer{};          // in use now
+    int px{}, py{};
+    bool click{}, right_click{};
+    int wheel{};             // up positive
+    // (the touch screen: a finger on it, where)
+    bool touch{};
+    int tx{}, ty{};
     bool up{}, down{}, left{}, right{};
 };
 
@@ -55,6 +63,8 @@ public:
     /// What draws the menu now: the GPU, or software (`why_not`: why the GPU isn't used, when it isn't by choice).
     void SetRenderer(bool on_gpu, const std::string& why_not);
     void SetFrameRate(float fps) { frame_rate = fps; }
+    /// A button's work, as if it were chosen on the shelf (the PC's previews).
+    Request Act(const std::string& action) { return DoAction(action); }
     /// The styles' layout.js even where the menu's own drawing of a built-in one would do (software): for the PC's previews.
     void ForceScriptLayouts(bool on) { force_scripts = on; }
     /// A style by its id, at once (the PC's previews).
@@ -218,6 +228,41 @@ private:
     int view{};
     std::string open_group;   // (the folder open; empty: the view's top)
     int views_cursor{}, place_cursor{};
+    // The pointer (a Joy-Con 2 as a mouse): what was drawn where on the last frame, to be pointed at.
+    struct Hit {
+        float x0, y0, x1, y1;
+        int place{-1};      // a game's place on the shelf (-1: not a game)
+        int slot{-1};       // an arranged style's place
+        std::string action; // a button's work (play, flip, options, start_settings, shelf, settings, transfer, exit, views)
+    };
+    std::vector<Hit> hits;
+    bool pointer_on{};
+    int pointer_x{}, pointer_y{};
+    float pointer_idle{};
+    void AddButtonHit(float x0, float y0, float x1, float y1, const std::string& hint);
+    // The focus on the shelf: a game (the selected one), or one of the buttons drawn, moved to with the pad
+    bool focus_buttons{};
+    std::string focus_action;
+    float focus_cx{}, focus_cy{};
+    bool Focused(float cx, float cy) const;
+    /// The focus to the nearest button that way (dx, dy) from the selected game; false when there is none.
+    bool FocusTowards(int dx, int dy);
+    Request UpdateButtonFocus(const Input& in);
+    /// What is drawn there, on the last frame: a game selected, a button focused.
+    void SelectHit(const Hit& h);
+    // The touch screen
+    bool touch_was{};
+    int touch_x0{}, touch_y0{}, touch_x{}, touch_y{};
+    float touch_time{};
+    Request UpdateTouch(const Input& in);
+    /// A jump through the games: `n` places, or to the next first letter (`letter` +1 or -1).
+    void Jump(int n, int letter = 0);
+    // Backing up the game card that is in (dump.h)
+    void OpenDump();
+    /// A button's work done as if its button were pressed.
+    Request DoAction(const std::string& action);
+    Request UpdatePointer(const Input& in);
+    void DrawCursor(SwitchFrontend::Ui::Canvas& c);
     void LoadViews();
     void SaveViews();
     /// games made again from the library for the view (and folder) shown; `keep`: the path to stay selected.

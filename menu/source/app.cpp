@@ -479,7 +479,9 @@ void App::BuildView(const std::string& keep) {
             return true; // (all)
         };
         // (folders, where the style shows them: what is in one isn't at the top)
-        const bool folders = !styles.empty() && styles[style].folders && !v.folders.empty();
+        // (folders only in a grid style that says it shows them)
+        const bool folders = !styles.empty() && styles[style].folders && (styles[style].arrange || styles[style].navigation == "grid") &&
+                             !v.folders.empty();
         if (folders && !open_group.empty()) {
             for (const ViewDef::Folder& fo : v.folders) {
                 if (fo.name == open_group) {
@@ -584,6 +586,36 @@ void App::SetRenderer(bool on_gpu, const std::string& why_not) {
 Request App::Update(const Input& in, float dt) {
     time += dt;
     last_dt = dt;
+    // the pointer: shown while it is used, hidden after a while still or when the pad is used
+    if (in.pointer && (in.px != pointer_x || in.py != pointer_y || in.click || in.right_click || in.wheel)) {
+        pointer_on = true;
+        pointer_idle = 0.0f;
+        pointer_x = in.px, pointer_y = in.py;
+    } else if (pointer_on) {
+        pointer_idle += dt;
+        if (!in.pointer || pointer_idle > 8.0f || in.a || in.left || in.right || in.up || in.down) {
+            pointer_on = false;
+        }
+    }
+    if (in.touch || touch_was) {
+        if (Request r = UpdateTouch(in); r.kind != Request::Kind::None) {
+            return r;
+        }
+        if (in.touch || !touch_was) {
+            // (a finger on the screen: nothing else this frame)
+        }
+    }
+    if (mode != Mode::Shelf && pointer_on && (in.click || in.right_click || in.wheel)) {
+        // (on the screens over the shelf: a click is A, the other button B, the wheel up and down)
+        Input as = in;
+        as.a = in.click;
+        as.b = in.right_click;
+        as.up = in.wheel > 0;
+        as.down = in.wheel < 0;
+        as.click = as.right_click = false;
+        as.wheel = 0;
+        return Update(as, 0.0f);
+    }
     const float ease = std::min(1.0f, dt * 11.0f);
     if (!ShelfLoops() && lap != 0) {
         // (no longer endless: back to the games' own places, at once)
@@ -693,24 +725,24 @@ Request App::BuildLaunchRequest(const Game& game) const {
 }
 
 Request App::UpdateShelf(const Input& in) {
-    if (in.plus) {
-        Finish();
-        return {Request::Kind::Exit, {}, {}};
-    }
-    if (in.minus) {
-        mode = Mode::Settings;
-        settings_cursor = 0;
-        return {};
-    }
-    if (in.zl) {
-        OpenTransfer();
-        return {};
+    if (pointer_on) {
+        if (Request r = UpdatePointer(in); r.kind != Request::Kind::None || in.click || in.right_click || in.wheel) {
+            return r;
+        }
     }
     if (in.lstick) {
         StepView(1);
         return {};
     }
-    if (in.b && !open_group.empty()) {
+    if (in.l || in.r) {
+        StepStyle(in.r ? 1 : -1); // (L and R: the styles, always)
+        Notice(std::string{"Style: "} + CurStyle().name);
+        return {};
+    }
+    if (focus_buttons) {
+        return UpdateButtonFocus(in);
+    }
+    if (in.b && carry < 0 && !open_group.empty()) {
         // out of the folder, back to the view's top with the folder selected
         const std::string was = "folder:" + open_group;
         open_group.clear();
@@ -718,87 +750,280 @@ Request App::UpdateShelf(const Input& in) {
         return {};
     }
     const int count = static_cast<int>(games.size());
+    const int dx = in.left ? -1 : in.right ? 1 : 0, dy = in.up ? -1 : in.down ? 1 : 0;
     if (count == 0) {
-        if (in.up || in.down) {
-            StepView(in.down ? 1 : -1);
+        if (dx || dy) {
+            FocusTowards(dx, dy);
         }
         return {};
     }
+    const int was_selected = selected, was_lap = lap, was_slot = slot_sel;
     if (Arranged()) {
-        return UpdateArranged(in);
+        if (Request r = UpdateArranged(in); r.kind != Request::Kind::None) {
+            return r;
+        }
+    } else {
+        // (a grid style: up and down a row; a vertical one: up and down the list; a shelf from side to side: left and right)
+        const std::string nav = styles.empty() ? std::string{"line"} : CurStyle().navigation;
+        const int columns = styles.empty() ? 1 : std::max(1, CurStyle().columns);
+        if (nav == "grid" && dy) {
+            const int to = selected + dy * columns;
+            if (to >= 0 && to < count) {
+                selected = to;
+                flipped = false;
+            } else if (dy > 0 && selected / columns < (count - 1) / columns) {
+                selected = count - 1; // (the last row, shorter: its last game)
+                flipped = false;
+            }
+        } else if (nav == "vertical" && dy) {
+            if (dy < 0 && selected > 0) {
+                --selected;
+            } else if (dy > 0 && selected < count - 1) {
+                ++selected;
+            }
+            flipped = false;
+        }
+        if (dx < 0 && selected > 0) {
+            --selected;
+            flipped = false;
+        } else if (dx < 0 && ShelfLoops()) {
+            selected = count - 1; // (endless: the last game comes next, on the left)
+            --lap;
+            flipped = false;
+        }
+        if (dx > 0 && selected < count - 1) {
+            ++selected;
+            flipped = false;
+        } else if (dx > 0 && ShelfLoops()) {
+            selected = 0;
+            ++lap;
+            flipped = false;
+        }
+        // ZL and ZR: several at once (a page of a grid, a screenful of a list); X and Y: the next or previous first letter
+        if (in.zl || in.zr) {
+            const int page = nav == "grid" ? columns * 3 : nav == "vertical" ? 6 : 5;
+            Jump(in.zr ? page : -page);
+        }
+        if (in.x || in.y) {
+            Jump(0, in.x ? 1 : -1);
+        }
+        if (in.a) {
+            return StartGame(games[selected]);
+        }
     }
-    if (!styles.empty() && CurStyle().navigation == "line" && (in.up || in.down)) {
-        StepView(in.down ? 1 : -1); // (a shelf that runs from side to side: up and down go through the views)
+    // a way the games go no further: to the buttons drawn that way
+    if ((dx || dy) && selected == was_selected && lap == was_lap && slot_sel == was_slot) {
+        FocusTowards(dx, dy);
+    }
+    return {};
+}
+
+void App::Jump(int n, int letter) {
+    const int count = static_cast<int>(games.size());
+    if (count == 0) {
+        return;
+    }
+    if (Arranged() && !slots.empty()) {
+        // (a page of places, either way)
+        const int pp = CurStyle().arrange_columns * CurStyle().arrange_rows;
+        const int pages = static_cast<int>(slots.size()) / pp;
+        const int page = std::clamp(slot_sel / pp + (n > 0 ? 1 : n < 0 ? -1 : 0), 0, pages - 1);
+        slot_sel = page * pp + slot_sel % pp;
+        if (slots[slot_sel] >= 0) {
+            selected = slots[slot_sel];
+        }
+        return;
+    }
+    int to = selected;
+    if (letter) {
+        const auto first = [&](int k) {
+            const std::string& t = games[k].title;
+            return t.empty() ? ' ' : static_cast<char>(std::toupper(static_cast<unsigned char>(t[0])));
+        };
+        const char now = first(selected);
+        for (int step = 1; step < count; ++step) {
+            const int k = ((selected + letter * step) % count + count) % count;
+            if (first(k) != now) {
+                to = k;
+                if (letter < 0) { // (to the first game of that letter)
+                    while (first(((to - 1) % count + count) % count) == first(k) && ((to - 1 + count) % count) != selected) {
+                        to = ((to - 1) % count + count) % count;
+                    }
+                }
+                break;
+            }
+        }
+    } else if (ShelfLoops()) {
+        const int target = selected + lap * count + n;
+        to = ((target % count) + count) % count;
+        lap = (target - to) / count;
+    } else {
+        to = std::clamp(selected + n, 0, count - 1);
+    }
+    selected = to;
+    flipped = false;
+}
+
+bool App::Focused(float cx, float cy) const {
+    return focus_buttons && std::abs(cx - focus_cx) < 3.0f && std::abs(cy - focus_cy) < 3.0f;
+}
+
+namespace {
+/// The best of `hits` from (x, y) towards (dx, dy): ahead of it that way, the nearest, straight ahead counting most.
+template <typename Hits, typename Keep>
+int Nearest(const Hits& hits, float x, float y, int dx, int dy, Keep keep) {
+    int best = -1;
+    float best_score = 1e30f;
+    for (std::size_t k = 0; k < hits.size(); ++k) {
+        if (!keep(hits[k])) {
+            continue;
+        }
+        const float cx = (hits[k].x0 + hits[k].x1) / 2, cy = (hits[k].y0 + hits[k].y1) / 2;
+        const float ahead = dx ? (cx - x) * dx : (cy - y) * dy;
+        const float side = dx ? std::abs(cy - y) : std::abs(cx - x);
+        if (ahead < 6.0f) {
+            continue;
+        }
+        const float score = ahead + side * 2.2f;
+        if (score < best_score) {
+            best_score = score;
+            best = static_cast<int>(k);
+        }
+    }
+    return best;
+}
+} // namespace
+
+bool App::FocusTowards(int dx, int dy) {
+    // (from the selected game where it was drawn, else the middle of the screen)
+    float x = 640.0f, y = 360.0f;
+    const int chosen = Arranged() ? -1 : selected + lap * static_cast<int>(games.size());
+    for (const Hit& h : hits) {
+        if ((Arranged() && h.slot == slot_sel && h.slot >= 0) || (!Arranged() && h.place == chosen && h.action.empty())) {
+            x = (h.x0 + h.x1) / 2, y = (h.y0 + h.y1) / 2;
+        }
+    }
+    const int k = Nearest(hits, x, y, dx, dy, [](const Hit& h) { return !h.action.empty(); });
+    if (k < 0) {
+        return false;
+    }
+    focus_buttons = true;
+    focus_action = hits[k].action;
+    focus_cx = (hits[k].x0 + hits[k].x1) / 2, focus_cy = (hits[k].y0 + hits[k].y1) / 2;
+    return true;
+}
+
+Request App::UpdateButtonFocus(const Input& in) {
+    // (a button no longer drawn there: back to the games)
+    const bool there = std::any_of(hits.begin(), hits.end(), [&](const Hit& h) {
+        return !h.action.empty() && std::abs((h.x0 + h.x1) / 2 - focus_cx) < 3.0f && std::abs((h.y0 + h.y1) / 2 - focus_cy) < 3.0f;
+    });
+    if (!there && !hits.empty()) {
+        focus_buttons = false;
         return {};
     }
-    // (a grid style: up and down a row; a vertical one: up and down the list)
-    const std::string nav = styles.empty() ? std::string{"line"} : CurStyle().navigation;
-    const int columns = styles.empty() ? 1 : std::max(1, CurStyle().columns);
-    if (nav == "grid" && (in.up || in.down)) {
-        const int to = selected + (in.down ? columns : -columns);
-        if (to >= 0 && to < count) {
-            selected = to;
-            flipped = false;
-        } else if (in.down && selected / columns < (count - 1) / columns) {
-            selected = count - 1; // (the last row, shorter: its last game)
-            flipped = false;
-        }
-    } else if (nav == "vertical" && (in.up || in.down)) {
-        if (in.up && selected > 0) {
-            --selected;
-        } else if (in.down && selected < count - 1) {
-            ++selected;
-        }
-        flipped = false;
-    }
-    if (in.left && selected > 0) {
-        --selected;
-        flipped = false;
-    } else if (in.left && ShelfLoops()) {
-        selected = count - 1; // (endless: the last game comes next, on the left)
-        --lap;
-        flipped = false;
-    }
-    if (in.right && selected < count - 1) {
-        ++selected;
-        flipped = false;
-    } else if (in.right && ShelfLoops()) {
-        selected = 0;
-        ++lap;
-        flipped = false;
-    }
-    if (in.l || in.r) {
-        StepStyle(in.r ? 1 : -1);
-        Notice(std::string{"Style: "} + CurStyle().name);
-    }
-    if (in.x) {
-        flipped = !flipped;
-    }
-    if (in.y) {
-        if (games[selected].IsGame()) {
-            OpenSheet();
-        } else {
-            OpenPlace(); // (a homebrew program or a folder: its views and folders)
-        }
-    }
-    if (in.zr) {
-        // the screen before a start through LayeredFS, also when it was set not to be shown again
-        const Game& game = games[selected];
-        if (!game.IsGame()) {
-            Notice("Only a game has start settings");
-        } else if (!lfs.usable || !StartsLayered(game)) {
-            Notice(lfs.usable ? "This game starts with the game loader: its start settings are in its options (Y)"
-                              : "This kaiHEN has no LayeredFS: " + lfs.why,
-                   !lfs.usable);
-        } else {
-            OpenPrestart();
-        }
+    if (in.b) {
+        focus_buttons = false;
         return {};
     }
     if (in.a) {
-        return StartGame(games[selected]);
+        return DoAction(focus_action);
+    }
+    const int dx = in.left ? -1 : in.right ? 1 : 0, dy = in.up ? -1 : in.down ? 1 : 0;
+    if (!dx && !dy) {
+        return {};
+    }
+    const int k = Nearest(hits, focus_cx, focus_cy, dx, dy, [](const Hit& h) { return !h.action.empty() || h.place >= 0 || h.slot >= 0; });
+    if (k < 0) {
+        return {};
+    }
+    if (hits[k].action.empty()) {
+        focus_buttons = false; // (onto a game: it is selected)
+        SelectHit(hits[k]);
+    } else {
+        focus_action = hits[k].action;
+        focus_cx = (hits[k].x0 + hits[k].x1) / 2, focus_cy = (hits[k].y0 + hits[k].y1) / 2;
     }
     return {};
+}
+
+void App::SelectHit(const Hit& h) {
+    const int count = static_cast<int>(games.size());
+    if (Arranged() && h.slot >= 0 && h.slot < static_cast<int>(slots.size())) {
+        slot_sel = h.slot;
+        if (slots[slot_sel] >= 0 && carry < 0) {
+            selected = slots[slot_sel];
+            position = static_cast<float>(selected);
+        }
+        return;
+    }
+    if (h.place < 0 || count == 0) {
+        return;
+    }
+    // (a place round an endless shelf: its game, and the lap it is on)
+    const int game = ((h.place % count) + count) % count;
+    lap = (h.place - game) / count;
+    selected = game;
+    flipped = false;
+}
+
+Request App::UpdateTouch(const Input& in) {
+    // a finger: a tap is a click where it touched; a slide from side to side moves the games, up and down a list or a grid
+    if (in.touch) {
+        if (!touch_was) {
+            touch_x0 = in.tx, touch_y0 = in.ty;
+            touch_time = 0.0f;
+        }
+        touch_x = in.tx, touch_y = in.ty;
+        touch_time += last_dt;
+        touch_was = true;
+        return {};
+    }
+    if (!touch_was) {
+        return {};
+    }
+    touch_was = false;
+    const int mx = touch_x - touch_x0, my = touch_y - touch_y0;
+    if (std::abs(mx) < 24 && std::abs(my) < 24) {
+        if (mode != Mode::Shelf) {
+            Input tap;
+            tap.a = true;
+            return Update(tap, 0.0f);
+        }
+        pointer_x = touch_x, pointer_y = touch_y;
+        Input click;
+        click.click = true;
+        focus_buttons = false;
+        const bool was = pointer_on;
+        pointer_on = true;
+        Request r = UpdatePointer(click);
+        pointer_on = was;
+        return r;
+    }
+    const std::string nav = styles.empty() ? std::string{"line"} : CurStyle().navigation;
+    if (mode != Mode::Shelf || nav == "vertical" || nav == "grid" || Arranged()) {
+        Input step;
+        if (std::abs(my) > std::abs(mx)) {
+            step.up = my > 0, step.down = my < 0; // (the finger pulls the list)
+        } else {
+            step.left = mx > 0, step.right = mx < 0;
+        }
+        const int n = std::max(1, std::abs(std::abs(my) > std::abs(mx) ? my : mx) / 90);
+        for (int k = 0; k < n; ++k) {
+            if (mode == Mode::Shelf && Arranged() && !step.up && !step.down) {
+                Jump(step.right ? 1 : -1); // (a page of an arranged style)
+                break;
+            }
+            Update(step, 0.0f);
+        }
+        return {};
+    }
+    Jump(-mx / 110); // (the shelf follows the finger)
+    return {};
+}
+
+void App::OpenDump() {
+    Notice("Backing up a game card: soon");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2579,6 +2804,7 @@ void App::UpdateTransfer(const Input& in, float dt) {
 // Drawing
 
 void App::Draw(Canvas& c) {
+    hits.clear();
     if (mode == Mode::Transfer) {
         // (no shelf behind this one: drawing it would take time from the threads at work)
         DrawBackdrop(c);
@@ -2637,6 +2863,7 @@ void App::Draw(Canvas& c) {
         DrawBusy(c);
     }
     DrawNotice(c);
+    DrawCursor(c);
     if (show_fps) {
         const std::string text = std::to_string(static_cast<int>(frame_rate + 0.5f)) + " fps" + (gpu_now ? "  GPU" : "  software");
         const int w = font.Measure(text, 15);
@@ -2854,7 +3081,7 @@ void App::DrawShelfScreen(Canvas& c) {
             return item;
         };
         // (the menu's own drawing of a built-in style when it draws in software; else the style's layout.js)
-        const bool native = NativeStyle() != ShelfStyle::Count && !gpu_now && !force_scripts;
+        const bool native = NativeStyle() != ShelfStyle::Count && !gpu_now && !force_scripts && !pointer_on;
         if (native || !DrawStyleShelf(c, shelf, get)) {
             DrawShelf(c, font, shelf, get);
         }
@@ -2900,7 +3127,7 @@ void App::DrawShelfScreen(Canvas& c) {
             static const std::pair<const char*, std::pair<const char*, const char*>> kActions[] = {
                 {"play", {"A", "Play"}}, {"flip", {"X", "Flip"}}, {"options", {"Y", "Options"}},
                 {"start_settings", {"ZR", "Start settings"}}, {"shelf", {"L R", "Style"}}, {"settings", {"-", "Settings"}},
-                {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}};
+                {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}, {"views", {"V", "Views"}}, {"dump", {"D", "Back up a card"}}};
             std::vector<Pill> pills;
             if (look && !look->pills.empty()) {
                 for (const StylePill& sp : look->pills) {
@@ -2911,15 +3138,20 @@ void App::DrawShelfScreen(Canvas& c) {
                     }
                 }
             } else {
-                pills = {{"A", "Play"}, {"X", "Flip"}, {"Y", "Options"}, {"ZR", "Start settings"}, {"L R", "Style"}};
+                pills = {{"A", "Play"}, {"X", "Flip"}, {"Y", "Options"}, {"ZR", "Start settings"}, {"L R", "Style"}, {"V", "Views"}};
             }
+            // (no button's name on them: the pad moves onto them, A does their work)
             int total = 0;
             for (const Pill& p : pills) {
-                total += PillWidth(font, p.hint, p.label) + 10;
+                total += PillWidth(font, "", p.label) + 10;
             }
             int px = (W - (total - 10)) / 2;
             for (const Pill& p : pills) {
-                px += DrawPill(c, font, px, bar_y - 17, p.hint, p.label, p.hint[0] == 'A') + 10;
+                const int pw = PillWidth(font, "", p.label);
+                const bool lit = Focused(px + pw / 2.0f, static_cast<float>(bar_y));
+                DrawPill(c, font, px, bar_y - 17, "", p.label, lit);
+                AddButtonHit(static_cast<float>(px), static_cast<float>(bar_y - 17), static_cast<float>(px + pw), static_cast<float>(bar_y + 17), p.hint);
+                px += pw + 10;
             }
         }
     }
@@ -2937,7 +3169,9 @@ void App::DrawShelfScreen(Canvas& c) {
         for (const std::string& name : look->button_row) {
             for (const auto& b : kRow) {
                 if (name == b.name) {
-                    DrawRoundButton(c, font, b.icon, bx, look->button_row_y, 34, b.hint, false);
+                    DrawRoundButton(c, font, b.icon, bx, look->button_row_y, 34, "", Focused(static_cast<float>(bx), static_cast<float>(look->button_row_y)));
+                    AddButtonHit(static_cast<float>(bx - 34), static_cast<float>(look->button_row_y - 34), static_cast<float>(bx + 34),
+                                 static_cast<float>(look->button_row_y + 34), b.hint);
                 }
             }
             bx += look->button_row_gap;
@@ -2958,7 +3192,11 @@ void App::DrawShelfScreen(Canvas& c) {
                       {"back", Icon::Back}};
         for (Style::Button& b : look->buttons) {
             const float half = b.size / 2;
+            hits.push_back({b.x - half, b.y - half, b.x + half, b.y + half, -1, -1, b.action});
             const float r = b.shape == "circle" ? half : b.shape == "rounded" ? b.size * 0.24f : 2.0f;
+            if (Focused(b.x, b.y)) {
+                FillRoundRectShaded(c, b.x - half - 5, b.y - half - 5, b.size + 10, b.size + 10, r + 5, kColAccent, kColAccent);
+            }
             if (b.shadow) {
                 FillRoundRectShaded(c, b.x - half + 1, b.y - half + 3, b.size, b.size, r, 0x22000000u, 0x22000000u);
             }
@@ -2977,7 +3215,7 @@ void App::DrawShelfScreen(Canvas& c) {
                     }
                 }
             }
-            if (b.hint) {
+            if (b.hint && false) { // (no button's name: the pad moves onto it)
                 for (const auto& h : kHints) {
                     if (b.action == h.name) {
                         const int tw = std::max(22, font.Measure(h.hint, 14) + 12);
@@ -2991,14 +3229,37 @@ void App::DrawShelfScreen(Canvas& c) {
     }
     if (look && look->start_hint && mode == Mode::Shelf && count > 0) {
         const int pw = PillWidth(font, "A", "Start");
-        DrawPill(c, font, W - 40 - pw, bar_y - 17, "A", "Start", false);
+        DrawPill(c, font, W - 40 - pw, bar_y - 17, "", "Start", Focused(W - 40 - pw / 2.0f, static_cast<float>(bar_y)));
+        AddButtonHit(static_cast<float>(W - 40 - pw), static_cast<float>(bar_y - 17), static_cast<float>(W - 40), static_cast<float>(bar_y + 17), "A");
     }
     font.pixel = 0;
+    if (look && !look->show_corners && mode == Mode::Shelf) {
+        // (a style that hides the corners and has no button for one of these: a small one of the menu's, up on the right)
+        static const struct {
+            const char* action;
+            Icon icon;
+            const char* hint;
+        } kNeeded[] = {{"exit", Icon::Power, "+"}, {"settings", Icon::Gear, "-"}, {"options", Icon::Info, "Y"}};
+        int nx = W - 40;
+        for (const auto& need : kNeeded) {
+            const bool has = std::any_of(hits.begin(), hits.end(), [&](const Hit& h) { return h.action == need.action; });
+            if (!has) {
+                DrawRoundButton(c, font, need.icon, nx, 96, 20, "", Focused(static_cast<float>(nx), 96.0f));
+                AddButtonHit(static_cast<float>(nx - 20), 76.0f, static_cast<float>(nx + 20), 116.0f, need.hint);
+                nx -= 52;
+            }
+        }
+    }
     // The bar's corners: the settings and the receiver on the left, the way out on the right.
     if (!look || look->show_corners) {
-        DrawRoundButton(c, font, Icon::Gear, 26 + radius, bar_y, radius, "-", mode == Mode::Settings || mode == Mode::Picker);
-        DrawRoundButton(c, font, Icon::Link, 26 + radius + 2 * radius + 22, bar_y, radius, "ZL", false);
-        DrawRoundButton(c, font, Icon::Power, W - 26 - radius, bar_y, radius, "+", false);
+        DrawRoundButton(c, font, Icon::Gear, 26 + radius, bar_y, radius, "",
+                        mode == Mode::Settings || mode == Mode::Picker || Focused(26.0f + radius, static_cast<float>(bar_y)));
+        DrawRoundButton(c, font, Icon::Link, 26 + radius + 2 * radius + 22, bar_y, radius, "", Focused(26.0f + 3 * radius + 22, static_cast<float>(bar_y)));
+        DrawRoundButton(c, font, Icon::Power, W - 26 - radius, bar_y, radius, "", Focused(static_cast<float>(W - 26 - radius), static_cast<float>(bar_y)));
+        AddButtonHit(26.0f, static_cast<float>(bar_y - radius), 26.0f + 2 * radius, static_cast<float>(bar_y + radius), "-");
+        AddButtonHit(26.0f + 2 * radius + 22, static_cast<float>(bar_y - radius), 26.0f + 4 * radius + 22, static_cast<float>(bar_y + radius), "ZL");
+        AddButtonHit(static_cast<float>(W - 26 - 2 * radius), static_cast<float>(bar_y - radius), static_cast<float>(W - 26),
+                     static_cast<float>(bar_y + radius), "+");
     }
 }
 
@@ -3097,7 +3358,7 @@ void App::UpdateViews(const Input& in) {
             views[view].folders.push_back({name, {}});
             BuildView();
             Notice(!styles.empty() && CurStyle().folders ? "Y on a game or program on the shelf puts it in the folder"
-                                                          : "This style shows no folders: choose one that does (Channels, Glass, Grid...)");
+                                                          : "This style shows no folders: a grid one does (Channels, Glass, Pastel, Grid, Cards)");
         }
     }
 }
@@ -3128,7 +3389,7 @@ void App::DrawViews(Canvas& c) {
                             "A opens it. X deletes it (what is in it goes back to the view's top). In " + views[view].name + "."});
         }
         rows.push_back({"New folder in " + views[view].name, "A",
-                        "Folders show in the styles made for them (Channels, Glass, Pastel, Home, Grid, Cards, Details, List, Tiles). "
+                        "Folders show in the grid styles made for them (Channels, Glass, Pastel, Grid, Cards: style.json's \"folders\"). "
                         "Y on a game or program on the shelf puts it in one."});
     }
     constexpr int kVisible = 7;
@@ -3226,6 +3487,193 @@ void App::DrawPlace(Canvas& c) {
         }
     }
     DrawHints(c, {{"A", "In / out"}, {"B", "Back"}});
+}
+
+// ---------------------------------------------------------------------------------------------
+// The pointer: a Joy-Con 2 slid on a table as a mouse
+
+void App::AddButtonHit(float x0, float y0, float x1, float y1, const std::string& hint) {
+    static const std::pair<const char*, const char*> kByHint[] = {{"A", "play"},       {"X", "flip"},    {"Y", "options"}, {"ZR", "start_settings"},
+                                                                  {"L R", "shelf"},     {"-", "settings"}, {"ZL", "transfer"}, {"+", "exit"},
+                                                                  {"V", "views"},       {"D", "dump"}};
+    for (const auto& [h, action] : kByHint) {
+        if (hint == h) {
+            hits.push_back({x0, y0, x1, y1, -1, -1, action});
+        }
+    }
+}
+
+Request App::DoAction(const std::string& action) {
+    focus_buttons = false;
+    Game* game = Selected();
+    if (action == "play") {
+        return game ? StartGame(*game) : Request{};
+    }
+    if (action == "flip") {
+        flipped = !flipped;
+    } else if (action == "options") {
+        if (game && game->IsGame()) {
+            OpenSheet();
+        } else if (game) {
+            OpenPlace(); // (a homebrew program or a folder: its views and folders)
+        }
+    } else if (action == "start_settings") {
+        // the screen before a start through LayeredFS, also when it was set not to be shown again
+        if (!game || !game->IsGame()) {
+            Notice("Only a game has start settings");
+        } else if (!lfs.usable || !StartsLayered(*game)) {
+            Notice(lfs.usable ? "This game starts with the game loader: its start settings are in its options"
+                              : "This kaiHEN has no LayeredFS: " + lfs.why,
+                   !lfs.usable);
+        } else {
+            OpenPrestart();
+        }
+    } else if (action == "shelf" || action == "style") {
+        StepStyle(1);
+        Notice(std::string{"Style: "} + CurStyle().name);
+    } else if (action == "settings") {
+        mode = Mode::Settings;
+        settings_cursor = 0;
+    } else if (action == "transfer") {
+        OpenTransfer();
+    } else if (action == "exit") {
+        Finish();
+        return {Request::Kind::Exit, {}, {}};
+    } else if (action == "views") {
+        StepView(1);
+    } else if (action == "dump") {
+        OpenDump();
+    }
+    return {};
+}
+
+Request App::UpdatePointer(const Input& in) {
+    const int count = static_cast<int>(games.size());
+    // what is under it: the last drawn on top
+    const Hit* under = nullptr;
+    for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
+        if (pointer_x >= it->x0 && pointer_x <= it->x1 && pointer_y >= it->y0 && pointer_y <= it->y1) {
+            under = &*it;
+            break;
+        }
+    }
+    const std::string nav = styles.empty() ? std::string{"line"} : CurStyle().navigation;
+    const bool hover_selects = Arranged() || nav == "grid" || nav == "vertical";
+    const auto select = [&](const Hit& h) { SelectHit(h); };
+    if (under && hover_selects && under->action.empty()) {
+        select(*under);
+    }
+    if (in.wheel) {
+        Input step;
+        if (nav == "vertical" || nav == "grid") {
+            step.up = in.wheel > 0, step.down = in.wheel < 0;
+        } else {
+            step.left = in.wheel > 0, step.right = in.wheel < 0;
+        }
+        const bool was = pointer_on;
+        pointer_on = false;
+        UpdateShelf(step);
+        pointer_on = was;
+        return {};
+    }
+    if (in.right_click) {
+        if (carry >= 0) {
+            carry = -1;
+        } else if (!open_group.empty()) {
+            Input back;
+            back.b = true;
+            pointer_on = false;
+            UpdateShelf(back);
+            pointer_on = true;
+        }
+        return {};
+    }
+    if (!in.click || !under) {
+        return {};
+    }
+    if (!under->action.empty()) {
+        return DoAction(under->action);
+    }
+    if (Arranged()) {
+        // a click: a game started, or (moving one) put down in the place clicked
+        if (carry >= 0) {
+            std::swap(slots[carry], slots[slot_sel]);
+            carry = -1;
+            selected = slots[slot_sel] >= 0 ? slots[slot_sel] : selected;
+            SaveArrangement();
+            return {};
+        }
+        return slots[slot_sel] >= 0 ? StartGame(games[slots[slot_sel]]) : Request{};
+    }
+    const int chosen = selected + lap * count;
+    if (under->place == chosen || hover_selects) {
+        return StartGame(games[selected]); // (the one in front: started)
+    }
+    select(*under); // (one at a side: brought to the front)
+    return {};
+}
+
+void App::DrawCursor(Canvas& c) {
+    if (!pointer_on) {
+        return;
+    }
+    Style* look = styles.empty() ? nullptr : &CurStyle();
+    const float x = static_cast<float>(pointer_x), y = static_cast<float>(pointer_y);
+    const Image* img = look ? StyleCursor(*look) : nullptr;
+    const int size = look ? look->cursor_size : 48;
+    if (img) {
+        const float s = static_cast<float>(size) / std::max(img->w, img->h);
+        const float x0 = x - look->cursor_hot_x * s, y0 = y - look->cursor_hot_y * s;
+        if (GpuSink* gpu = GpuFor(c)) {
+            (void)gpu; // (over everything: drawn on the canvas, which the GPU lays over its own drawing)
+        }
+        for (int yy = 0; yy < static_cast<int>(img->h * s); ++yy) {
+            for (int xx = 0; xx < static_cast<int>(img->w * s); ++xx) {
+                const u32 p = img->px[static_cast<std::size_t>(std::min(img->h - 1, static_cast<int>(yy / s))) * img->w +
+                                      std::min(img->w - 1, static_cast<int>(xx / s))];
+                c.Blend(static_cast<int>(x0) + xx, static_cast<int>(y0) + yy, p | 0xFF000000u, static_cast<u8>(p >> 24));
+            }
+        }
+    } else if (look && look->cursor_shape == "hand") {
+        // a pointing hand, drawn: a finger up from a rounded palm, an outline round it
+        const float u = size / 64.0f;
+        const auto box = [&](float bx, float by, float bw, float bh, float r, u32 col) {
+            c.FillRoundRect(static_cast<int>(x + bx * u), static_cast<int>(y + by * u), static_cast<int>(bw * u), static_cast<int>(bh * u),
+                            static_cast<int>(r * u), col);
+        };
+        const u32 edge = MakeColor(70, 70, 80), skin = MakeColor(255, 255, 255);
+        box(-8, -2, 16, 34, 8, edge);   // the finger's outline
+        box(-11, 22, 38, 34, 12, edge); // the palm's
+        box(-5, 1, 10, 30, 5, skin);
+        box(-8, 25, 32, 28, 10, skin);
+        for (int k = 0; k < 3; ++k) { // the folded fingers' creases
+            c.FillRect(static_cast<int>(x + (6 + k * 7) * u), static_cast<int>(y + 27 * u), static_cast<int>(1.5f * u + 1),
+                       static_cast<int>(9 * u), MakeColor(190, 190, 200));
+        }
+    } else {
+        // the menu's own arrow
+        const float u = size / 48.0f;
+        for (int row = 0; row < static_cast<int>(34 * u); ++row) {
+            const int w = std::min(row, static_cast<int>(22 * u)) * 2 / 3 + 1;
+            const bool tail = row > static_cast<int>(22 * u);
+            c.FillRect(static_cast<int>(x) - 1, static_cast<int>(y) + row, tail ? 0 : w + 2, 1, MakeColor(30, 30, 36));
+            if (!tail) {
+                c.FillRect(static_cast<int>(x), static_cast<int>(y) + row, std::max(0, w - 1), 1, MakeColor(255, 255, 255));
+            }
+        }
+        c.FillRect(static_cast<int>(x + 6 * u), static_cast<int>(y + 18 * u), static_cast<int>(5 * u), static_cast<int>(16 * u),
+                   MakeColor(30, 30, 36));
+        c.FillRect(static_cast<int>(x + 7 * u), static_cast<int>(y + 18 * u), static_cast<int>(3 * u), static_cast<int>(15 * u),
+                   MakeColor(255, 255, 255));
+    }
+    if (look && look->cursor_player) {
+        // the player's number, on a badge by the hand
+        const std::string& p = look->cursor_player_text;
+        const int tw = font.Measure(p, 15) + 12;
+        const int bx = static_cast<int>(x + size * 0.38f), by = static_cast<int>(y + size * 0.62f);
+        c.FillRoundRect(bx, by, tw, 22, 11, look->cursor_player_color);
+        font.Draw(c, bx + 6, by + 16, p, 15, MakeColor(255, 255, 255));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3475,34 +3923,9 @@ Request App::UpdateArranged(const Input& in) {
         }
         return {};
     }
-    if (in.l || in.r) {
-        StepStyle(in.r ? 1 : -1);
-        Notice(std::string{"Style: "} + CurStyle().name);
-        return {};
-    }
     const bool on_game = slots[slot_sel] >= 0;
-    if (in.x && on_game) {
-        flipped = !flipped;
-    }
-    if (in.y && on_game) {
-        if (games[slots[slot_sel]].IsGame()) {
-            OpenSheet();
-        } else {
-            OpenPlace();
-        }
-        return {};
-    }
-    if (in.zr && on_game) {
-        const Game& game = games[selected];
-        if (!game.IsGame()) {
-            Notice("Only a game has start settings");
-        } else if (!lfs.usable || !StartsLayered(game)) {
-            Notice(lfs.usable ? "This game starts with the game loader: its start settings are in its options (Y)"
-                              : "This kaiHEN has no LayeredFS: " + lfs.why,
-                   !lfs.usable);
-        } else {
-            OpenPrestart();
-        }
+    if (in.zl || in.zr) {
+        Jump(in.zr ? 1 : -1); // (a page, either way)
         return {};
     }
     // A: let go soon, the game starts; held half a second, it is picked up to be moved
@@ -3690,7 +4113,21 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
         p.plate_pad = it.plate_pad, p.plate_pad_y = it.plate_pad_y, p.plate_radius = it.plate_radius;
         p.plate_top = it.plate_top, p.plate_bottom = it.plate_bottom;
         p.empty = it.empty;
+        if (!it.model.empty()) {
+            if (const auto m = st.models.find(it.model); m != st.models.end() && !m->second.tris.empty()) {
+                p.model = &m->second;
+            }
+        }
         placed.push_back(p);
+    }
+    // (for the pointer: each game's face, and each empty place's, where it was drawn)
+    for (const LayoutItem& it : layout_items) {
+        const float w = it.h * std::clamp(it.aspect, 0.05f, 40.0f);
+        if (it.empty && it.slot < 0) {
+            continue;
+        }
+        hits.push_back({it.x - w / 2 - it.plate_pad, it.y - it.h / 2 - it.plate_pad_y, it.x + w / 2 + it.plate_pad,
+                        it.y + it.h / 2 + it.plate_pad_y, it.empty ? -1 : it.place, it.slot, {}});
     }
     DrawShelfPlaced(c, font, shelf, std::move(placed), get);
     // (the titles a style writes beside its games)

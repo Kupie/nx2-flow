@@ -28,12 +28,12 @@ function layout(ctx) {
     if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     if (g < 0) {
-      out.push({ empty: true, place: -1, x: p.x, y: p.y, h: th, aspect: 1,
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: 1,
                  plate: { padX: 78, padY: 16, radius: 24, top: '#FFFFFF8C', bottom: '#E3E8EC8C' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
     var grow = sel ? 1.05 + 0.02 * Math.sin(ctx.time * 3) : 1;
-    out.push({ place: g, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.02, plain: true, radius: 0.12, art: 'icon',
+    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.02, plain: true, radius: 0.12, art: 'icon',
                reflect: false, gloss: 0.25, outline: sel && ctx.carrying < 0,
                plate: { padX: 78 * grow, padY: 16 * grow, radius: 24, top: '#FFFFFF', bottom: '#E6EAEE' }, z: sel ? 10 : 0 });
   }

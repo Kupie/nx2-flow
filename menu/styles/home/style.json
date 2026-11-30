@@ -1,5 +1,4 @@
 {
-  "folders": true,
   "name": "Home",
   "author": "nx2-flow",
   "description": "A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and the battery at the top: in the manner of this console's own HOME menu.",

@@ -566,12 +566,12 @@ function layout(ctx) {
     if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     if (g < 0) {
-      out.push({ empty: true, place: -1, x: p.x, y: p.y, h: th, aspect: 1,
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: 1,
                  plate: { padX: 78, padY: 16, radius: 24, top: '#FFFFFF8C', bottom: '#E3E8EC8C' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
     var grow = sel ? 1.05 + 0.02 * Math.sin(ctx.time * 3) : 1;
-    out.push({ place: g, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.02, plain: true, radius: 0.12, art: 'icon',
+    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.02, plain: true, radius: 0.12, art: 'icon',
                reflect: false, gloss: 0.25, outline: sel && ctx.carrying < 0,
                plate: { padX: 78 * grow, padY: 16 * grow, radius: 24, top: '#FFFFFF', bottom: '#E6EAEE' }, z: sel ? 10 : 0 });
   }
@@ -706,7 +706,6 @@ function layout(ctx) {
 )NX2STYLE"},
     {"tiles",
      R"NX2STYLE({
-  "folders": true,
   "name": "Tiles",
   "author": "nx2-flow",
   "description": "A row of square tiles over the selected game's own picture: in the manner of a well-known console's menu of 2013.",
@@ -969,11 +968,11 @@ function layout(ctx) {
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     var bobY = Math.sin(ctx.time * 1.4 + i * 1.3) * 3;
     if (g < 0) {
-      out.push({ empty: true, place: -1, x: p.x, y: p.y + bobY, h: th, aspect: 1,
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y + bobY, h: th, aspect: 1,
                  plate: { pad: 9, radius: 30, top: '#FFFFFF60', bottom: '#FFFFFF20' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
-    out.push({ place: g, x: p.x, y: p.y + bobY, h: th * (sel ? 1.08 : 1), aspect: 1, depth: 0.04, plain: true, radius: 0.18,
+    out.push({ place: g, slot: i, x: p.x, y: p.y + bobY, h: th * (sel ? 1.08 : 1), aspect: 1, depth: 0.04, plain: true, radius: 0.18,
                art: 'icon', reflect: false, gloss: 0.85, outline: sel && ctx.carrying < 0, plate: glass, z: sel ? 10 : 0 });
   }
   if (ctx.carrying >= 0) {
@@ -1202,11 +1201,11 @@ function layout(ctx) {
     if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     if (g < 0) {
-      out.push({ empty: true, place: -1, x: p.x, y: p.y, h: th, aspect: 1,
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: 1,
                  plate: { pad: 8, radius: 28, top: '#FFFFFF70', bottom: '#FFFFFF40' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
-    out.push({ place: g, x: p.x, y: p.y, h: th, aspect: 1, depth: 0, plain: true, radius: 0.16, art: 'icon', reflect: false,
+    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th, aspect: 1, depth: 0, plain: true, radius: 0.16, art: 'icon', reflect: false,
                outline: sel && ctx.carrying < 0, plate: frame, z: sel ? 10 : 0 });
   }
   if (ctx.carrying >= 0) {
@@ -1220,7 +1219,6 @@ function layout(ctx) {
 )NX2STYLE"},
     {"home",
      R"NX2STYLE({
-  "folders": true,
   "name": "Home",
   "author": "nx2-flow",
   "description": "A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and the battery at the top: in the manner of this console's own HOME menu.",
@@ -1295,7 +1293,6 @@ function layout(ctx) {
 )NX2STYLE"},
     {"list",
      R"NX2STYLE({
-  "folders": true,
   "name": "List",
   "author": "nx2-flow",
   "description": "One game a line: its icon, its name, its maker and version.",
@@ -1482,7 +1479,6 @@ function layout(ctx) {
 )NX2STYLE"},
     {"details",
      R"NX2STYLE({
-  "folders": true,
   "name": "Details",
   "author": "nx2-flow",
   "description": "A list of wide rows: each game's icon, name and maker on the left, what it is, its size and saved data on the right.",
@@ -1692,6 +1688,179 @@ function layout(ctx) {
     "outline": "#E40058",
     "pixelate": 6
   },
+  "models": {
+    "nes": {
+      "parts": [
+        {
+          "box": [
+            0,
+            0.02,
+            0,
+            0.86,
+            0.96,
+            0.13
+          ],
+          "color": "#8C8C8C"
+        },
+        {
+          "box": [
+            0,
+            -0.475,
+            0,
+            0.8,
+            0.05,
+            0.13
+          ],
+          "color": "#8C8C8C"
+        },
+        {
+          "box": [
+            -0.44,
+            -0.3,
+            0,
+            0.03,
+            0.14,
+            0.1
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0.44,
+            -0.3,
+            0,
+            0.03,
+            0.14,
+            0.1
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            -0.15,
+            -0.066,
+            0.7,
+            0.5,
+            0.004
+          ],
+          "color": "#F0F0F0",
+          "label": "front"
+        },
+        {
+          "box": [
+            0,
+            -0.15,
+            -0.0655,
+            0.74,
+            0.54,
+            0.003
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            0.19,
+            -0.068,
+            0.74,
+            0.016,
+            0.008
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            0.232,
+            -0.068,
+            0.74,
+            0.016,
+            0.008
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            0.274,
+            -0.068,
+            0.74,
+            0.016,
+            0.008
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            0.316,
+            -0.068,
+            0.74,
+            0.016,
+            0.008
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            0.358,
+            -0.068,
+            0.74,
+            0.016,
+            0.008
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            0.4,
+            -0.068,
+            0.74,
+            0.016,
+            0.008
+          ],
+          "color": "#6E6E6E"
+        },
+        {
+          "box": [
+            0,
+            0.445,
+            -0.068,
+            0.1,
+            0.03,
+            0.006
+          ],
+          "color": "#4A4A4A"
+        },
+        {
+          "box": [
+            0,
+            0.418,
+            -0.068,
+            0.05,
+            0.03,
+            0.006
+          ],
+          "color": "#4A4A4A"
+        },
+        {
+          "box": [
+            0,
+            0.49,
+            0,
+            0.78,
+            0.02,
+            0.1
+          ],
+          "color": "#4A4A4A"
+        }
+      ],
+      "labelColor": "#D8D8D8"
+    }
+  },
   "text": {
     "font": "pixel",
     "pixel": 3,
@@ -1735,21 +1904,22 @@ function firstRow(ctx, rows) {
   return Math.max(0, Math.min(row - Math.floor(rows / 2), Math.max(0, lastRow - rows + 1)));
 }
 
-// Cartridges: five across, three rows; each game a grey cartridge with its picture on the label, the chosen one lifted.
+// Cartridges: five across, three rows; each game a grey cartridge (the style's own model, "nes" in style.json) with its
+// picture on the label; the chosen one hops and turns a little.
 function layout(ctx) {
   var cols = ctx.columns, rows = 3, out = [];
-  var cw = 200, ch = 150, label = 74, top = 100;
+  var cw = 200, ch = 158, tall = 132, top = 96;
   var x0 = (ctx.screenWidth - cols * cw) / 2 + cw / 2;
   var first = firstRow(ctx, rows);
-  var cart = { padX: 26, padY: 26, radius: 4, top: '#A8A8A8', bottom: '#686868' };
   for (var i = 0; i < ctx.count; i++) {
     var row = Math.floor(i / cols), col = i % cols;
     var y = top + ch / 2 + (row - first) * ch;
     if (y < -ch || y > ctx.screenHeight * 0.80) continue;
     var sel = i === ctx.selected;
     var hop = sel ? Math.abs(Math.sin(ctx.time * 6)) * 6 : 0;
-    out.push({ place: i, x: x0 + col * cw, y: y - 8 - hop, h: label, aspect: 1, depth: 0, plain: true, radius: 0, art: 'icon',
-               reflect: false, outline: sel, plate: cart, z: sel ? 10 : 0 });
+    out.push({ place: i, x: x0 + col * cw, y: y - hop, h: tall * (sel ? 1.06 : 1), model: 'nes', aspect: 0.86, outline: sel,
+               art: 'icon', reflect: false,
+               yaw: sel ? 0.25 * Math.sin(ctx.time * 1.5) : 0.08, pitch: -0.08, z: sel ? 10 : 0 });
   }
   return out;
 }
@@ -1904,6 +2074,278 @@ function layout(ctx) {
     "outline": "#7B4FD0",
     "pixelate": 4
   },
+  "models": {
+    "snes": {
+      "parts": [
+        {
+          "box": [
+            0,
+            0.06,
+            0,
+            1.36,
+            0.88,
+            0.22
+          ],
+          "color": "#B4B4BC"
+        },
+        {
+          "box": [
+            0,
+            -0.42,
+            0,
+            1.26,
+            0.08,
+            0.22
+          ],
+          "color": "#B4B4BC"
+        },
+        {
+          "box": [
+            0,
+            -0.47,
+            0,
+            1.12,
+            0.04,
+            0.2
+          ],
+          "color": "#B4B4BC"
+        },
+        {
+          "box": [
+            0,
+            -0.06,
+            -0.111,
+            0.86,
+            0.56,
+            0.004
+          ],
+          "color": "#F4F4F4",
+          "label": "front"
+        },
+        {
+          "box": [
+            0,
+            -0.06,
+            -0.1105,
+            0.92,
+            0.62,
+            0.003
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            0,
+            0.38,
+            -0.112,
+            1.16,
+            0.16,
+            0.006
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            -0.5,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            -0.535,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            -0.57,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            -0.605,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            0.5,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            0.535,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            0.57,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            0.605,
+            -0.06,
+            -0.113,
+            0.014,
+            0.5,
+            0.008
+          ],
+          "color": "#8E8E98"
+        },
+        {
+          "box": [
+            -0.48,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            -0.36,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            -0.24,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            -0.12,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            0.0,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            0.12,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            0.24,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            0.36,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            0.48,
+            0.38,
+            -0.116,
+            0.02,
+            0.11,
+            0.006
+          ],
+          "color": "#5A5A64"
+        },
+        {
+          "box": [
+            0,
+            0.505,
+            0,
+            1.06,
+            0.012,
+            0.16
+          ],
+          "color": "#5A5A64"
+        }
+      ],
+      "labelColor": "#E4E4EA"
+    }
+  },
   "text": {
     "font": "pixel",
     "pixel": 2,
@@ -1961,13 +2403,14 @@ function layout(ctx) {
     var place = c + k;
     if (!ctx.loop && (place < 0 || place >= ctx.count)) continue;
     var d = place - ctx.position, ad = Math.abs(d), t = Math.min(ad, 1);
-    var label = 110 - 34 * t;
-    var x = ctx.centerX + d * 230 - (d < 0 ? -1 : 1) * 0;
-    if (x < -200 || x > ctx.screenWidth + 200) continue;
+    var tall = 150 - 46 * t;
+    var x = ctx.centerX + d * 250;
+    if (x < -260 || x > ctx.screenWidth + 260) continue;
     var y = 330 - 26 * (1 - t) + 4 * Math.sin(ctx.time * 2 + place);
-    out.push({ place: place, x: x, y: y, h: label, aspect: 1, depth: 0, plain: true, radius: 0, art: 'icon', reflect: false,
-               shade: Math.min(0.35, 0.12 * ad), outline: ad < 0.5,
-               plate: { padX: label * 0.62, padY: label * 0.30, radius: 10, top: '#C8C8D0', bottom: '#8C8C98' }, z: -ad });
+    // (the style's own model, "snes" in style.json: a wide grey cartridge, its picture on the label)
+    out.push({ place: place, x: x, y: y, h: tall, model: 'snes', aspect: 1.36, outline: ad < 0.5, art: 'icon', reflect: false,
+               yaw: -d * 0.22 + (ad < 0.5 ? 0.12 * Math.sin(ctx.time * 1.2) : 0), pitch: -0.10,
+               shade: Math.min(0.35, 0.12 * ad), z: -ad });
   }
   return out;
 }

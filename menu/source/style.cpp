@@ -6,6 +6,7 @@
 #include "style.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <chrono>
@@ -186,6 +187,216 @@ u32* ColorRole(const std::string& role) {
         }
     }
     return nullptr;
+}
+
+/// A box of a model (x, y, z its middle; w, h, d its size), its six faces as triangles; `label`: which face shows the game's
+/// picture (front, back, top...; empty none).
+void AddBox(Model& m, float x, float y, float z, float w, float h, float d, u32 color, const std::string& label) {
+    const int part = m.tris.empty() ? 0 : std::max(0, m.tris.back().part + 1);
+    const float x0 = x - w / 2, x1 = x + w / 2, y0 = y - h / 2, y1 = y + h / 2, z0 = z - d / 2, z1 = z + d / 2;
+    // (each face's corners clockwise as seen from outside: TL, TR, BR, BL)
+    const float faces[6][4][3] = {
+        {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0}}, // front (towards the eye)
+        {{x1, y0, z1}, {x0, y0, z1}, {x0, y1, z1}, {x1, y1, z1}}, // back
+        {{x0, y0, z1}, {x0, y0, z0}, {x0, y1, z0}, {x0, y1, z1}}, // left
+        {{x1, y0, z0}, {x1, y0, z1}, {x1, y1, z1}, {x1, y1, z0}}, // right
+        {{x0, y0, z1}, {x1, y0, z1}, {x1, y0, z0}, {x0, y0, z0}}, // top
+        {{x0, y1, z0}, {x1, y1, z0}, {x1, y1, z1}, {x0, y1, z1}}, // bottom
+    };
+    const char* names[6] = {"front", "back", "left", "right", "top", "bottom"};
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    for (int f = 0; f < 6; ++f) {
+        const bool is_label = label == names[f];
+        const int idx[2][3] = {{0, 1, 2}, {0, 2, 3}};
+        for (const auto& tri : idx) {
+            ModelTri t;
+            for (int i = 0; i < 3; ++i) {
+                std::copy(faces[f][tri[i]], faces[f][tri[i]] + 3, t.p[i]);
+                t.uv[i][0] = uv[tri[i]][0];
+                t.uv[i][1] = uv[tri[i]][1];
+            }
+            t.color = color;
+            t.label = is_label;
+            t.part = part;
+            m.tris.push_back(t);
+        }
+    }
+}
+
+/// An OBJ file (v, vt, f, usemtl) as a model: made 1 tall, its middle at 0, y turned to point down; a material named in
+/// `materials` takes its colour, one named "label" (or given "label") shows the game's picture.
+bool LoadObj(const std::string& card_path, const std::map<std::string, std::string>& materials, Model& m) {
+    const std::string text = ReadText(card_path);
+    if (text.empty()) {
+        return false;
+    }
+    std::vector<std::array<float, 3>> v;
+    std::vector<std::array<float, 2>> vt;
+    std::string material;
+    struct Face {
+        std::vector<std::pair<int, int>> corners;
+        std::string material;
+    };
+    std::vector<Face> faces;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        std::size_t end = text.find('\n', at);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        const std::string line = text.substr(at, end - at);
+        at = end + 1;
+        if (line.rfind("v ", 0) == 0) {
+            std::array<float, 3> p{};
+            std::sscanf(line.c_str() + 2, "%f %f %f", &p[0], &p[1], &p[2]);
+            v.push_back(p);
+        } else if (line.rfind("vt ", 0) == 0) {
+            std::array<float, 2> t{};
+            std::sscanf(line.c_str() + 3, "%f %f", &t[0], &t[1]);
+            vt.push_back(t);
+        } else if (line.rfind("usemtl ", 0) == 0) {
+            material = line.substr(7);
+            while (!material.empty() && (material.back() == '\r' || material.back() == ' ')) {
+                material.pop_back();
+            }
+        } else if (line.rfind("f ", 0) == 0) {
+            Face f;
+            f.material = material;
+            std::size_t p = 2;
+            while (p < line.size()) {
+                while (p < line.size() && line[p] == ' ') {
+                    ++p;
+                }
+                if (p >= line.size() || line[p] == '\r') {
+                    break;
+                }
+                int vi = 0, ti = 0;
+                vi = std::atoi(line.c_str() + p);
+                const std::size_t slash = line.find('/', p), space = line.find(' ', p);
+                if (slash != std::string::npos && (space == std::string::npos || slash < space)) {
+                    ti = std::atoi(line.c_str() + slash + 1);
+                }
+                f.corners.push_back({vi, ti});
+                p = space == std::string::npos ? line.size() : space;
+            }
+            if (f.corners.size() >= 3 && f.corners.size() <= 64) {
+                faces.push_back(std::move(f));
+            }
+        }
+        if (faces.size() > 20000) {
+            break; // (a model of a game on a shelf: a few thousand triangles at most)
+        }
+    }
+    if (v.empty() || faces.empty()) {
+        return false;
+    }
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (const auto& p : v) {
+        for (int i = 0; i < 3; ++i) {
+            lo[i] = std::min(lo[i], p[i]), hi[i] = std::max(hi[i], p[i]);
+        }
+    }
+    const float tall = std::max(1e-6f, hi[1] - lo[1]);
+    const float mid[3] = {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    const auto vertex = [&](int i) {
+        const int k = i < 0 ? static_cast<int>(v.size()) + i : i - 1;
+        return v[static_cast<std::size_t>(std::clamp(k, 0, static_cast<int>(v.size()) - 1))];
+    };
+    for (const Face& f : faces) {
+        const auto found = materials.find(f.material);
+        const std::string what = found != materials.end() ? found->second : f.material == "label" ? "label" : "";
+        u32 color = 0xFFB4B4B4u;
+        if (!what.empty() && what[0] == '#') {
+            const unsigned long value = std::strtoul(what.c_str() + 1, nullptr, 16);
+            color = MakeColor(static_cast<u8>(value >> 16), static_cast<u8>(value >> 8), static_cast<u8>(value));
+        }
+        for (std::size_t k = 1; k + 1 < f.corners.size(); ++k) {
+            ModelTri t;
+            const std::pair<int, int> c3[3] = {f.corners[0], f.corners[k], f.corners[k + 1]};
+            for (int i = 0; i < 3; ++i) {
+                const auto p = vertex(c3[i].first);
+                // (OBJ: y up, z towards the eye; here y down, z away)
+                t.p[i][0] = (p[0] - mid[0]) / tall;
+                t.p[i][1] = -(p[1] - mid[1]) / tall;
+                t.p[i][2] = -(p[2] - mid[2]) / tall;
+                const int ti = c3[i].second;
+                if (ti != 0 && !vt.empty()) {
+                    const int tk = std::clamp(ti < 0 ? static_cast<int>(vt.size()) + ti : ti - 1, 0, static_cast<int>(vt.size()) - 1);
+                    t.uv[i][0] = vt[tk][0];
+                    t.uv[i][1] = 1.0f - vt[tk][1];
+                } else {
+                    t.uv[i][0] = t.uv[i][1] = 0.0f;
+                }
+            }
+            // (z was turned: the corners' order too, so they stay clockwise from outside)
+            std::swap(t.p[1], t.p[2]);
+            std::swap(t.uv[1], t.uv[2]);
+            t.color = color;
+            t.label = what == "label";
+            m.tris.push_back(t);
+        }
+    }
+    return true;
+}
+
+/// A model of style.json: {"parts": [{"box": [x, y, z, w, h, d], "color": "#hex", "label": "front"}...]} or
+/// {"file": "models/x.obj", "materials": {"name": "#hex" | "label"}}; "labelColor" for a label with no picture.
+Model ParseModel(JSContext* ctx, JSValueConst def, const Style& style) {
+    Model m;
+    const Reader r{ctx, def};
+    m.label_color = r.Color("labelColor", m.label_color);
+    if (JSValue parts = r.Get("parts"); JS_IsArray(parts)) {
+        int64_t n = 0;
+        JS_GetLength(ctx, parts, &n);
+        for (int64_t k = 0; k < n && k < 200; ++k) {
+            JSValue part = JS_GetPropertyUint32(ctx, parts, static_cast<uint32_t>(k));
+            if (JS_IsObject(part)) {
+                const Reader pr{ctx, part};
+                JSValue box = pr.Get("box");
+                float b[6] = {0, 0, 0, 0.1f, 0.1f, 0.1f};
+                if (JS_IsArray(box)) {
+                    for (uint32_t i = 0; i < 6; ++i) {
+                        JSValue e = JS_GetPropertyUint32(ctx, box, i);
+                        double d = b[i];
+                        JS_ToFloat64(ctx, &d, e);
+                        b[i] = static_cast<float>(d);
+                        JS_FreeValue(ctx, e);
+                    }
+                }
+                JS_FreeValue(ctx, box);
+                AddBox(m, b[0], b[1], b[2], b[3], b[4], b[5], pr.Color("color", 0xFFB4B4B4u), pr.Str("label"));
+            }
+            JS_FreeValue(ctx, part);
+        }
+        JS_FreeValue(ctx, parts);
+    } else {
+        JS_FreeValue(ctx, parts);
+    }
+    if (const std::string file = r.Str("file"); !file.empty() && !style.folder.empty()) {
+        std::map<std::string, std::string> materials;
+        if (JSValue mats = r.Get("materials"); JS_IsObject(mats)) {
+            JSPropertyEnum* props = nullptr;
+            uint32_t count = 0;
+            if (JS_GetOwnPropertyNames(ctx, &props, &count, mats, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
+                for (uint32_t k = 0; k < count; ++k) {
+                    const char* name = JS_AtomToCString(ctx, props[k].atom);
+                    JSValue val = JS_GetProperty(ctx, mats, props[k].atom);
+                    if (const char* str = JS_IsString(val) ? JS_ToCString(ctx, val) : nullptr) {
+                        materials[name ? name : ""] = str;
+                        JS_FreeCString(ctx, str);
+                    }
+                    JS_FreeValue(ctx, val);
+                    JS_FreeCString(ctx, name);
+                }
+                JS_FreePropertyEnum(ctx, props, count);
+            }
+            JS_FreeValue(ctx, mats);
+        } else {
+            JS_FreeValue(ctx, mats);
+        }
+        LoadObj(style.folder + "/" + file, materials, m);
+    }
+    return m;
 }
 
 /// style.json into `out` (its folder's files are read later, when drawn). False, with out.problem, when it isn't JSON.
@@ -474,9 +685,29 @@ bool ParseStyle(const std::string& text, Style& out) {
             JS_FreeValue(ctx, items);
         }
         JS_FreeValue(ctx, buttons);
+        if (JSValue models = r.Get("models"); JS_IsObject(models)) {
+            JSPropertyEnum* props = nullptr;
+            uint32_t count = 0;
+            if (JS_GetOwnPropertyNames(ctx, &props, &count, models, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
+                for (uint32_t k = 0; k < count && k < 32; ++k) {
+                    const char* name = JS_AtomToCString(ctx, props[k].atom);
+                    JSValue def = JS_GetProperty(ctx, models, props[k].atom);
+                    if (name && JS_IsObject(def)) {
+                        out.models[name] = ParseModel(ctx, def, out);
+                    }
+                    JS_FreeValue(ctx, def);
+                    JS_FreeCString(ctx, name);
+                }
+                JS_FreePropertyEnum(ctx, props, count);
+            }
+            JS_FreeValue(ctx, models);
+        } else {
+            JS_FreeValue(ctx, models);
+        }
         if (JSValue cursor = r.Get("cursor"); JS_IsObject(cursor)) {
             const Reader c{ctx, cursor};
             out.cursor_file = c.Str("image");
+            out.cursor_shape = c.Str("shape");
             float a = 0, b = 0;
             if (c.Pair("hotspot", a, b)) {
                 out.cursor_hot_x = static_cast<int>(a), out.cursor_hot_y = static_cast<int>(b);
@@ -1140,6 +1371,8 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
             item.outline = r.Bool("outline", false);
             item.radius = static_cast<float>(r.Num("radius", 0.024));
             item.empty = r.Bool("empty", false);
+            item.slot = static_cast<int>(r.Num("slot", -1));
+            item.model = r.Str("model");
             if (JSValue plate = r.Get("plate"); JS_IsObject(plate)) {
                 const Reader pr{ctx, plate};
                 item.plate_pad = static_cast<float>(pr.Num("padX", pr.Num("pad", 6)));

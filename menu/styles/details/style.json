@@ -1,5 +1,4 @@
 {
-  "folders": true,
   "name": "Details",
   "author": "nx2-flow",
   "description": "A list of wide rows: each game's icon, name and maker on the left, what it is, its size and saved data on the right.",

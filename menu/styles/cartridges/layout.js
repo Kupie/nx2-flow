@@ -7,21 +7,22 @@ function firstRow(ctx, rows) {
   return Math.max(0, Math.min(row - Math.floor(rows / 2), Math.max(0, lastRow - rows + 1)));
 }
 
-// Cartridges: five across, three rows; each game a grey cartridge with its picture on the label, the chosen one lifted.
+// Cartridges: five across, three rows; each game a grey cartridge (the style's own model, "nes" in style.json) with its
+// picture on the label; the chosen one hops and turns a little.
 function layout(ctx) {
   var cols = ctx.columns, rows = 3, out = [];
-  var cw = 200, ch = 150, label = 74, top = 100;
+  var cw = 200, ch = 158, tall = 132, top = 96;
   var x0 = (ctx.screenWidth - cols * cw) / 2 + cw / 2;
   var first = firstRow(ctx, rows);
-  var cart = { padX: 26, padY: 26, radius: 4, top: '#A8A8A8', bottom: '#686868' };
   for (var i = 0; i < ctx.count; i++) {
     var row = Math.floor(i / cols), col = i % cols;
     var y = top + ch / 2 + (row - first) * ch;
     if (y < -ch || y > ctx.screenHeight * 0.80) continue;
     var sel = i === ctx.selected;
     var hop = sel ? Math.abs(Math.sin(ctx.time * 6)) * 6 : 0;
-    out.push({ place: i, x: x0 + col * cw, y: y - 8 - hop, h: label, aspect: 1, depth: 0, plain: true, radius: 0, art: 'icon',
-               reflect: false, outline: sel, plate: cart, z: sel ? 10 : 0 });
+    out.push({ place: i, x: x0 + col * cw, y: y - hop, h: tall * (sel ? 1.06 : 1), model: 'nes', aspect: 0.86, outline: sel,
+               art: 'icon', reflect: false,
+               yaw: sel ? 0.25 * Math.sin(ctx.time * 1.5) : 0.08, pitch: -0.08, z: sel ? 10 : 0 });
   }
   return out;
 }

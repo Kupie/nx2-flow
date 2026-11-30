@@ -1189,6 +1189,106 @@ inline void FillRoundRectShaded(Canvas& c, float x, float y, float w, float h, f
     }
 }
 
+/// A style's own 3D model of a game (style.json's "models": parts made of boxes, or an OBJ file): triangles in its own
+/// units (1 tall, its middle at 0; x right, y down, z away from the eye), each of a colour or showing the game's picture.
+struct ModelTri {
+    float p[3][3];
+    float uv[3][2]; // (where on the game's picture, for a label's triangles)
+    u32 color{};
+    bool label{};   // it shows the game's picture (its cover, or its icon)
+    int part{-1};   // the box it belongs to: a box is drawn whole, farthest box first (-1: sorted by itself, an OBJ's)
+};
+struct Model {
+    std::vector<ModelTri> tris;
+    u32 label_color{0xFFE0E0E0u}; // (a label with no picture to show)
+};
+
+/// A model drawn as a case is (DrawCase3D): turned, seen in perspective, lit by how each triangle faces the eye; farthest
+/// triangles first. `art`: the game's picture for the label's triangles.
+inline void DrawModel3D(Canvas& c, const Model& m, const BoxPose& pose, const Image* art, u32 shade_to, bool smooth,
+                        float mirror_floor = -1.0f) {
+    const float H = pose.h;
+    const float cyaw = std::cos(pose.yaw), syaw = std::sin(pose.yaw);
+    const float croll = std::cos(pose.roll), sroll = std::sin(pose.roll);
+    const float cpitch = std::cos(pose.pitch), spitch = std::sin(pose.pitch);
+    const float eye = 3.4f * H;
+    struct P3 {
+        float x, y, z;
+    };
+    const auto turn = [&](float x, float y, float z) {
+        const float x1 = x * cyaw + z * syaw;
+        const float z1 = -x * syaw + z * cyaw;
+        const float x2 = x1 * croll - y * sroll;
+        const float y2 = x1 * sroll + y * croll;
+        return P3{x2, y2 * cpitch - z1 * spitch, y2 * spitch + z1 * cpitch};
+    };
+    struct Drawn {
+        BoxVertex v[3];
+        float depth;
+        float shade;
+        const ModelTri* t;
+    };
+    std::vector<Drawn> list;
+    list.reserve(m.tris.size());
+    // (each box's depth: the middle of all its corners, turned)
+    std::vector<float> part_depth, part_n;
+    for (const ModelTri& t : m.tris) {
+        if (t.part < 0) {
+            continue;
+        }
+        if (static_cast<std::size_t>(t.part) >= part_depth.size()) {
+            part_depth.resize(t.part + 1, 0.0f);
+            part_n.resize(t.part + 1, 0.0f);
+        }
+        for (int i = 0; i < 3; ++i) {
+            part_depth[t.part] += turn(t.p[i][0], t.p[i][1], t.p[i][2]).z;
+            part_n[t.part] += 1.0f;
+        }
+    }
+    for (const ModelTri& t : m.tris) {
+        Drawn d;
+        P3 q[3];
+        for (int i = 0; i < 3; ++i) {
+            q[i] = turn(t.p[i][0] * H, t.p[i][1] * H, t.p[i][2] * H);
+            const float s = eye / std::max(eye + q[i].z, eye * 0.2f);
+            d.v[i].x = pose.cx + q[i].x * s;
+            d.v[i].y = pose.cy + q[i].y * s;
+            d.v[i].w = s;
+            d.v[i].u = t.uv[i][0];
+            d.v[i].v = t.uv[i][1];
+            if (mirror_floor >= 0.0f) {
+                d.v[i].y = 2.0f * mirror_floor - d.v[i].y;
+            }
+        }
+        const float facing = (d.v[1].x - d.v[0].x) * (d.v[2].y - d.v[0].y) - (d.v[1].y - d.v[0].y) * (d.v[2].x - d.v[0].x);
+        if ((mirror_floor >= 0.0f ? -facing : facing) <= 0.0f) {
+            continue; // (turned away from the eye)
+        }
+        // (its normal, for its light)
+        const float ax = q[1].x - q[0].x, ay = q[1].y - q[0].y, az = q[1].z - q[0].z;
+        const float bx = q[2].x - q[0].x, by = q[2].y - q[0].y, bz = q[2].z - q[0].z;
+        float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+        nz = len > 0 ? nz / len : 0;
+        (void)nx, (void)ny;
+        const float light = 0.62f + 0.38f * std::clamp(-nz, 0.0f, 1.0f);
+        d.shade = std::min(1.0f, pose.shade + (1.0f - light) * 0.75f);
+        d.depth = t.part >= 0 ? part_depth[t.part] / std::max(1.0f, part_n[t.part]) * H : (q[0].z + q[1].z + q[2].z) / 3.0f;
+        d.t = &t;
+        list.push_back(d);
+    }
+    std::stable_sort(list.begin(), list.end(), [](const Drawn& a, const Drawn& b) { return a.depth > b.depth; });
+    BoxFace face;
+    face.kind = 6;
+    face.radius = 0.0f;
+    const float span = H * 0.42f;
+    for (const Drawn& d : list) {
+        const Image* img = d.t->label && art && !art->Empty() ? art : nullptr;
+        const u32 solid = d.t->label ? m.label_color : d.t->color;
+        FillBoxTriangle(c, img, solid, face, d.v[0], d.v[1], d.v[2], d.shade, shade_to, smooth, mirror_floor, span);
+    }
+}
+
 /// One game where a style's layout put it.
 struct ShelfPlaced {
     int place{};
@@ -1204,7 +1304,23 @@ struct ShelfPlaced {
     u32 plate_top{}, plate_bottom{};
     bool empty{};     // an empty place (a slot with no game): only its plate is drawn
     bool letter{};    // (set here: a square face whose game has no icon, drawn with the first letter of its name)
+    const Model* model{}; // a style's own model of it, in place of a case
 };
+
+/// The picture a model's label shows: the game's cover, else its icon.
+inline const Image* ModelArt(const ShelfItem& item) {
+    static Image icon_face;
+    if (item.cover && !item.cover->Empty()) {
+        return item.cover;
+    }
+    if (item.icon && !item.icon->empty() && item.icon_size > 0) {
+        icon_face.w = icon_face.h = item.icon_size;
+        icon_face.px = *item.icon;
+        icon_face.gpu_id = 0;
+        return &icon_face;
+    }
+    return nullptr;
+}
 
 /// The games where a style's layout put them: their reflections first, then the games, each from the lowest z to the
 /// highest. The selected one can be turned over (flip).
@@ -1231,6 +1347,10 @@ inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vect
         for (std::size_t k = 0; k < items.size(); ++k) {
             if (items[k].reflect && !items[k].empty) {
                 const BoxPose p = items[k].place == centre ? ForwardPose(v, items[k].pose) : items[k].pose;
+                if (items[k].model) {
+                    DrawModel3D(c, *items[k].model, p, ModelArt(got[k]), shade_to, false, floor);
+                    continue;
+                }
                 DrawCase3D(c, font, got[k], p, shade_to, false, floor);
             }
         }
@@ -1257,6 +1377,10 @@ inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vect
                                 items[k].plate_bottom);
         }
         if (items[k].empty) {
+            continue;
+        }
+        if (items[k].model) {
+            DrawModel3D(c, *items[k].model, p, ModelArt(got[k]), shade_to, true);
             continue;
         }
         DrawCase3D(c, font, got[k], p, shade_to, selected);

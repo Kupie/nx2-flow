@@ -199,6 +199,12 @@ struct Run {
         Press({}, 400);
     }
 
+    /// A button's work chosen on the shelf (as moving onto it and pressing A).
+    void Act(const char* action, int frames = 90) {
+        last = app.Act(action);
+        Press({}, frames);
+    }
+
     void Shot(const char* name) {
         app.Draw(canvas);
         Save(canvas, out, name);
@@ -243,7 +249,7 @@ int main(int argc, char** argv) {
     run.Press(Key('R'), 2, 90);
     run.Shot("01-shelf");
     // the screen before a start through LayeredFS (ZR), with what it says of the title's save; B back to the shelf
-    run.Press(Key('Z'), 30);
+    run.Act("start_settings", 30);
     run.Shot("01b-start-settings");
     run.Press(Key('b'), 30);
     // the endless shelf: left past the first game, the last ones come on that side; then back
@@ -252,9 +258,9 @@ int main(int argc, char** argv) {
     run.Shot("01c-endless-left");
     run.Press(Key('R'), 4, 30);
     run.Press({}, 60);
-    run.Press(Key('x'));
+    run.Act("flip");
     run.Shot("02-flipped");
-    run.Press(Key('x'));
+    run.Act("flip");
     // every way the games can stand
     for (int k = 1; k < static_cast<int>(ShelfStyle::Count); ++k) {
         run.Press(Key('r'), 400); // (long enough for the note that names it to go)
@@ -268,7 +274,7 @@ int main(int argc, char** argv) {
     run.Press(Key('L'), 8, 30);
     run.Press(Key('R'), 60);
     run.Shot("04-shelf-slot-in-use");
-    run.Press(Key('y'));
+    run.Act("options");
     run.Shot("05-options");
     run.Press(Key('a'));
     run.Press(Key('D'));
@@ -326,7 +332,7 @@ int main(int argc, char** argv) {
     run.Press(Key('a'), 1);
     std::printf("launch: kind %d, nup \"%s\", room \"%s\"\n", static_cast<int>(run.last.kind), run.last.nup.c_str(), run.last.room.c_str());
     // and back to automatic, with X
-    run.Press(Key('y'));
+    run.Act("options");
     run.Press(Key('D'), 3, 10);
     run.Press(Key('a'), 30);
     run.Press(Key('a'));
@@ -349,7 +355,7 @@ int main(int argc, char** argv) {
     run.Wait();
 
     // the menu's own settings, and the folder picker
-    run.Press(Key('-'));
+    run.Act("settings");
     run.Shot("24-settings");
     run.Press(Key('D'), 5, 20);
     run.Press(Key('a'), 30);
@@ -409,7 +415,7 @@ int main(int argc, char** argv) {
     run.Press(Key('L'), 8, 30);
     run.Press(Key('R'), 90);
     run.Shot("40-shelf-light");
-    run.Press(Key('y'));
+    run.Act("options");
     run.Shot("41-options-light");
     run.Press(Key('D'), 2, 10);
     run.Press(Key('a'));
@@ -420,7 +426,7 @@ int main(int argc, char** argv) {
     run.Shot("43-advanced-warning-light");
     run.Press(Key('b'));
     run.Press(Key('b'));
-    run.Press(Key('z'));
+    run.Act("transfer");
     run.Shot("44-transfer-light");
     run.Press(Key('b'));
 
@@ -443,7 +449,7 @@ int main(int argc, char** argv) {
     diag.app.Start();
     diag.Press({}, 120);
     diag.Press(Key('R'), 60); // second game (has crash.txt and log.txt)
-    diag.Press(Key('y'));
+    diag.Act("options");
     diag.Shot("46-sheet-host-warning");
     diag.Press(Key('D'), 4, 10); // to "View crash log"
     diag.Press(Key('a'), 30);
@@ -453,7 +459,7 @@ int main(int argc, char** argv) {
 
     // container health check: healthy game (via X on the game sheet)
     Flow::SetCardRoot(argv[1]);
-    run.Press(Key('y'));
+    run.Act("options");
     run.Press(Key('x'), 30);
     run.Shot("46-health-ok");
     run.Press(Key('b'));
@@ -535,7 +541,7 @@ int main(int argc, char** argv) {
     warn.out = argv[2];
     warn.app.Start();
     warn.Press({}, 30);
-    warn.Press(Key('y'));
+    warn.Act("options");
     warn.Press(Key('x'), 30);
     warn.Shot("47-health-zstd-warning");
     warn.Press(Key('b'));
@@ -558,7 +564,7 @@ int main(int argc, char** argv) {
         scripts.Shot(name);
         scripts.Press(Key('r'), 1);
     }
-    scripts.Press(Key('-'), 30);
+    scripts.Act("settings", 30);
     scripts.Press(Key('D'), 3, 20);
     scripts.Press(Key('a'), 30);
     scripts.Shot("51-styles");
@@ -571,7 +577,7 @@ int main(int argc, char** argv) {
         std::snprintf(name, sizeof name, "52-view-%d", k);
         scripts.Shot(name);
     }
-    scripts.Press(Key('-'), 30);
+    scripts.Act("settings", 30);
     scripts.Press(Key('U'), 30, 5);
     scripts.Press(Key('D'), 14, 10);
     scripts.Press(Key('a'), 30);
@@ -583,5 +589,26 @@ int main(int argc, char** argv) {
         scripts.Press({}, 120);
         scripts.Shot((std::string{"54-"} + id).c_str());
     }
+    // the pointer (a Joy-Con 2 as a mouse): hovering a tile of Channels (a hand, "P1"), then the arrow on Coverflow
+    Flow::Input point;
+    point.pointer = true;
+    scripts.app.UseStyleNamed("channels");
+    scripts.Press({}, 60);
+    for (int k = 0; k < 20; ++k) {
+        point.px = 300 + k * 20, point.py = 160 + k * 6;
+        scripts.Press(point, 1);
+    }
+    scripts.Shot("55-pointer-hand");
+    scripts.app.UseStyleNamed("coverflow");
+    point.px = 900, point.py = 260;
+    scripts.Press(point, 30);
+    point.px = 901;
+    scripts.Press(point, 1);
+    scripts.Shot("56-pointer-arrow");
+    // the focus moved down off the games onto the buttons, then along them
+    scripts.Press({}, 30);
+    scripts.Press(Key('D'), 30);
+    scripts.Press(Key('R'), 30);
+    scripts.Shot("57-focus-buttons");
     return 0;
 }

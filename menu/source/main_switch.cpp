@@ -633,6 +633,11 @@ int main(int, char**) {
     int gpu_frames = 0;
     float fps = 60.0f;
 
+    hidInitializeTouchScreen();
+    // (a Joy-Con 2 slid on a table: the menu's pointer)
+    PadPointer pointer{};
+    const bool pointer_ready = R_SUCCEEDED(padPointerInitialize(&pointer, kPanelW, kPanelH));
+
     Repeat up, down, left, right;
     u64 last = armGetSystemTick();
     while (appletMainLoop()) {
@@ -660,6 +665,24 @@ int main(int, char**) {
         in.minus = pressed & HidNpadButton_Minus;
         in.hold_a = held & HidNpadButton_A;
         in.lstick = pressed & HidNpadButton_StickL;
+        HidTouchScreenState touch{};
+        if (hidGetTouchScreenStates(&touch, 1) && touch.count > 0) {
+            in.touch = true;
+            in.tx = static_cast<int>(touch.touches[0].x);
+            in.ty = static_cast<int>(touch.touches[0].y);
+        }
+        if (pointer_ready) {
+            padPointerUpdate(&pointer, &pad);
+            if (pointer.engaged) {
+                in.pointer = true;
+                in.px = pointer.x, in.py = pointer.y;
+                in.click = padPointerGetButtonsDown(&pointer) & HidMouseButton_Left;
+                in.right_click = padPointerGetButtonsDown(&pointer) & HidMouseButton_Right;
+                in.wheel = pointer.wheel_delta_y > 0 ? 1 : pointer.wheel_delta_y < 0 ? -1 : 0;
+                // (its L, ZL, R and ZR are its clicks, not the pad's)
+                in.l = in.r = in.zl = in.zr = false;
+            }
+        }
         in.up = up.Step(pressed & HidNpadButton_AnyUp, held & HidNpadButton_AnyUp, dt);
         in.down = down.Step(pressed & HidNpadButton_AnyDown, held & HidNpadButton_AnyDown, dt);
         in.left = left.Step(pressed & HidNpadButton_AnyLeft, held & HidNpadButton_AnyLeft, dt);
@@ -711,6 +734,9 @@ int main(int, char**) {
     }
     app->Finish();
     Transfer::Stop();
+    if (pointer_ready) {
+        padPointerExit(&pointer);
+    }
     if (g_use_gpu) {
         std::remove(kGpuStarting); // (left before a second of frames: not the GPU's doing)
         Gpu::Stop();
