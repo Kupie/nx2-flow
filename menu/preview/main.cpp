@@ -216,6 +216,7 @@ Flow::Input Key(char which) {
     case 'r': in.r = true; break;
     case 'z': in.zl = true; break;
     case 'Z': in.zr = true; break;
+    case 'S': in.lstick = true; break;
     case '+': in.plus = true; break;
     case '-': in.minus = true; break;
     case 'U': in.up = true; break;
@@ -561,5 +562,26 @@ int main(int argc, char** argv) {
     scripts.Press(Key('D'), 3, 20);
     scripts.Press(Key('a'), 30);
     scripts.Shot("51-styles");
+    // views: the next one with the left stick (homebrew among them), and the views screen
+    scripts.Press(Key('b'), 30);
+    scripts.Press(Key('b'), 30);
+    for (int k = 0; k < 4; ++k) {
+        scripts.Press(Key('S'), 90);
+        char name[64];
+        std::snprintf(name, sizeof name, "52-view-%d", k);
+        scripts.Shot(name);
+    }
+    scripts.Press(Key('-'), 30);
+    scripts.Press(Key('U'), 30, 5);
+    scripts.Press(Key('D'), 14, 10);
+    scripts.Press(Key('a'), 30);
+    scripts.Shot("53-views");
+    scripts.Press(Key('b'), 30);
+    scripts.Press(Key('b'), 30);
+    for (const char* id : {"cartridges", "pixel-list", "super", "pastel", "cards", "details"}) {
+        scripts.app.UseStyleNamed(id);
+        scripts.Press({}, 120);
+        scripts.Shot((std::string{"54-"} + id).c_str());
+    }
     return 0;
 }

@@ -10,10 +10,10 @@ function firstRow(ctx, rows) {
 // Cartridges: five across, three rows; each game a grey cartridge with its picture on the label, the chosen one lifted.
 function layout(ctx) {
   var cols = ctx.columns, rows = 3, out = [];
-  var cw = 200, ch = 138, label = 74, top = 104;
+  var cw = 200, ch = 150, label = 74, top = 100;
   var x0 = (ctx.screenWidth - cols * cw) / 2 + cw / 2;
   var first = firstRow(ctx, rows);
-  var cart = { padX: 26, padY: 34, radius: 4, top: '#A8A8A8', bottom: '#686868' };
+  var cart = { padX: 26, padY: 26, radius: 4, top: '#A8A8A8', bottom: '#686868' };
   for (var i = 0; i < ctx.count; i++) {
     var row = Math.floor(i / cols), col = i % cols;
     var y = top + ch / 2 + (row - first) * ch;

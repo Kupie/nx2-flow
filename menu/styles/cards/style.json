@@ -1,4 +1,5 @@
 {
+  "folders": true,
   "name": "Cards",
   "author": "nx2-flow",
   "description": "A grid of cards, three across: each game's icon, its name, maker, version, size, what it is and its saved data.",

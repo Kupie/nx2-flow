@@ -1,4 +1,5 @@
 {
+  "folders": true,
   "name": "Grid",
   "author": "nx2-flow",
   "description": "The covers in rows, six across.",

@@ -3,11 +3,13 @@
 #include "app.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <memory>
+#include <set>
 
 #include <sys/stat.h>
 
@@ -115,7 +117,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
-                  kSetRenderer, kSetFps, kSetEndless };
+                  kSetRenderer, kSetFps, kSetEndless, kSetViews };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -309,6 +311,7 @@ void App::SaveSettings() {
     cfg["renderer"] = renderer;
     cfg["fps"] = show_fps ? "on" : "off";
     cfg["endless"] = endless ? "on" : "off";
+    cfg["view"] = std::to_string(view);
     if (style >= 0 && style < static_cast<int>(styles.size())) {
         cfg["style"] = styles[style].id;
     }
@@ -339,14 +342,177 @@ void App::Finish() {
 
 void App::Rescan() {
     const std::string keep = Selected() ? Selected()->path : std::string{};
-    games = ScanGames(games_folder);
-    for (Game& game : games) {
+    library = ScanGames(games_folder);
+    for (Game& game : library) {
         if (!game.id.empty()) {
             game.slot = Value(ReadSettings(game.Folder() + "/game.cfg"), "save");
         }
     }
+    std::vector<Game> homebrew = ScanHomebrew();
+    library.insert(library.end(), std::make_move_iterator(homebrew.begin()), std::make_move_iterator(homebrew.end()));
     Covers::Reset();
     made.clear();
+    if (views.empty()) {
+        LoadViews();
+    }
+    BuildView(keep);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Views and their folders
+
+namespace {
+constexpr const char* kViewsFile = "/nx2-flow/views.txt";
+
+bool IsSwitch2(const Game& g) {
+    return g.id.rfind("04", 0) == 0 || g.kind == 2 || g.kind == 3 || (g.form == Game::Form::Nup && g.id.empty());
+}
+bool IsSwitch1(const Game& g) {
+    return g.IsGame() && !IsSwitch2(g);
+}
+} // namespace
+
+void App::LoadViews() {
+    views.clear();
+    // views.txt, lines of fields apart by tabs: "view <name> <source> [style]", then its "pick <path>" lines, and its
+    // "folder <name>" lines each followed by its "in <path>" lines
+    if (std::FILE* f = std::fopen(OnCard(kViewsFile).c_str(), "rb")) {
+        char line[1200];
+        while (std::fgets(line, sizeof line, f)) {
+            std::string text = line;
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+                text.pop_back();
+            }
+            std::vector<std::string> field;
+            for (std::size_t at = 0;;) {
+                const std::size_t tab = text.find('\t', at);
+                field.push_back(text.substr(at, tab == std::string::npos ? std::string::npos : tab - at));
+                if (tab == std::string::npos) {
+                    break;
+                }
+                at = tab + 1;
+            }
+            if (field[0] == "view" && field.size() >= 3) {
+                ViewDef v;
+                v.name = field[1];
+                v.source = field[2];
+                v.style = field.size() >= 4 ? field[3] : std::string{};
+                views.push_back(std::move(v));
+            } else if (views.empty()) {
+                continue;
+            } else if (field[0] == "pick" && field.size() >= 2) {
+                views.back().picks.push_back(field[1]);
+            } else if (field[0] == "folder" && field.size() >= 2) {
+                views.back().folders.push_back({field[1], {}});
+            } else if (field[0] == "in" && field.size() >= 2 && !views.back().folders.empty()) {
+                views.back().folders.back().members.push_back(field[1]);
+            }
+        }
+        std::fclose(f);
+    }
+    if (views.empty()) {
+        views = {{"All games", "games", {}, {}, {}}, {"Switch 2", "switch2", {}, {}, {}}, {"Switch 1", "switch1", {}, {}, {}},
+                 {"Homebrew", "homebrew", {}, {}, {}}, {"Everything", "all", {}, {}, {}}};
+    }
+    view = std::clamp(Number(Value(ReadSettings(kMenuCfg), "view"), 0), 0, static_cast<int>(views.size()) - 1);
+}
+
+void App::SaveViews() {
+    MakeFolders(kHome);
+    std::FILE* f = std::fopen(OnCard(kViewsFile).c_str(), "wb");
+    if (!f) {
+        Notice("The views couldn't be written to the card", true);
+        return;
+    }
+    std::fprintf(f, "# nx2-flow's views: view<tab>name<tab>source (games, switch2, switch1, homebrew, all, picks)[<tab>style],\n"
+                    "# then pick<tab>path lines (picks), and folder<tab>name lines each followed by in<tab>path lines.\n");
+    for (const ViewDef& v : views) {
+        std::fprintf(f, "view\t%s\t%s%s%s\n", v.name.c_str(), v.source.c_str(), v.style.empty() ? "" : "\t", v.style.c_str());
+        for (const std::string& p : v.picks) {
+            std::fprintf(f, "pick\t%s\n", p.c_str());
+        }
+        for (const ViewDef::Folder& fo : v.folders) {
+            std::fprintf(f, "folder\t%s\n", fo.name.c_str());
+            for (const std::string& p : fo.members) {
+                std::fprintf(f, "in\t%s\n", p.c_str());
+            }
+        }
+    }
+    std::fclose(f);
+}
+
+std::string App::ViewKey() const {
+    std::string key = views.empty() ? std::string{"all"} : views[view].name;
+    if (!open_group.empty()) {
+        key += "-" + open_group;
+    }
+    for (char& ch : key) {
+        if (!std::isalnum(static_cast<unsigned char>(ch))) {
+            ch = '_';
+        }
+    }
+    return key;
+}
+
+void App::BuildView(const std::string& keep) {
+    games.clear();
+    if (views.empty()) {
+        games = library;
+    } else {
+        const ViewDef& v = views[view];
+        const auto shown = [&](const Game& g) {
+            if (v.source == "games") {
+                return g.IsGame();
+            }
+            if (v.source == "switch2") {
+                return g.IsGame() && IsSwitch2(g);
+            }
+            if (v.source == "switch1") {
+                return IsSwitch1(g);
+            }
+            if (v.source == "homebrew") {
+                return g.form == Game::Form::Homebrew;
+            }
+            if (v.source == "picks") {
+                return std::find(v.picks.begin(), v.picks.end(), g.path) != v.picks.end();
+            }
+            return true; // (all)
+        };
+        // (folders, where the style shows them: what is in one isn't at the top)
+        const bool folders = !styles.empty() && styles[style].folders && !v.folders.empty();
+        if (folders && !open_group.empty()) {
+            for (const ViewDef::Folder& fo : v.folders) {
+                if (fo.name == open_group) {
+                    for (const Game& g : library) {
+                        if (std::find(fo.members.begin(), fo.members.end(), g.path) != fo.members.end()) {
+                            games.push_back(g);
+                        }
+                    }
+                }
+            }
+        } else {
+            open_group.clear();
+            std::set<std::string> inside;
+            if (folders) {
+                for (const ViewDef::Folder& fo : v.folders) {
+                    Game group;
+                    group.form = Game::Form::Group;
+                    group.title = fo.name;
+                    group.path = "folder:" + fo.name;
+                    group.members = fo.members;
+                    group.note = Count(fo.members.size(), "thing", "things");
+                    group.icon_tried = true;
+                    games.push_back(std::move(group));
+                    inside.insert(fo.members.begin(), fo.members.end());
+                }
+            }
+            for (const Game& g : library) {
+                if (shown(g) && !inside.count(g.path)) {
+                    games.push_back(g);
+                }
+            }
+        }
+    }
     selected = 0;
     for (std::size_t k = 0; k < games.size(); ++k) {
         if (games[k].path == keep) {
@@ -357,6 +523,26 @@ void App::Rescan() {
     lap = 0;
     flipped = false;
     flip = 0.0f;
+    slots_for.clear();
+}
+
+void App::StepView(int dir) {
+    if (views.empty()) {
+        return;
+    }
+    const int n = static_cast<int>(views.size());
+    view = ((view + dir) % n + n) % n;
+    open_group.clear();
+    BuildView();
+    if (!views[view].style.empty()) {
+        for (std::size_t k = 0; k < styles.size(); ++k) {
+            if (styles[k].id == views[view].style) {
+                UseStyle(static_cast<int>(k));
+            }
+        }
+    }
+    settings_changed = true;
+    Notice("View: " + views[view].name + "  (" + Count(games.size(), "thing", "things") + ")");
 }
 
 bool App::ShelfLoops() const {
@@ -483,6 +669,12 @@ Request App::Update(const Input& in, float dt) {
     case Mode::Styles:
         UpdateStyles(in);
         break;
+    case Mode::Views:
+        UpdateViews(in);
+        break;
+    case Mode::Place:
+        UpdatePlace(in);
+        break;
     }
     return {};
 }
@@ -514,12 +706,30 @@ Request App::UpdateShelf(const Input& in) {
         OpenTransfer();
         return {};
     }
+    if (in.lstick) {
+        StepView(1);
+        return {};
+    }
+    if (in.b && !open_group.empty()) {
+        // out of the folder, back to the view's top with the folder selected
+        const std::string was = "folder:" + open_group;
+        open_group.clear();
+        BuildView(was);
+        return {};
+    }
     const int count = static_cast<int>(games.size());
     if (count == 0) {
+        if (in.up || in.down) {
+            StepView(in.down ? 1 : -1);
+        }
         return {};
     }
     if (Arranged()) {
         return UpdateArranged(in);
+    }
+    if (!styles.empty() && CurStyle().navigation == "line" && (in.up || in.down)) {
+        StepView(in.down ? 1 : -1); // (a shelf that runs from side to side: up and down go through the views)
+        return {};
     }
     // (a grid style: up and down a row; a vertical one: up and down the list)
     const std::string nav = styles.empty() ? std::string{"line"} : CurStyle().navigation;
@@ -565,12 +775,18 @@ Request App::UpdateShelf(const Input& in) {
         flipped = !flipped;
     }
     if (in.y) {
-        OpenSheet();
+        if (games[selected].IsGame()) {
+            OpenSheet();
+        } else {
+            OpenPlace(); // (a homebrew program or a folder: its views and folders)
+        }
     }
     if (in.zr) {
         // the screen before a start through LayeredFS, also when it was set not to be shown again
         const Game& game = games[selected];
-        if (!lfs.usable || !StartsLayered(game)) {
+        if (!game.IsGame()) {
+            Notice("Only a game has start settings");
+        } else if (!lfs.usable || !StartsLayered(game)) {
             Notice(lfs.usable ? "This game starts with the game loader: its start settings are in its options (Y)"
                               : "This kaiHEN has no LayeredFS: " + lfs.why,
                    !lfs.usable);
@@ -597,6 +813,15 @@ bool App::StartsLayered(const Game& game) const {
 }
 
 Request App::StartGame(Game& game) {
+    if (game.form == Game::Form::Group) {
+        open_group = game.title; // (a folder: opened)
+        BuildView();
+        return {};
+    }
+    if (game.form == Game::Form::Homebrew) {
+        Finish();
+        return {Request::Kind::Homebrew, game.path, {}};
+    }
     if (!game.error.empty()) {
         Notice("This can't be started: " + game.error, true);
         return {};
@@ -1239,6 +1464,11 @@ Request App::UpdateAsk(const Input& in) {
                 }
             }
             game->dups.clear();
+            for (Game& in_library : library) {
+                if (in_library.path == game->path) {
+                    in_library.dups.clear();
+                }
+            }
             std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
             if (!removed) {
                 Notice("Not all of the file could be deleted: delete it by hand", true);
@@ -2012,6 +2242,11 @@ void App::UpdateSaves(const Input& in) {
             game_cfg["save"] = slot == "default" ? std::string{} : slot;
             if (WriteGameCfg()) {
                 game->slot = game_cfg["save"];
+                for (Game& in_library : library) { // (the library's own copy too: the views are made from it)
+                    if (in_library.path == game->path) {
+                        in_library.slot = game->slot;
+                    }
+                }
                 Notice("The game now uses \"" + slot + "\"");
             }
         } else {
@@ -2086,6 +2321,10 @@ std::vector<App::Row> App::SettingsRows() {
     renderer_help += gpu_now ? "the GPU." : "software" + (gpu_why_not.empty() ? std::string{"."} : " (" + gpu_why_not + ").");
     rows.push_back({"Renderer", renderer_name + (gpu_now ? "  (GPU now)" : "  (software now)"), renderer_help, true});
     rows.push_back({"Show frame rate", show_fps ? "On" : "Off", "How many frames a second the menu draws, in a corner.", true});
+    rows.push_back({"Views and folders", views.empty() ? std::string{"-"} : views[view].name,
+                    "What the shelf shows (games, homebrew, both, or the ones you pick) and its folders. On the shelf: up and down, "
+                    "or the left stick pressed in.",
+                    false});
     rows.push_back({"Endless shelf", endless ? "On" : "Off",
                     "On: past the last game the first comes again, and the shelf goes round without end. Not in the styles "
                     "where that makes no sense (a pile).",
@@ -2174,6 +2413,11 @@ void App::ChangeSetting(int row, int dir, bool press) {
     case kSetEndless:
         endless = !endless;
         break;
+    case kSetViews:
+        if (press) {
+            OpenViews();
+        }
+        return;
     case kSetRescan:
         if (press) {
             std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
@@ -2376,6 +2620,12 @@ void App::Draw(Canvas& c) {
         case Mode::Styles:
             DrawStyles(c);
             break;
+        case Mode::Views:
+            DrawViews(c);
+            break;
+        case Mode::Place:
+            DrawPlace(c);
+            break;
         default:
             break;
         }
@@ -2412,7 +2662,7 @@ void App::DrawShelfScreen(Canvas& c) {
     shelf.position = position;
     shelf.loop = ShelfLoops();
     shelf.chosen = selected + lap * count;
-    if (Arranged() && slots_for != CurStyle().id + "|" + std::to_string(games.size())) {
+    if (Arranged() && slots_for != CurStyle().id + "|" + ViewKey() + "|" + std::to_string(games.size())) {
         MakeSlots(); // (the first time this style is drawn, or after the games changed)
     }
     if (Arranged() && !slots.empty()) {
@@ -2506,6 +2756,10 @@ void App::DrawShelfScreen(Canvas& c) {
     // Top line: the menu on the left, subtle host summary in the middle, library position on the right.
     if (!look || look->show_header) {
         font.Draw(c, 28, 40, kName, 24, kColText);
+        if (!views.empty()) {
+            const std::string where = views[view].name + (open_group.empty() ? "" : "  /  " + open_group);
+            font.Draw(c, 28 + font.Measure(kName, 24) + 16, 40, where, 17, kColTextDim);
+        }
     }
     int right_edge = W - 28;
     if (count > 0 && (!look || look->show_counter)) {
@@ -2539,10 +2793,12 @@ void App::DrawShelfScreen(Canvas& c) {
     const int radius = 30;
     const int bar_y = H - 22 - radius;
     if (count == 0) {
-        const char* lines[] = {"No games here yet", nullptr, nullptr, nullptr};
-        const std::string where = "Put NUP files in " + games_folder + " on the card,";
-        const std::string or_else = "or pick another folder in Settings.";
-        const std::string by_network = "ZL receives them from a computer, over the local network.";
+        const bool all_games = views.empty() || (views[view].source == "games" && open_group.empty());
+        const char* lines[] = {all_games ? "No games here yet" : "Nothing in this view", nullptr, nullptr, nullptr};
+        const std::string where = all_games ? "Put NUP files in " + games_folder + " on the card,"
+                                            : std::string{"Up and down, or the left stick pressed in, show another view;"};
+        const std::string or_else = all_games ? "or pick another folder in Settings." : "Settings > Views and folders changes them.";
+        const std::string by_network = all_games ? "ZL receives them from a computer, over the local network." : "";
         lines[1] = where.c_str();
         lines[2] = or_else.c_str();
         lines[3] = by_network.c_str();
@@ -2747,6 +3003,232 @@ void App::DrawShelfScreen(Canvas& c) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The views screen (Settings > Views and folders) and the place screen (Y on a program or folder: its views and folders)
+
+namespace {
+const char* const kSources[] = {"games", "switch2", "switch1", "homebrew", "all", "picks"};
+const char* SourceName(const std::string& s) {
+    return s == "games"      ? "All games"
+           : s == "switch2"  ? "This console's games"
+           : s == "switch1"  ? "The earlier console's games"
+           : s == "homebrew" ? "Homebrew programs"
+           : s == "all"      ? "Games and homebrew"
+                             : "The ones you pick";
+}
+} // namespace
+
+void App::OpenViews() {
+    views_cursor = view;
+    mode = Mode::Views;
+}
+
+void App::UpdateViews(const Input& in) {
+    // rows: each view, then "New view", then each folder of the view in use, then "New folder"
+    const int nv = static_cast<int>(views.size());
+    const int nf = views.empty() ? 0 : static_cast<int>(views[view].folders.size());
+    const int count = nv + 1 + nf + 1;
+    if (in.b) {
+        SaveViews();
+        mode = Mode::Settings;
+        return;
+    }
+    if (in.up && views_cursor > 0) {
+        --views_cursor;
+    }
+    if (in.down && views_cursor < count - 1) {
+        ++views_cursor;
+    }
+    const int k = views_cursor;
+    if (k < nv) {
+        ViewDef& v = views[k];
+        if (in.left || in.right) {
+            int at = 0;
+            for (int s = 0; s < 6; ++s) {
+                if (v.source == kSources[s]) {
+                    at = s;
+                }
+            }
+            v.source = kSources[(at + (in.left ? 5 : 1)) % 6];
+            if (k == view) {
+                BuildView();
+            }
+        }
+        if (in.a) {
+            view = k;
+            open_group.clear();
+            BuildView();
+            settings_changed = true;
+            Notice("View: " + v.name);
+        }
+        if (in.y) {
+            // (this view's own style: the one in use now, or none again)
+            v.style = v.style.empty() && !styles.empty() ? CurStyle().id : std::string{};
+            Notice(v.style.empty() ? "This view uses the menu's style" : "This view uses " + CurStyle().name);
+        }
+        if (in.x && nv > 1) {
+            views.erase(views.begin() + k);
+            view = std::min(view, static_cast<int>(views.size()) - 1);
+            views_cursor = std::min(views_cursor, static_cast<int>(views.size()) - 1);
+            BuildView();
+            Notice("View deleted (the games and programs themselves stay)");
+        }
+    } else if (k == nv && in.a) {
+        std::string name;
+        if (Platform::AskText("The new view's name", "", name)) {
+            views.push_back({name, "picks", {}, {}, {}});
+            Notice("Y on a game or program on the shelf puts it in this view");
+        }
+    } else if (k > nv && k <= nv + nf && !views.empty()) {
+        if (in.a) {
+            open_group = views[view].folders[k - nv - 1].name;
+            BuildView();
+            mode = Mode::Shelf;
+            SaveViews();
+        }
+        if (in.x) {
+            views[view].folders.erase(views[view].folders.begin() + (k - nv - 1));
+            open_group.clear();
+            BuildView();
+            Notice("Folder deleted (what was in it is back at the view's top)");
+        }
+    } else if (k == nv + nf + 1 && in.a && !views.empty()) {
+        std::string name;
+        if (Platform::AskText("The new folder's name", "", name)) {
+            views[view].folders.push_back({name, {}});
+            BuildView();
+            Notice(!styles.empty() && CurStyle().folders ? "Y on a game or program on the shelf puts it in the folder"
+                                                          : "This style shows no folders: choose one that does (Channels, Glass, Grid...)");
+        }
+    }
+}
+
+void App::DrawViews(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 860, x = (W - w) / 2, y = 30, h = 598;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    font.Draw(c, x + 28, y + 46, "Views and folders", 26, kColText);
+    c.FillRect(x + 28, y + 64, w - 56, 1, kColLine);
+    std::vector<Row> rows;
+    for (std::size_t k = 0; k < views.size(); ++k) {
+        Row r;
+        r.label = views[k].name;
+        r.value = SourceName(views[k].source);
+        r.arrows = true;
+        r.check = static_cast<int>(k) == view;
+        r.help = "A shows it. Left and right: what it shows. Y: it keeps its own style (the one in use now), or not. X deletes it." +
+                 std::string{views[k].style.empty() ? "" : " Its style: " + views[k].style + "."} +
+                 (views[k].source == "picks" ? " Y on a game or program on the shelf puts it in this view." : "");
+        rows.push_back(std::move(r));
+    }
+    rows.push_back({"New view", "A", "A view of the games and programs you pick (Y on one on the shelf)."});
+    if (!views.empty()) {
+        for (const ViewDef::Folder& fo : views[view].folders) {
+            rows.push_back({"Folder: " + fo.name, Count(fo.members.size(), "thing", "things"),
+                            "A opens it. X deletes it (what is in it goes back to the view's top). In " + views[view].name + "."});
+        }
+        rows.push_back({"New folder in " + views[view].name, "A",
+                        "Folders show in the styles made for them (Channels, Glass, Pastel, Home, Grid, Cards, Details, List, Tiles). "
+                        "Y on a game or program on the shelf puts it in one."});
+    }
+    constexpr int kVisible = 7;
+    DrawRows(c, x + 28, y + 76, w - 56, rows, views_cursor, kVisible);
+    if (views_cursor < static_cast<int>(rows.size())) {
+        DrawHelp(c, x + 34, y + 76 + kVisible * (kRowH + kRowGap) + 14, w - 68, rows[views_cursor].help);
+    }
+    DrawHints(c, {{"A", "Open"}, {"< >", "Shows"}, {"Y", "Own style"}, {"X", "Delete"}, {"B", "Back"}});
+}
+
+void App::OpenPlace() {
+    if (!Selected() || Selected()->form == Game::Form::Group) {
+        Notice("A folder is changed in Settings > Views and folders");
+        return;
+    }
+    place_cursor = 0;
+    mode = Mode::Place;
+}
+
+void App::UpdatePlace(const Input& in) {
+    // rows: each view that shows picks, then each folder of the view in use
+    std::vector<std::pair<int, int>> rows; // (view, folder or -1)
+    for (std::size_t k = 0; k < views.size(); ++k) {
+        if (views[k].source == "picks") {
+            rows.push_back({static_cast<int>(k), -1});
+        }
+    }
+    if (!views.empty()) {
+        for (std::size_t f = 0; f < views[view].folders.size(); ++f) {
+            rows.push_back({view, static_cast<int>(f)});
+        }
+    }
+    if (in.b) {
+        SaveViews();
+        const std::string keep = Selected() ? Selected()->path : std::string{};
+        mode = Mode::Shelf;
+        BuildView(keep);
+        return;
+    }
+    if (in.up && place_cursor > 0) {
+        --place_cursor;
+    }
+    if (in.down && place_cursor < static_cast<int>(rows.size()) - 1) {
+        ++place_cursor;
+    }
+    const Game* g = Selected();
+    if (!g || rows.empty() || !(in.a || in.left || in.right)) {
+        return;
+    }
+    const auto [vk, fk] = rows[place_cursor];
+    std::vector<std::string>& list = fk < 0 ? views[vk].picks : views[vk].folders[fk].members;
+    if (const auto it = std::find(list.begin(), list.end(), g->path); it != list.end()) {
+        list.erase(it);
+    } else {
+        if (fk >= 0) {
+            for (ViewDef::Folder& other : views[vk].folders) { // (in one folder of a view at a time)
+                other.members.erase(std::remove(other.members.begin(), other.members.end(), g->path), other.members.end());
+            }
+        }
+        list.push_back(g->path);
+    }
+}
+
+void App::DrawPlace(Canvas& c) {
+    const Game* g = Selected();
+    if (!g) {
+        return;
+    }
+    Dim(c);
+    const int W = c.Width();
+    const int w = 760, x = (W - w) / 2, y = 60, h = 540;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    font.Draw(c, x + 28, y + 46, font.Truncate(g->title, 26, w - 56), 26, kColText);
+    font.Draw(c, x + 28, y + 70, "Its views and folders", 16, kColTextDim);
+    std::vector<Row> rows;
+    for (const ViewDef& v : views) {
+        if (v.source == "picks") {
+            const bool in = std::find(v.picks.begin(), v.picks.end(), g->path) != v.picks.end();
+            rows.push_back({"View: " + v.name, in ? "In it" : "Not in it", "A puts it in this view, or takes it out.", true, in});
+        }
+    }
+    if (!views.empty()) {
+        for (const ViewDef::Folder& fo : views[view].folders) {
+            const bool in = std::find(fo.members.begin(), fo.members.end(), g->path) != fo.members.end();
+            rows.push_back({"Folder: " + fo.name, in ? "In it" : "Not in it",
+                            "A puts it in this folder of " + views[view].name + " (out of any other of it), or takes it out.", true, in});
+        }
+    }
+    if (rows.empty()) {
+        font.Draw(c, x + 28, y + 130, "No view of your own nor folder yet: Settings > Views and folders makes them.", 17, kColTextDim);
+    } else {
+        DrawRows(c, x + 28, y + 96, w - 56, rows, place_cursor, 6);
+        if (place_cursor < static_cast<int>(rows.size())) {
+            DrawHelp(c, x + 34, y + 96 + 6 * (kRowH + kRowGap) + 14, w - 68, rows[place_cursor].help);
+        }
+    }
+    DrawHints(c, {{"A", "In / out"}, {"B", "Back"}});
+}
+
+// ---------------------------------------------------------------------------------------------
 // A style's own words, filled in
 
 std::string App::StyleWords(const std::string& text) const {
@@ -2809,6 +3291,18 @@ std::string App::GameFact(const Game& game, const std::string& field) const {
     if (field == "size") {
         return game.size ? HumanSize(game.size) : std::string{};
     }
+    if (field == "kind" && game.form == Game::Form::Homebrew) {
+        return "Homebrew";
+    }
+    if (field == "kind" && game.form == Game::Form::Group) {
+        return "Folder: " + game.note;
+    }
+    if (field == "slot" && !game.IsGame()) {
+        return {};
+    }
+    if (field == "start" && !game.IsGame()) {
+        return {};
+    }
     if (field == "kind") {
         const bool card = game.file.size() > 4 && LowerCase(game.file.substr(game.file.size() - 4)) == ".xci";
         return game.form == Game::Form::Folder ? "Game folder (LayeredFS)"
@@ -2858,7 +3352,7 @@ void App::MakeSlots() {
     std::vector<int> placed(static_cast<std::size_t>(count), -1);
     std::vector<std::pair<int, int>> wanted; // (place, game)
     // /nx2-flow/arrange/<style>.txt: a line a game, "<place>\t<its path>"
-    if (std::FILE* f = std::fopen(OnCard("/nx2-flow/arrange/" + st.id + ".txt").c_str(), "rb")) {
+    if (std::FILE* f = std::fopen(OnCard("/nx2-flow/arrange/" + st.id + "@" + ViewKey() + ".txt").c_str(), "rb")) {
         char line[1024];
         while (std::fgets(line, sizeof line, f)) {
             char* tab = std::strchr(line, '\t');
@@ -2907,7 +3401,7 @@ void App::MakeSlots() {
         }
         slots[free_at] = g;
     }
-    slots_for = st.id + "|" + std::to_string(count);
+    slots_for = st.id + "|" + ViewKey() + "|" + std::to_string(count);
     slot_sel = 0;
     for (std::size_t k = 0; k < slots.size(); ++k) {
         if (slots[k] == selected) {
@@ -2920,7 +3414,7 @@ void App::MakeSlots() {
 
 void App::SaveArrangement() {
     MakeFolders("/nx2-flow/arrange");
-    if (std::FILE* f = std::fopen(OnCard("/nx2-flow/arrange/" + CurStyle().id + ".txt").c_str(), "wb")) {
+    if (std::FILE* f = std::fopen(OnCard("/nx2-flow/arrange/" + CurStyle().id + "@" + ViewKey() + ".txt").c_str(), "wb")) {
         for (std::size_t k = 0; k < slots.size(); ++k) {
             if (slots[k] >= 0) {
                 std::fprintf(f, "%d\t%s\n", static_cast<int>(k), games[slots[k]].path.c_str());
@@ -2932,7 +3426,7 @@ void App::SaveArrangement() {
 
 Request App::UpdateArranged(const Input& in) {
     const Style& st = CurStyle();
-    if (slots_for != st.id + "|" + std::to_string(games.size())) {
+    if (slots_for != st.id + "|" + ViewKey() + "|" + std::to_string(games.size())) {
         MakeSlots();
     }
     const int cols = st.arrange_columns, rows = st.arrange_rows, pp = cols * rows;
@@ -2991,12 +3485,18 @@ Request App::UpdateArranged(const Input& in) {
         flipped = !flipped;
     }
     if (in.y && on_game) {
-        OpenSheet();
+        if (games[slots[slot_sel]].IsGame()) {
+            OpenSheet();
+        } else {
+            OpenPlace();
+        }
         return {};
     }
     if (in.zr && on_game) {
         const Game& game = games[selected];
-        if (!lfs.usable || !StartsLayered(game)) {
+        if (!game.IsGame()) {
+            Notice("Only a game has start settings");
+        } else if (!lfs.usable || !StartsLayered(game)) {
             Notice(lfs.usable ? "This game starts with the game loader: its start settings are in its options (Y)"
                               : "This kaiHEN has no LayeredFS: " + lfs.why,
                    !lfs.usable);
@@ -3051,6 +3551,11 @@ void App::UseStyle(int index) {
     script.Unload();
     slots_for.clear(); // (an arranged style's places: made again for it)
     carry = -1;
+    if (!library.empty()) {
+        // (a style that shows folders, or one that doesn't: the view made again)
+        const std::string keep = Selected() ? Selected()->path : std::string{};
+        BuildView(keep);
+    }
     ApplyLook();
     if (!ShelfLoops()) {
         lap = 0;

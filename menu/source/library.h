@@ -55,7 +55,9 @@ struct Game {
     ///   Nsp     an NSP file: it is unpacked into a game folder (with the console's keys), and runs through LayeredFS only;
     ///   Folder  a game folder (extract.h): exefs/ (or exefs.nsp) and romfs.bin (or romfs/), as kaiHEN's LayeredFS takes them,
     ///           unpacked here or copied from a computer. It runs through LayeredFS only.
-    enum class Form { Nup, Nsp, Folder };
+    ///   Homebrew  a homebrew program (an NRO), as the homebrew menu lists them: started instead of the menu
+    ///   Group     a folder of a view (views.txt): its games and programs, opened with A
+    enum class Form { Nup, Nsp, Folder, Homebrew, Group };
     Form form{Form::Nup};
     int kind{};                   // 1 a compatibility-mode game, 2 a native game, 3 an enhanced edition, 4 a 32-bit
                                   // compatibility-mode game; 0 not known yet.
@@ -85,6 +87,10 @@ struct Game {
     std::string note;      // "1 update, 2 added contents" and the like.
     std::string error;     // Why it can't be started; empty when it can.
     std::string slot;      // The slot of saved data in use (game.cfg's "save"); empty: "default".
+    // Homebrew: where its icon is in its NRO (a JPEG); Group: the paths of what is in it.
+    std::uint64_t icon_at{}, icon_bytes{};
+    std::vector<std::string> members;
+    bool IsGame() const { return form == Form::Nup || form == Form::Nsp || form == Form::Folder; }
     // The container's own icon: decoded when first shown.
     std::vector<SwitchFrontend::Ui::u32> icon;
     int icon_size{};
@@ -107,6 +113,11 @@ std::string FolderNameFor(const std::string& title, const std::string& fallback)
 std::vector<Game> ScanGames(const std::string& games_folder);
 /// How many games are in a folder itself, not looking into the folders in it that aren't one.
 int CountGames(const std::string& card_path);
+
+/// The homebrew programs on the card as the homebrew menu lists them: the NROs in /switch/ and in its folders, each by
+/// the title, author, version and icon its NRO holds (its file's name when it has none). The game loader and this menu
+/// are left out.
+std::vector<Game> ScanHomebrew();
 
 /// A game's container deleted from the card: every part of it, and the folder that was the
 /// game if nothing else is left in it. Its saved data and settings stay. False when a file

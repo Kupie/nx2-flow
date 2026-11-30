@@ -27,6 +27,7 @@
 #else
 #include "font_baked.h"
 #endif
+#include "font_pixel.h"
 
 namespace SwitchFrontend::Ui {
 
@@ -479,31 +480,37 @@ public:
         cache.clear();
     }
 
-    /// A pixel font, as a style may ask: each letter drawn small, then each of its pixels as a square this many wide (0, 1:
-    /// the font as it is).
+    /// A pixel font, as a style may ask (nx2-layered's, 5 by 9 dots: font_pixel.h), each dot a square as wide as the size
+    /// asks; 0: the font as it is.
     int pixel = 0;
+
+    /// How wide a dot of the pixel font is, for text of this size.
+    static int PixelScale(int size) { return std::max(1, (size + 4) / 9); }
+    /// The pixel font's row of dots of a letter (accented letters drawn without their accent, others a box).
+    static const unsigned char* PixelRows(u32 cp) {
+        if (cp < 32 || cp > 126) {
+            const u32 plain = Plain(cp);
+            cp = plain >= 32 && plain <= 126 ? plain : 0;
+        }
+        return PixelFont::kFontRows[cp ? cp - 32 : PixelFont::kFontCount - 1];
+    }
 
     int Draw(Canvas& canvas, int x, int baseline, std::string_view text, int size, u32 color) {
         int pen = x;
         std::size_t i = 0;
         if (Pixelled(size)) {
-            const int small = size / pixel;
+            const int sc = PixelScale(size);
             while (i < text.size()) {
-                const u32 cp = DecodeUtf8(text, i);
-                const Glyph* g = GetGlyph(cp, small);
-                if (!g) {
-                    continue;
-                }
-                const int gx = pen + g->left * pixel;
-                const int gy = baseline - g->top * pixel;
-                for (int row = 0; row < g->h; ++row) {
-                    for (int col = 0; col < g->w; ++col) {
-                        if (g->coverage[row * g->w + col] > 84) {
-                            canvas.FillRect(gx + col * pixel, gy + row * pixel, pixel, pixel, color);
+                const unsigned char* rows = PixelRows(DecodeUtf8(text, i));
+                const int top = baseline - 7 * sc; // (7 rows above the line, 2 for what hangs under it)
+                for (int row = 0; row < PixelFont::kFontH; ++row) {
+                    for (int col = 0; col < PixelFont::kFontW; ++col) {
+                        if (rows[row] & (0x10 >> col)) {
+                            canvas.FillRect(pen + col * sc, top + row * sc, sc, sc, color);
                         }
                     }
                 }
-                pen += g->advance * pixel;
+                pen += (PixelFont::kFontW + 1) * sc;
             }
             return pen - x;
         }
@@ -535,14 +542,13 @@ public:
     }
 
     /// How far the pen moves for a letter (the pixel font's too).
-    /// Whether text of this size is drawn in pixels: only where a letter keeps 8 of them in height (smaller ones would be
-    /// broken), else in the menu's own font.
-    bool Pixelled(int size) const { return pixel > 1 && size / pixel >= 8; }
+    /// Whether text is drawn in the pixel font.
+    bool Pixelled(int) const { return pixel > 0; }
 
     int Advance(u32 cp, int size) {
         if (Pixelled(size)) {
-            const Glyph* g = GetGlyph(cp, size / pixel);
-            return g ? g->advance * pixel : 0;
+            (void)cp;
+            return (PixelFont::kFontW + 1) * PixelScale(size);
         }
         const Glyph* g = GetGlyph(cp, size);
         return g ? g->advance : 0;

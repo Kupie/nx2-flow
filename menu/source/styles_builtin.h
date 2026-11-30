@@ -437,6 +437,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"channels",
      R"NX2STYLE({
+  "folders": true,
   "name": "Channels",
   "author": "nx2-flow",
   "description": "A white grid of rounded channels, a clock under them: in the manner of a well-known home console's menu of 2006.",
@@ -705,6 +706,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"tiles",
      R"NX2STYLE({
+  "folders": true,
   "name": "Tiles",
   "author": "nx2-flow",
   "description": "A row of square tiles over the selected game's own picture: in the manner of a well-known console's menu of 2013.",
@@ -835,6 +837,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"glass",
      R"NX2STYLE({
+  "folders": true,
   "name": "Glass",
   "author": "nx2-flow",
   "description": "Glossy tiles over floating bubbles: in the manner of a well-known console's menu of 2012.",
@@ -984,6 +987,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"pastel",
      R"NX2STYLE({
+  "folders": true,
   "name": "Pastel",
   "author": "nx2-flow",
   "description": "Light tiles in white frames on pages, soft shapes drifting behind, the buttons down both sides and the time and battery in boxes of their own: a style that places its own buttons and boxes (style.json's panels and buttons.items).",
@@ -1216,6 +1220,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"home",
      R"NX2STYLE({
+  "folders": true,
   "name": "Home",
   "author": "nx2-flow",
   "description": "A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and the battery at the top: in the manner of this console's own HOME menu.",
@@ -1290,6 +1295,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"list",
      R"NX2STYLE({
+  "folders": true,
   "name": "List",
   "author": "nx2-flow",
   "description": "One game a line: its icon, its name, its maker and version.",
@@ -1340,6 +1346,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"grid",
      R"NX2STYLE({
+  "folders": true,
   "name": "Grid",
   "author": "nx2-flow",
   "description": "The covers in rows, six across.",
@@ -1389,6 +1396,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"cards",
      R"NX2STYLE({
+  "folders": true,
   "name": "Cards",
   "author": "nx2-flow",
   "description": "A grid of cards, three across: each game's icon, its name, maker, version, size, what it is and its saved data.",
@@ -1474,6 +1482,7 @@ function layout(ctx) {
 )NX2STYLE"},
     {"details",
      R"NX2STYLE({
+  "folders": true,
   "name": "Details",
   "author": "nx2-flow",
   "description": "A list of wide rows: each game's icon, name and maker on the left, what it is, its size and saved data on the right.",
@@ -1729,10 +1738,10 @@ function firstRow(ctx, rows) {
 // Cartridges: five across, three rows; each game a grey cartridge with its picture on the label, the chosen one lifted.
 function layout(ctx) {
   var cols = ctx.columns, rows = 3, out = [];
-  var cw = 200, ch = 138, label = 74, top = 104;
+  var cw = 200, ch = 150, label = 74, top = 100;
   var x0 = (ctx.screenWidth - cols * cw) / 2 + cw / 2;
   var first = firstRow(ctx, rows);
-  var cart = { padX: 26, padY: 34, radius: 4, top: '#A8A8A8', bottom: '#686868' };
+  var cart = { padX: 26, padY: 26, radius: 4, top: '#A8A8A8', bottom: '#686868' };
   for (var i = 0; i < ctx.count; i++) {
     var row = Math.floor(i / cols), col = i % cols;
     var y = top + ch / 2 + (row - first) * ch;

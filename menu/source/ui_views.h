@@ -1203,6 +1203,7 @@ struct ShelfPlaced {
     float plate_pad{}, plate_pad_y{}, plate_radius{};
     u32 plate_top{}, plate_bottom{};
     bool empty{};     // an empty place (a slot with no game): only its plate is drawn
+    bool letter{};    // (set here: a square face whose game has no icon, drawn with the first letter of its name)
 };
 
 /// The games where a style's layout put them: their reflections first, then the games, each from the lowest z to the
@@ -1215,10 +1216,15 @@ inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vect
     const int centre = v.chosen != -0x7fffffff ? v.chosen : static_cast<int>(std::lround(v.position));
     std::vector<ShelfItem> got;
     got.reserve(items.size());
-    for (const ShelfPlaced& it : items) {
+    for (ShelfPlaced& it : items) {
         got.push_back(it.empty ? ShelfItem{} : get(ShelfIndex(v, it.place)));
         if (it.icon && got.back().icon != nullptr && !got.back().icon->empty()) {
             got.back().cover = nullptr; // (the icon on its face, as DrawCase3D does when there is no cover)
+        } else if (it.icon && !it.empty) {
+            // (no icon: not its tall cover squeezed into a square, but its first letter on a plain face)
+            got.back().cover = nullptr;
+            got.back().icon = nullptr;
+            it.letter = true;
         }
     }
     if (g_shelf_reflections) {
@@ -1254,6 +1260,15 @@ inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vect
             continue;
         }
         DrawCase3D(c, font, got[k], p, shade_to, selected);
+        if (items[k].letter && !got[k].title.empty()) {
+            // its first letter, large, on a soft disc in the middle of its face
+            const float r = h * 0.32f;
+            FillDisc(c, p.cx, p.cy, r, WithAlpha(kColText, 40));
+            const std::string letter{got[k].title.substr(0, 1)};
+            const int size = static_cast<int>(h * 0.42f);
+            font.Draw(c, static_cast<int>(p.cx) - font.Measure(letter, size) / 2, static_cast<int>(p.cy + size * 0.36f), letter, size,
+                      kColText);
+        }
         if (items[k].gloss > 0.0f) {
             const u8 a = static_cast<u8>(std::clamp(items[k].gloss, 0.0f, 1.0f) * 150.0f);
             FillGradientV(c, static_cast<int>(x0 + 2), static_cast<int>(y0 + 2), static_cast<int>(w - 4), static_cast<int>(h * 0.48f),

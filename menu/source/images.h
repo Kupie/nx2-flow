@@ -15,6 +15,8 @@ namespace Images {
 /// Decodes a file. The picture is made so that its longer side is at most `max_side` pixels
 /// (0: as it is). False when the file isn't there or isn't a picture this reads.
 bool LoadFile(const std::string& path, SwitchFrontend::Ui::Image& out, int max_side);
+/// A picture in memory (a JPEG or PNG), as LoadFile.
+bool LoadMemory(const unsigned char* bytes, std::size_t size, SwitchFrontend::Ui::Image& out, int max_side);
 /// The same, with the picture's own see-through parts kept (a style's pictures: a cursor, a background).
 bool LoadPicture(const std::string& path, SwitchFrontend::Ui::Image& out, int max_side);
 /// An animated GIF: each frame (at most 240), and how long each shows, in milliseconds.

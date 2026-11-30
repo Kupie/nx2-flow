@@ -39,6 +39,7 @@ function pageDots(ctx, out, y, color, colorOn) {
 
 
 STYLES['channels'] = ({
+    'folders': True,
     'name': 'Channels',
     'author': 'nx2-flow',
     'description': 'A white grid of rounded channels, a clock under them: in the manner of a well-known home console\'s menu of 2006.',
@@ -136,6 +137,7 @@ function layout(ctx) {
 ''')
 
 STYLES['tiles'] = ({
+    'folders': True,
     'name': 'Tiles',
     'author': 'nx2-flow',
     'description': 'A row of square tiles over the selected game\'s own picture: in the manner of a well-known console\'s menu of 2013.',
@@ -177,6 +179,7 @@ function layout(ctx) {
 ''')
 
 STYLES['glass'] = ({
+    'folders': True,
     'name': 'Glass',
     'author': 'nx2-flow',
     'description': 'Glossy tiles over floating bubbles: in the manner of a well-known console\'s menu of 2012.',
@@ -229,6 +232,7 @@ function layout(ctx) {
 ''')
 
 STYLES['list'] = ({
+    'folders': True,
     'name': 'List',
     'author': 'nx2-flow',
     'description': 'One game a line: its icon, its name, its maker and version.',
@@ -258,6 +262,7 @@ function layout(ctx) {
 ''')
 
 STYLES['grid'] = ({
+    'folders': True,
     'name': 'Grid',
     'author': 'nx2-flow',
     'description': 'The covers in rows, six across.',
@@ -287,6 +292,7 @@ function layout(ctx) {
 
 
 STYLES['home'] = ({
+    'folders': True,
     'name': 'Home',
     'author': 'nx2-flow',
     'description': 'A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and '
@@ -351,10 +357,10 @@ STYLES['cartridges'] = ({
 // Cartridges: five across, three rows; each game a grey cartridge with its picture on the label, the chosen one lifted.
 function layout(ctx) {
   var cols = ctx.columns, rows = 3, out = [];
-  var cw = 200, ch = 138, label = 74, top = 104;
+  var cw = 200, ch = 150, label = 74, top = 100;
   var x0 = (ctx.screenWidth - cols * cw) / 2 + cw / 2;
   var first = firstRow(ctx, rows);
-  var cart = { padX: 26, padY: 34, radius: 4, top: '#A8A8A8', bottom: '#686868' };
+  var cart = { padX: 26, padY: 26, radius: 4, top: '#A8A8A8', bottom: '#686868' };
   for (var i = 0; i < ctx.count; i++) {
     var row = Math.floor(i / cols), col = i % cols;
     var y = top + ch / 2 + (row - first) * ch;
@@ -449,6 +455,7 @@ DETAIL_COLORS = {'background': '#16181D', 'text': '#F2F4F8', 'textDim': '#9AA3B2
                  'surface': '#22262E', 'surfaceHi': '#2C313B', 'badge': '#3A404C', 'line': '#343A45', 'hintBar': '#16181D'}
 
 STYLES['cards'] = ({
+    'folders': True,
     'name': 'Cards',
     'author': 'nx2-flow',
     'description': 'A grid of cards, three across: each game\'s icon, its name, maker, version, size, what it is and its saved '
@@ -485,6 +492,7 @@ function layout(ctx) {
 ''')
 
 STYLES['details'] = ({
+    'folders': True,
     'name': 'Details',
     'author': 'nx2-flow',
     'description': 'A list of wide rows: each game\'s icon, name and maker on the left, what it is, its size and saved data '
@@ -560,6 +568,7 @@ function layout(ctx) {
 
 
 STYLES['pastel'] = ({
+    'folders': True,
     'name': 'Pastel',
     'author': 'nx2-flow',
     'description': 'Light tiles in white frames on pages, soft shapes drifting behind, the buttons down both sides and the time and '

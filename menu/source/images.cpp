@@ -72,6 +72,20 @@ void Shrink(const stbi_uc* px, int w, int h, int max_side, bool alpha, SwitchFro
 
 } // namespace
 
+bool LoadMemory(const unsigned char* bytes, std::size_t size, SwitchFrontend::Ui::Image& out, int max_side) {
+    int w = 0, h = 0, channels = 0;
+    stbi_uc* px = stbi_load_from_memory(bytes, static_cast<int>(size), &w, &h, &channels, 4);
+    if (!px || w <= 0 || h <= 0) {
+        if (px) {
+            stbi_image_free(px);
+        }
+        return false;
+    }
+    Shrink(px, w, h, max_side, true, out);
+    stbi_image_free(px);
+    return true;
+}
+
 bool LoadPicture(const std::string& path, SwitchFrontend::Ui::Image& out, int max_side) {
     std::vector<u8> bytes;
     if (!ReadAll(path, bytes)) {

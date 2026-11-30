@@ -396,11 +396,44 @@ Game ReadFolderGame(const std::string& card_path) {
         // folder made by hand would be wrong about: its info.txt is to say kind=3)
         game.kind = (game.title_id >> 56) == 0x04 ? 2 : 1;
     }
+    if (game.title.empty() || game.publisher.empty()) {
+        // (its control data, when the folder has it: control.nacp, at its top or in control/)
+        for (const char* nacp_at : {"/control.nacp", "/control/control.nacp"}) {
+            const std::vector<unsigned char> nacp = ReadSmall(OnCard(card_path + nacp_at), 1 << 20);
+            if (!nacp.empty()) {
+                std::string version = game.version;
+                Nup::FromNacp(nacp, game.title, game.publisher, version);
+                if (game.version.empty()) {
+                    game.version = version;
+                }
+                break;
+            }
+        }
+    }
     if (game.title.empty()) {
         game.title = PlainName(game.file + ".x");
     }
-    if (!game.id.empty() && Exists(card_path + "/icon.jpg") && !Exists(std::string{kCache} + "/" + game.id + ".jpg")) {
-        const std::vector<unsigned char> icon = ReadSmall(OnCard(card_path + "/icon.jpg"), 1 << 20);
+    // its icon: icon.jpg (as unpacked here), icon.png, or the control data's own (icon_<language>.dat, a JPEG), at the folder's
+    // top or in control/: for the earlier console's games as for this one's
+    std::string icon_at;
+    for (const std::string& dir : {card_path, card_path + "/control"}) {
+        for (const char* name : {"/icon.jpg", "/icon.png", "/icon.dat", "/icon_AmericanEnglish.dat", "/icon_BritishEnglish.dat"}) {
+            if (icon_at.empty() && Exists(dir + name)) {
+                icon_at = dir + name;
+            }
+        }
+        if (icon_at.empty()) {
+            std::vector<std::string> files;
+            ListFolders(dir, &files);
+            for (const std::string& f : files) {
+                if (icon_at.empty() && f.rfind("icon_", 0) == 0 && f.size() > 4 && f.substr(f.size() - 4) == ".dat") {
+                    icon_at = dir + "/" + f;
+                }
+            }
+        }
+    }
+    if (!game.id.empty() && !icon_at.empty() && !Exists(std::string{kCache} + "/" + game.id + ".jpg")) {
+        const std::vector<unsigned char> icon = ReadSmall(OnCard(icon_at), 1 << 20);
         MakeFolders(kCache);
         if (std::FILE* out = std::fopen(OnCard(std::string{kCache} + "/" + game.id + ".jpg").c_str(), "wb")) {
             std::fwrite(icon.data(), 1, icon.size(), out);
@@ -704,16 +737,109 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
 }
 
 void LoadIcon(Game& game, int& budget) {
-    if (game.icon_tried || game.id.empty() || budget <= 0) {
+    if (game.icon_tried || budget <= 0 || (game.id.empty() && game.form != Game::Form::Homebrew)) {
         return;
     }
     game.icon_tried = true;
     --budget;
     SwitchFrontend::Ui::Image image;
+    if (game.form == Game::Form::Homebrew) {
+        // (its icon, a JPEG in its NRO's assets)
+        if (game.icon_bytes == 0 || game.icon_bytes > (4u << 20)) {
+            return;
+        }
+        std::vector<std::uint8_t> jpeg(static_cast<std::size_t>(game.icon_bytes));
+        if (std::FILE* f = std::fopen(OnCard(game.path).c_str(), "rb")) {
+            const bool ok = std::fseek(f, static_cast<long>(game.icon_at), SEEK_SET) == 0 && std::fread(jpeg.data(), 1, jpeg.size(), f) == jpeg.size();
+            std::fclose(f);
+            if (ok && Images::LoadMemory(jpeg.data(), jpeg.size(), image, 256)) {
+                game.icon_size = image.w;
+                game.icon = std::move(image.px);
+            }
+        }
+        return;
+    }
     if (Images::LoadFile(OnCard(std::string{kCache} + "/" + game.id + ".jpg"), image, 256) && image.w == image.h) {
         game.icon_size = image.w;
         game.icon = std::move(image.px);
     }
+}
+
+namespace {
+
+/// One NRO's title, author, version and where its icon is (its assets: "ASET" after the program, nro's size at 0x18).
+bool ReadNro(const std::string& card_path, Game& out) {
+    std::FILE* f = std::fopen(OnCard(card_path).c_str(), "rb");
+    if (!f) {
+        return false;
+    }
+    std::uint8_t head[0x80] = {};
+    bool ok = std::fread(head, 1, sizeof head, f) == sizeof head && std::memcmp(head + 0x10, "NRO0", 4) == 0;
+    if (ok) {
+        std::uint32_t size = 0;
+        std::memcpy(&size, head + 0x18, 4);
+        std::uint8_t aset[0x38] = {};
+        if (std::fseek(f, static_cast<long>(size), SEEK_SET) == 0 && std::fread(aset, 1, sizeof aset, f) == sizeof aset &&
+            std::memcmp(aset, "ASET", 4) == 0) {
+            std::uint64_t icon_off = 0, icon_size = 0, nacp_off = 0, nacp_size = 0;
+            std::memcpy(&icon_off, aset + 0x08, 8), std::memcpy(&icon_size, aset + 0x10, 8);
+            std::memcpy(&nacp_off, aset + 0x18, 8), std::memcpy(&nacp_size, aset + 0x20, 8);
+            out.icon_at = size + icon_off;
+            out.icon_bytes = icon_size;
+            if (nacp_size >= 0x4000 && nacp_size < (1u << 20)) {
+                std::vector<std::uint8_t> nacp(static_cast<std::size_t>(nacp_size));
+                if (std::fseek(f, static_cast<long>(size + nacp_off), SEEK_SET) == 0 && std::fread(nacp.data(), 1, nacp.size(), f) == nacp.size()) {
+                    Nup::FromNacp(nacp, out.title, out.publisher, out.version);
+                }
+            }
+        }
+    }
+    std::fclose(f);
+    return ok;
+}
+
+} // namespace
+
+std::vector<Game> ScanHomebrew() {
+    std::vector<Game> out;
+    const auto add = [&](const std::string& path, const std::string& name) {
+        if (name.size() < 5 || Lower(name.substr(name.size() - 4)) != ".nro") {
+            return;
+        }
+        // (the game loader, which needs a game to be given it, and this menu)
+        if (path == kGameNro || path == kMenuNro || Lower(name) == "nx2-game.nro") {
+            return;
+        }
+        Game g;
+        g.form = Game::Form::Homebrew;
+        g.path = path;
+        g.file = name;
+        if (!ReadNro(path, g)) {
+            return;
+        }
+        if (g.title.empty()) {
+            g.title = name.substr(0, name.size() - 4);
+        }
+        struct stat st {};
+        if (stat(OnCard(path).c_str(), &st) == 0) {
+            g.size = static_cast<std::uint64_t>(st.st_size);
+        }
+        out.push_back(std::move(g));
+    };
+    std::vector<std::string> files;
+    const std::vector<std::string> folders = ListFolders("/switch", &files);
+    for (const std::string& f : files) {
+        add("/switch/" + f, f);
+    }
+    for (const std::string& d : folders) {
+        std::vector<std::string> inner;
+        ListFolders("/switch/" + d, &inner);
+        for (const std::string& f : inner) {
+            add("/switch/" + d + "/" + f, f);
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const Game& a, const Game& b) { return Lower(a.title) < Lower(b.title); });
+    return out;
 }
 
 std::vector<std::string> ModSets(const Game& game) {

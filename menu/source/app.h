@@ -29,12 +29,13 @@ struct Input {
     bool l{}, r{}, zl{}, zr{};
     bool plus{}, minus{};
     bool hold_a{}; // A is held down (not only pressed this frame)
+    bool lstick{}; // the left stick pressed in: the next view
     bool up{}, down{}, left{}, right{};
 };
 
 /// What the menu asks of its caller after a frame.
 struct Request {
-    enum class Kind { None, Exit, Launch } kind{Kind::None};
+    enum class Kind { None, Exit, Launch, Homebrew } kind{Kind::None};  // (Homebrew: nup is the NRO to start)
     std::string nup;  // Launch: the container, as a path of the card (Game::path: of one in parts, the first part or their folder).
     std::string room; // Launch: game.cfg's "room" (MB), which the loader is told as an argument; empty when unset.
 };
@@ -56,9 +57,18 @@ public:
     void SetFrameRate(float fps) { frame_rate = fps; }
     /// The styles' layout.js even where the menu's own drawing of a built-in one would do (software): for the PC's previews.
     void ForceScriptLayouts(bool on) { force_scripts = on; }
+    /// A style by its id, at once (the PC's previews).
+    void UseStyleNamed(const std::string& id) {
+        for (std::size_t k = 0; k < styles.size(); ++k) {
+            if (styles[k].id == id) {
+                UseStyle(static_cast<int>(k));
+            }
+        }
+    }
 
 private:
-    enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups, Styles };
+    enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups, Styles, Views,
+                      Place };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
                      Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services };
@@ -191,6 +201,35 @@ private:
     int style_good{-1};          // (the last style whose layout ran: gone back to when one fails)
     std::vector<LayoutItem> layout_items;
     int styles_cursor{};
+    // Views (/nx2-flow/views.txt): which of the library's games and programs the shelf shows, and the folders of each.
+    struct ViewDef {
+        std::string name;
+        std::string source{"games"}; // games, switch2, switch1, homebrew, all, picks
+        std::vector<std::string> picks; // (picks: the paths it shows)
+        struct Folder {
+            std::string name;
+            std::vector<std::string> members;
+        };
+        std::vector<Folder> folders;
+        std::string style; // (its own style's id; empty: the menu's)
+    };
+    std::vector<Game> library; // (every game and homebrew program found)
+    std::vector<ViewDef> views;
+    int view{};
+    std::string open_group;   // (the folder open; empty: the view's top)
+    int views_cursor{}, place_cursor{};
+    void LoadViews();
+    void SaveViews();
+    /// games made again from the library for the view (and folder) shown; `keep`: the path to stay selected.
+    void BuildView(const std::string& keep = {});
+    void StepView(int dir);
+    std::string ViewKey() const;
+    void OpenViews();
+    void UpdateViews(const Input& in);
+    void DrawViews(SwitchFrontend::Ui::Canvas& c);
+    void OpenPlace();
+    void UpdatePlace(const Input& in);
+    void DrawPlace(SwitchFrontend::Ui::Canvas& c);
     // An arranged style (style.json's "arrange"): the games in places of pages of a grid, some places empty, moved by hand.
     std::vector<int> slots;   // (each place's game, -1 empty)
     std::string slots_for;    // (the style and the games they were made for)

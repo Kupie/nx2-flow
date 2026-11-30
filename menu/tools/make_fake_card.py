@@ -147,6 +147,26 @@ def main():
         open(os.path.join(folder, slot, 'progress.bin'), 'wb').write(slot.encode() * 4000)
         open(os.path.join(folder, slot, 'profile', 'settings.bin'), 'wb').write(b'pretend' * 100)
     open(os.path.join(folder, 'game.cfg'), 'w', newline='\n').write('save=second run\n')
+    # pretend homebrew programs in /switch/, as the homebrew menu lists them: an NRO header, then its assets (icon, NACP)
+    for k, (name, author, version) in enumerate([('Pocket Tracker', 'Ada Byte', '1.4.2'), ('Retro Arcade', 'Pixel Club', '0.9.0'),
+                                                 ('Save Keeper', 'Dot Matrix', '2.1.0')]):
+        icon = jpeg(picture(40 + k, (256, 256)))
+        nacp = bytearray(0x4000)
+        for lang in range(16):
+            nacp[lang * 0x300:lang * 0x300 + len(name)] = name.encode()
+            nacp[lang * 0x300 + 0x200:lang * 0x300 + 0x200 + len(author)] = author.encode()
+        nacp[0x3060:0x3060 + len(version)] = version.encode()
+        size = 0x100
+        head = bytearray(size)
+        head[0x10:0x14] = b'NRO0'
+        head[0x18:0x1C] = struct.pack('<I', size)
+        aset = bytearray(0x38)
+        aset[0:4] = b'ASET'
+        aset[0x08:0x18] = struct.pack('<QQ', 0x38, len(icon))
+        aset[0x18:0x28] = struct.pack('<QQ', 0x38 + len(icon), len(nacp))
+        slug = name.lower().replace(' ', '-')
+        os.makedirs(os.path.join(card, 'switch', slug), exist_ok=True)
+        open(os.path.join(card, 'switch', slug, slug + '.nro'), 'wb').write(bytes(head) + bytes(aset) + icon + bytes(nacp))
     print(f'{len(GAMES)} pretend games in {games}')
 
 

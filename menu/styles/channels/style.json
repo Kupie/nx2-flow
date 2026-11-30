@@ -1,4 +1,5 @@
 {
+  "folders": true,
   "name": "Channels",
   "author": "nx2-flow",
   "description": "A white grid of rounded channels, a clock under them: in the manner of a well-known home console's menu of 2006.",

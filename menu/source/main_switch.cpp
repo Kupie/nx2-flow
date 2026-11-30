@@ -659,6 +659,7 @@ int main(int, char**) {
         in.plus = pressed & HidNpadButton_Plus;
         in.minus = pressed & HidNpadButton_Minus;
         in.hold_a = held & HidNpadButton_A;
+        in.lstick = pressed & HidNpadButton_StickL;
         in.up = up.Step(pressed & HidNpadButton_AnyUp, held & HidNpadButton_AnyUp, dt);
         in.down = down.Step(pressed & HidNpadButton_AnyDown, held & HidNpadButton_AnyDown, dt);
         in.left = left.Step(pressed & HidNpadButton_AnyLeft, held & HidNpadButton_AnyLeft, dt);
@@ -666,6 +667,16 @@ int main(int, char**) {
 
         const Flow::Request request = app->Update(in, dt);
         if (request.kind == Flow::Request::Kind::Exit) {
+            break;
+        }
+        if (request.kind == Flow::Request::Kind::Homebrew) {
+            // a homebrew program, as the homebrew menu starts one: its own path its first argument
+            const std::string nro = Flow::OnCard(request.nup);
+            const std::string args = "\"" + nro + "\"";
+            if (!envHasNextLoad() || R_FAILED(envSetNextLoad(nro.c_str(), args.c_str()))) {
+                Say(fb, *canvas, pad, "This homebrew loader can't start another program after this one.");
+                continue;
+            }
             break;
         }
         if (request.kind == Flow::Request::Kind::Launch) {
