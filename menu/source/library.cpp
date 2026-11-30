@@ -736,13 +736,35 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
     return games;
 }
 
+std::string FolderIconName(const std::string& folder) {
+    std::string name = folder;
+    for (char& ch : name) {
+        if (std::strchr("/\\:*?\"<>|", ch) != nullptr) {
+            ch = '_';
+        }
+    }
+    return name;
+}
+
 void LoadIcon(Game& game, int& budget) {
-    if (game.icon_tried || budget <= 0 || (game.id.empty() && game.form != Game::Form::Homebrew)) {
+    if (game.icon_tried || budget <= 0 || (game.id.empty() && game.form != Game::Form::Homebrew && game.form != Game::Form::Group)) {
         return;
     }
     game.icon_tried = true;
     --budget;
     SwitchFrontend::Ui::Image image;
+    if (game.form == Game::Form::Group) {
+        // (a folder's own picture, when one was put for it: /nx2-flow/folders/<its name>.png or .jpg, square)
+        const std::string base = std::string{kFolderIcons} + "/" + FolderIconName(game.title);
+        for (const char* ext : {".png", ".jpg"}) {
+            if (Images::LoadFile(OnCard(base + ext), image, 256) && image.w == image.h && image.w > 0) {
+                game.icon_size = image.w;
+                game.icon = std::move(image.px);
+                return;
+            }
+        }
+        return;
+    }
     if (game.form == Game::Form::Homebrew) {
         // (its icon, a JPEG in its NRO's assets)
         if (game.icon_bytes == 0 || game.icon_bytes > (4u << 20)) {

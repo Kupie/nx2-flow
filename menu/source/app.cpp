@@ -516,7 +516,6 @@ void App::BuildView(const std::string& keep) {
                     group.path = "folder:" + fo.name;
                     group.members = fo.members;
                     group.note = Count(fo.members.size(), "thing", "things");
-                    group.icon_tried = true;
                     games.push_back(std::move(group));
                     inside.insert(fo.members.begin(), fo.members.end());
                 }
@@ -4147,6 +4146,25 @@ Request App::UpdateArranged(const Input& in) {
     }
     if (carry >= 0) {
         // moving a game: A puts it in the selected place (the game there goes to where it came from), B leaves it
+        const int target = slots[slot_sel];
+        if (in.a && target >= 0 && slot_sel != carry && target < static_cast<int>(games.size()) &&
+            games[target].form == Game::Form::Group && slots[carry] >= 0 && games[slots[carry]].form != Game::Form::Group) {
+            // (a game let go on a folder: in it)
+            const std::string folder = games[target].title;
+            const std::string path = games[slots[carry]].path;
+            carry = -1;
+            a_armed = false;
+            for (ViewDef::Folder& fo : views[view].folders) {
+                if (fo.name == folder && std::find(fo.members.begin(), fo.members.end(), path) == fo.members.end()) {
+                    fo.members.push_back(path);
+                }
+            }
+            SaveViews();
+            BuildView(games[target].path);
+            slots_for.clear();
+            Notice("In the folder " + folder);
+            return {};
+        }
         if (in.a) {
             std::swap(slots[carry], slots[slot_sel]);
             carry = -1;
@@ -4165,6 +4183,36 @@ Request App::UpdateArranged(const Input& in) {
     const bool on_game = slots[slot_sel] >= 0;
     if (in.zl || in.zr) {
         Jump(in.zr ? 1 : -1); // (a page, either way)
+        return {};
+    }
+    if (in.a && !on_game && st.folders && open_group.empty() && !views.empty()) {
+        // (A on an empty place: a new folder there, named now)
+        std::string name;
+        if (Platform::AskText("The new folder's name", "", name) && !name.empty()) {
+            for (const ViewDef::Folder& fo : views[view].folders) {
+                if (fo.name == name) {
+                    Notice("There is a folder of that name already", true);
+                    return {};
+                }
+            }
+            SaveArrangement(); // (the games where they are now: the folder takes an empty place, nothing else moves)
+            views[view].folders.push_back({name, {}});
+            SaveViews();
+            const int place = slot_sel;
+            BuildView("folder:" + name);
+            MakeSlots();
+            // (the new folder in the place chosen: it was put in the first empty one)
+            for (std::size_t k = 0; k < slots.size(); ++k) {
+                if (slots[k] >= 0 && games[slots[k]].path == "folder:" + name && place < static_cast<int>(slots.size())) {
+                    std::swap(slots[k], slots[place]);
+                    slot_sel = place;
+                    selected = slots[place];
+                }
+            }
+            SaveArrangement();
+            Notice("Folder made: hold A on a game, then let it go on the folder to put it in. Its picture: " +
+                   std::string{kFolderIcons} + "/" + FolderIconName(name) + ".png");
+        }
         return {};
     }
     // A: let go soon, the game starts; held half a second, it is picked up to be moved

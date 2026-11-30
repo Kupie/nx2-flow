@@ -126,6 +126,10 @@ bool RemoveGame(const Game& game);
 
 /// Decodes a game's icon if it hasn't been yet (from kCache/<id>.jpg). At most `budget` a call.
 void LoadIcon(Game& game, int& budget);
+/// Where a folder's picture is put (by hand, or by the companion): <this>/<its name>.png or .jpg, square (256x256 is plenty).
+constexpr const char* kFolderIcons = "/nx2-flow/folders";
+/// A folder's name as a file's name there (characters a file's name can't have, as "_").
+std::string FolderIconName(const std::string& folder);
 
 /// The sets of mods a game has: the folders of <game folder>/modsets, by name.
 std::vector<std::string> ModSets(const Game& game);

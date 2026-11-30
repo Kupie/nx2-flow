@@ -598,6 +598,29 @@ int main(int argc, char** argv) {
         scripts.Press({}, 120);
         scripts.Shot((std::string{"54-"} + id).c_str());
     }
+    // a folder made on an empty place of Glass, then a game carried onto it (A held, then A on the folder)
+    {
+        scripts.app.UseStyleNamed("glass");
+        scripts.Press({}, 30);
+        scripts.Press(Key('D'), 2, 10); // (the third row: an empty place)
+        scripts.Press(Key('R'), 2, 10);
+        g_typed = "Favourites";
+        scripts.Press(Key('a'), 30);
+        g_typed.clear();
+        scripts.Shot("58-folder-made");
+        scripts.Press(Key('U'), 2, 10);
+        Flow::Input hold = Key('a');
+        hold.hold_a = true;
+        scripts.Press(hold, 1);
+        Flow::Input held;
+        held.hold_a = true;
+        scripts.Press(held, 40, 1);
+        scripts.Press({}, 10);
+        scripts.Press(Key('D'), 2, 10);
+        scripts.Shot("59-folder-carry");
+        scripts.Press(Key('a'), 40);
+        scripts.Shot("60-folder-dropped");
+    }
     // the pointer (a Joy-Con 2 as a mouse): hovering a tile of Channels (a hand, "P1"), then the arrow on Coverflow
     Flow::Input point;
     point.pointer = true;
