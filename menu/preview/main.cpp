@@ -120,6 +120,15 @@ bool Games(const std::string&, const std::string&, std::vector<Title>&, std::str
 Progress Look() {
     return {};
 }
+bool CardLook(CardFacts&, std::string& error) {
+    error = "there is no game card slot on a PC";
+    return false;
+}
+bool StartXci(const std::string&, std::string& error) {
+    error = "not on a PC";
+    return false;
+}
+void CardDone() {}
 void Cancel() {}
 void Clear() {}
 std::uint64_t FreeSpace(const std::string&) {

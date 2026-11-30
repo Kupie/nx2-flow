@@ -117,7 +117,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
-                  kSetRenderer, kSetFps, kSetEndless, kSetViews };
+                  kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -1023,7 +1023,75 @@ Request App::UpdateTouch(const Input& in) {
 }
 
 void App::OpenDump() {
-    Notice("Backing up a game card: soon");
+    Extract::CardFacts facts;
+    std::string error;
+    if (!Extract::CardLook(facts, error)) {
+        PutQuestion(Ask::Told, "No game card to back up", "It can't be: " + error + ".", "OK", "Back", true);
+        return;
+    }
+    // its game's name, when the console's keys can read it (the largest game of a card that has several)
+    const bool keys = Exists(kKeys);
+    std::string name;
+    unpack_want = 0;
+    unpack_games = 1;
+    if (keys) {
+        std::vector<Extract::Title> found;
+        if (Extract::Games(Extract::kCard, OnCard(kKeys), found, error) && !found.empty()) {
+            const Extract::Title* most = &found[0];
+            for (const Extract::Title& t : found) {
+                most = t.size > most->size ? &t : most;
+            }
+            name = most->name;
+            unpack_games = static_cast<int>(found.size());
+            unpack_want = most->title;
+        }
+    }
+    unpacking = Game{};
+    unpacking.title = name.empty() ? "Game card" : name;
+    unpacking.form = Game::Form::Nsp;
+    unpacking.size = facts.size;
+    const std::uint64_t free = Extract::FreeSpace(OnCard("/"));
+    PutQuestion(Ask::Dump, "Back up the game card?",
+                "The card is read as it is (nothing is written to it): " + HumanSize(facts.size) + " of data, " + HumanSize(free) +
+                    " free on the SD card. As an XCI file, the whole card is kept and can be unpacked later; as a LayeredFS folder, " +
+                    (keys ? std::string{"its game is unpacked straight from the card, with the console's keys"} +
+                                (unpack_games > 1 ? " (the largest of its " + std::to_string(unpack_games) + " games)" : "")
+                          : std::string{"the console's keys are needed, in "} + kKeys) +
+                    ". It goes in the games' folder. Keep it for yourself: a game's backup is only for the console that owns the card.",
+                "XCI file", "Back");
+    if (keys) {
+        ask_x = "LayeredFS folder";
+    }
+}
+
+void App::BeginDump(bool layered) {
+    const std::string name = FolderNameFor(unpacking.title, "Game card");
+    std::string into = games_folder + "/" + name + (layered ? "" : ".xci");
+    if (Exists(into)) {
+        into = games_folder + "/" + name + " [" + std::to_string(static_cast<long long>(time * 1000)) + "]" + (layered ? "" : ".xci");
+    }
+    const std::uint64_t need = unpacking.size + (64ull << 20);
+    const std::uint64_t free = Extract::FreeSpace(OnCard("/"));
+    if (free && free < need) {
+        Extract::CardDone();
+        PutQuestion(Ask::Told, "Not enough room on the SD card",
+                    "The backup needs about " + HumanSize(unpacking.size) + ", and " + HumanSize(free) + " is free.", "OK", "Back", true);
+        return;
+    }
+    unpack_into = into;
+    std::string error;
+    const bool ok = layered ? Extract::StartNsp(Extract::kCard, std::string{}, OnCard(kKeys), OnCard(into), unpack_want, error)
+                            : Extract::StartXci(OnCard(into), error);
+    if (!ok) {
+        Extract::CardDone();
+        Notice("The card can't be backed up: " + error, true);
+        return;
+    }
+    dumping = true;
+    dump_xci = !layered;
+    Platform::KeepAwake(true);
+    unpack_since = time;
+    mode = Mode::Unpack;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1366,6 +1434,28 @@ void App::FinishUnpack(const Extract::Progress& p) {
     Platform::KeepAwake(false);
     Extract::Clear();
     mode = Mode::Shelf;
+    if (dumping) {
+        dumping = false;
+        Extract::CardDone();
+        unpack_want = 0;
+        unpack_games = 1;
+        if (!p.error.empty()) {
+            PutQuestion(Ask::Told, "The card wasn't backed up", "It " + p.error + ".", "OK", "Back", true);
+            return;
+        }
+        std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
+        const std::string made = unpack_into;
+        Rescan();
+        for (std::size_t k = 0; k < games.size(); ++k) {
+            if (games[k].path == made) {
+                selected = static_cast<int>(k);
+                position = static_cast<float>(selected);
+                lap = 0;
+            }
+        }
+        Notice(dump_xci ? "Backed up as an XCI file." : "Backed up and unpacked: A starts it through LayeredFS.");
+        return;
+    }
     if (!p.error.empty()) {
         PutQuestion(Ask::Told, "The game wasn't unpacked", "It " + p.error + ".", "OK", "Back", true);
         Rescan();
@@ -1568,6 +1658,9 @@ void App::PutQuestion(Ask what, std::string title, std::string text, std::string
 
 Request App::UpdateAsk(const Input& in) {
     if (in.b) {
+        if (ask == Ask::Dump) {
+            Extract::CardDone();
+        }
         ask = Ask::None;
         pending_launch = {};
         return {};
@@ -1575,6 +1668,10 @@ Request App::UpdateAsk(const Input& in) {
     if (in.x && !ask_x.empty()) {
         const Ask what = ask;
         ask = Ask::None;
+        if (what == Ask::Dump) {
+            BeginDump(true);
+            return {};
+        }
         if (what == Ask::BitsSure) {
             layered_start.bits_ok = true;
             layered_pending = true;
@@ -1652,6 +1749,9 @@ Request App::UpdateAsk(const Input& in) {
     }
     case Ask::Unpack:
         BeginUnpack();
+        break;
+    case Ask::Dump:
+        BeginDump(false);
         break;
     case Ask::SmallSave:
         layered_start.warned = true;
@@ -2546,14 +2646,18 @@ std::vector<App::Row> App::SettingsRows() {
     renderer_help += gpu_now ? "the GPU." : "software" + (gpu_why_not.empty() ? std::string{"."} : " (" + gpu_why_not + ").");
     rows.push_back({"Renderer", renderer_name + (gpu_now ? "  (GPU now)" : "  (software now)"), renderer_help, true});
     rows.push_back({"Show frame rate", show_fps ? "On" : "Off", "How many frames a second the menu draws, in a corner.", true});
-    rows.push_back({"Views and folders", views.empty() ? std::string{"-"} : views[view].name,
-                    "What the shelf shows (games, homebrew, both, or the ones you pick) and its folders. On the shelf: up and down, "
-                    "or the left stick pressed in.",
-                    false});
     rows.push_back({"Endless shelf", endless ? "On" : "Off",
                     "On: past the last game the first comes again, and the shelf goes round without end. Not in the styles "
                     "where that makes no sense (a pile).",
                     true});
+    rows.push_back({"Views and folders", views.empty() ? std::string{"-"} : views[view].name,
+                    "What the shelf shows (games, homebrew, both, or the ones you pick) and its folders. On the shelf: the left stick pressed in, "
+                    "or the Views button.",
+                    false});
+    rows.push_back({"Back up a game card", "",
+                    "The game card in the slot, read as it is, into an XCI file or straight into a game folder for LayeredFS (with "
+                    "the console's keys). Only for the console that owns the card.",
+                    false});
     return rows;
 }
 
@@ -2641,6 +2745,11 @@ void App::ChangeSetting(int row, int dir, bool press) {
     case kSetViews:
         if (press) {
             OpenViews();
+        }
+        return;
+    case kSetDump:
+        if (press) {
+            OpenDump();
         }
         return;
     case kSetRescan:
@@ -4926,7 +5035,7 @@ void App::DrawUnpack(Canvas& c) {
     const int W = c.Width();
     const int w = 860, x = (W - w) / 2, y = 150, h = 330;
     c.FillRoundRect(x, y, w, h, 16, kColBg);
-    DrawGameHead(c, x, y, w, unpacking, "Unpacking for LayeredFS");
+    DrawGameHead(c, x, y, w, unpacking, !dumping ? "Unpacking for LayeredFS" : dump_xci ? "Backing up the game card" : "Backing up the game card for LayeredFS");
     const Extract::Progress p = Extract::Look();
     const double part = p.total ? std::min(1.0, static_cast<double>(p.done) / static_cast<double>(p.total)) : 0.0;
     int ty = y + 96 + 46;
@@ -4950,7 +5059,7 @@ void App::DrawUnpack(Canvas& c) {
     }
     font.Draw(c, x + 34, ty, said, 17, kColTextDim);
     ty += 30;
-    font.Draw(c, x + 34, ty, font.TruncateFront(unpack_into + "/", 15, w - 68), 15, kColTextDim);
+    font.Draw(c, x + 34, ty, font.TruncateFront(unpack_into + (dumping && dump_xci ? "" : "/"), 15, w - 68), 15, kColTextDim);
     DrawHints(c, {{"B", "Stop"}});
 }
 

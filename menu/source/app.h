@@ -81,7 +81,7 @@ private:
                       Place };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
-                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services };
+                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump };
 
     struct Row {
         std::string label;
@@ -124,6 +124,9 @@ private:
     void BeginUnpack();
     void UpdateUnpack(const Input& in);
     void FinishUnpack(const Extract::Progress& p);
+    void BeginDump(bool layered);
+    bool dumping{};      // What Mode::Unpack shows is the game card's backup.
+    bool dump_xci{};     // ...into an XCI file (else a game folder).
     void DrawUnpack(SwitchFrontend::Ui::Canvas& c);
     void LookAtDonors();
     void UpdatePickGame(const Input& in);

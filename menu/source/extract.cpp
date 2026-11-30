@@ -980,15 +980,197 @@ bool Pfs0(const ReadFn& read, std::map<std::string, Pfs0Entry>& out) {
 /// A file read a stretch at a time (the NSP).
 struct File {
     std::FILE* f{};
+    std::function<bool(u64, void*, std::size_t)> source; // (a game card, in place of a file)
     ~File() {
         if (f) {
             std::fclose(f);
         }
     }
     bool ReadAt(u64 at, void* to, std::size_t n) {
+        if (source) {
+            return source(at, to, n);
+        }
         return f && fseeko(f, static_cast<off_t>(at), SEEK_SET) == 0 && std::fread(to, 1, n, f) == n;
     }
 };
+
+// ---------------------------------------------------------------------------------------------
+// The game card in the slot, read only. Its image (an XCI) is its two storage areas one after the other: the "normal" one,
+// with the card's header at its start, and the "secure" one, readable once the card has been put in secure mode (by opening
+// its secure partition's file system, as the system does to start it). Reads are by whole pages of 0x200 bytes.
+
+constexpr u64 kPage = 0x200;
+
+struct CardState {
+    bool open{};
+    FsDeviceOperator op{};
+    bool op_open{};
+    FsFileSystem secure_fs{};
+    bool secure_fs_open{};
+    FsStorage area[2]{};
+    bool area_open[2]{};
+    u64 area_size[2]{};
+    u64 size{}, whole{};
+    std::vector<u8> cache;
+    u64 cache_at{~0ull};
+};
+CardState g_card;
+std::mutex g_card_mutex;
+
+Result OpenCardStorage(FsStorage* out, u32 handle, u32 area) {
+    const struct {
+        u32 handle;
+        u32 area;
+    } in{handle, area};
+    // (IFileSystemProxy's OpenGameCardStorage, which libnx has no call for)
+    return serviceDispatchIn(fsGetServiceSession(), 30, in, .out_num_objects = 1, .out_objects = &out->s);
+}
+
+void CloseCardLocked() {
+    for (int k = 0; k < 2; ++k) {
+        if (g_card.area_open[k]) {
+            fsStorageClose(&g_card.area[k]);
+        }
+    }
+    if (g_card.secure_fs_open) {
+        fsFsClose(&g_card.secure_fs);
+    }
+    if (g_card.op_open) {
+        fsDeviceOperatorClose(&g_card.op);
+    }
+    g_card = CardState{};
+}
+
+std::string ResultText(Result rc) {
+    char text[48];
+    std::snprintf(text, sizeof text, " (%04u-%04u)", 2000 + R_MODULE(rc), R_DESCRIPTION(rc));
+    return text;
+}
+
+bool OpenCardLocked(std::string& error) {
+    CloseCardLocked();
+    Result rc = fsOpenDeviceOperator(&g_card.op);
+    if (R_FAILED(rc)) {
+        error = "the game card slot can't be asked" + ResultText(rc);
+        return false;
+    }
+    g_card.op_open = true;
+    bool in = false;
+    rc = fsDeviceOperatorIsGameCardInserted(&g_card.op, &in);
+    if (R_FAILED(rc) || !in) {
+        error = R_FAILED(rc) ? "the game card slot can't be asked" + ResultText(rc) : "there is no game card in the slot";
+        CloseCardLocked();
+        return false;
+    }
+    FsGameCardHandle handle{};
+    rc = fsDeviceOperatorGetGameCardHandle(&g_card.op, &handle);
+    if (R_SUCCEEDED(rc)) {
+        rc = fsOpenGameCardFileSystem(&g_card.secure_fs, &handle, FsGameCardPartition_Secure); // (secure mode)
+        g_card.secure_fs_open = R_SUCCEEDED(rc);
+    }
+    if (R_SUCCEEDED(rc)) {
+        rc = fsDeviceOperatorGetGameCardHandle(&g_card.op, &handle); // (the card's handle, once in secure mode)
+    }
+    for (u32 k = 0; k < 2 && R_SUCCEEDED(rc); ++k) {
+        rc = OpenCardStorage(&g_card.area[k], handle.value, k);
+        g_card.area_open[k] = R_SUCCEEDED(rc);
+        s64 size = 0;
+        if (R_SUCCEEDED(rc)) {
+            rc = fsStorageGetSize(&g_card.area[k], &size);
+        }
+        g_card.area_size[k] = static_cast<u64>(size);
+    }
+    if (R_FAILED(rc)) {
+        error = "the game card can't be read" + ResultText(rc);
+        CloseCardLocked();
+        return false;
+    }
+    g_card.whole = g_card.area_size[0] + g_card.area_size[1];
+    u8 head[kPage];
+    rc = fsStorageRead(&g_card.area[0], 0, head, kPage);
+    if (R_FAILED(rc) || std::memcmp(head + 0x100, "HEAD", 4) != 0) {
+        error = R_FAILED(rc) ? "the game card's header can't be read" + ResultText(rc) : "the game card's header isn't one this knows";
+        CloseCardLocked();
+        return false;
+    }
+    // (its data ends at the page its header says: the rest of the card is unused)
+    g_card.size = std::min(g_card.whole, (static_cast<u64>(Rd32(head + 0x118)) + 1) * kPage);
+    g_card.open = true;
+    return true;
+}
+
+/// Pages of the card's image, read across its two areas. `at` and `n` whole pages.
+bool ReadCardPages(u64 at, u8* to, u64 n) {
+    while (n) {
+        const int k = at < g_card.area_size[0] ? 0 : 1;
+        const u64 in = k ? at - g_card.area_size[0] : at;
+        const u64 left = g_card.area_size[k] - in;
+        const u64 take = std::min(n, left);
+        if (!take || R_FAILED(fsStorageRead(&g_card.area[k], static_cast<s64>(in), to, take))) {
+            return false;
+        }
+        at += take;
+        to += take;
+        n -= take;
+    }
+    return true;
+}
+
+/// A few bytes of the card's image, through a cache of a block of its pages (the card's mutex held).
+bool ReadCard_Head(u64 at, u8* out, u64 n) {
+    constexpr u64 kCache = 1 << 20;
+    while (n) {
+        const u64 block = at / kCache * kCache;
+        if (g_card.cache_at != block) {
+            const u64 size = std::min(kCache, g_card.whole - block);
+            g_card.cache.resize(size);
+            if (!ReadCardPages(block, g_card.cache.data(), size)) {
+                g_card.cache_at = ~0ull;
+                return false;
+            }
+            g_card.cache_at = block;
+        }
+        const u64 in = at - block;
+        const u64 take = std::min(n, static_cast<u64>(g_card.cache.size()) - in);
+        if (!take) {
+            return false;
+        }
+        std::memcpy(out, g_card.cache.data() + in, take);
+        at += take;
+        out += take;
+        n -= take;
+    }
+    return true;
+}
+
+/// Any bytes of the card's image (the readers of a dump ask for a few at a time): through a cache of a block's pages.
+bool ReadCard(u64 at, void* to, std::size_t n) {
+    std::lock_guard lock{g_card_mutex};
+    if (!g_card.open || at + n > g_card.whole) {
+        return false;
+    }
+    constexpr u64 kCache = 1 << 20;
+    u8* out = static_cast<u8*>(to);
+    if (n >= kCache) { // (a large read: the whole pages straight in, the ends through the cache)
+        const u64 first = (at + kPage - 1) / kPage * kPage, last = (at + n) / kPage * kPage;
+        if (last > first) {
+            if (!ReadCardPages(first, out + (first - at), last - first)) {
+                return false;
+            }
+            g_card.cache_at = ~0ull;
+            g_card.cache.clear();
+            bool ok = true;
+            if (first > at) {
+                ok = ReadCard_Head(at, out, first - at);
+            }
+            if (ok && at + n > last) {
+                ok = ReadCard_Head(last, out + (last - at), at + n - last);
+            }
+            return ok;
+        }
+    }
+    return ReadCard_Head(at, out, n);
+}
 
 struct Section {
     int index{}, fs{}, hash{}, crypto{};
@@ -1334,8 +1516,18 @@ bool IsPatch(const Nca& n) {
 /// when it holds more than one (0: the largest). A game card may carry the game's update too: its program then is the update's,
 /// over the game's.
 bool OpenNsp(const std::string& path, const Keys& keys, Nsp& nsp, std::string& error, u64 want = 0) {
-    nsp.file.f = std::fopen(path.c_str(), "rb");
-    if (!nsp.file.f) {
+    if (path == kCard) {
+        {
+            std::lock_guard lock{g_card_mutex};
+            if (!g_card.open && !OpenCardLocked(error)) {
+                return false;
+            }
+        }
+        nsp.file.source = ReadCard;
+    } else {
+        nsp.file.f = std::fopen(path.c_str(), "rb");
+    }
+    if (!nsp.file.f && !nsp.file.source) {
         error = "the file can't be opened";
         return false;
     }
@@ -1774,6 +1966,81 @@ void RunNsp(std::string path, std::string update_path, std::string keys_path, st
     g_progress.stage = ok ? "Done" : "Stopped";
 }
 
+/// The card's image, page after page, into one file (made as a large file the card's file system keeps in parts).
+void RunXci(std::string into) {
+    std::string error;
+    u64 size = 0;
+    {
+        std::lock_guard lock{g_card_mutex};
+        if (!g_card.open) {
+            OpenCardLocked(error);
+        }
+        size = g_card.open ? g_card.size : 0;
+    }
+    {
+        std::lock_guard lock{g_mutex};
+        g_progress.total = size;
+        g_progress.stage = "Copying the game card";
+    }
+    bool ok = size != 0;
+    bool made = false;
+    if (ok) {
+        // (a path without its device's name, for the file system's own call: "sdmc:/a/b" is "/a/b")
+        const std::size_t colon = into.find(':');
+        const std::string bare = colon == std::string::npos ? into : into.substr(colon + 1);
+        FsFileSystem* fs = fsdevGetDeviceFileSystem("sdmc");
+        const Result rc = fs ? fsFsCreateFile(fs, bare.c_str(), static_cast<s64>(size), size >= (4ull << 30) - 1 ? FsCreateOption_BigFile : 0)
+                             : MAKERESULT(Module_Libnx, LibnxError_NotFound);
+        ok = R_SUCCEEDED(rc);
+        made = ok;
+        if (!ok) {
+            error = "the file couldn't be made (is the card full?)" + ResultText(rc);
+        }
+    }
+    std::FILE* f = ok ? std::fopen(into.c_str(), "r+b") : nullptr;
+    if (ok && !f) {
+        ok = false;
+        error = "the file couldn't be opened to be written";
+    }
+    std::vector<u8> buffer(4 << 20);
+    for (u64 at = 0; ok && at < size;) {
+        if (g_cancel) {
+            ok = false;
+            break;
+        }
+        const u64 n = std::min(static_cast<u64>(buffer.size()), size - at);
+        {
+            std::lock_guard lock{g_card_mutex};
+            ok = g_card.open && ReadCardPages(at, buffer.data(), n);
+        }
+        if (!ok) {
+            error = "the game card couldn't be read at " + std::to_string(at >> 20) + " MB (was it taken out?)";
+            break;
+        }
+        if (std::fwrite(buffer.data(), 1, n, f) != n) {
+            ok = false;
+            error = "the file couldn't be written (is the card full?)";
+            break;
+        }
+        at += n;
+        g_done += n;
+    }
+    if (f && std::fclose(f) != 0 && ok) {
+        ok = false;
+        error = "the file couldn't be written whole";
+    }
+    if (!ok && made) {
+        std::remove(into.c_str());
+    }
+    std::lock_guard lock{g_mutex};
+    g_progress.running = false;
+    g_progress.finished = true;
+    g_progress.done = g_done;
+    g_progress.error = ok ? std::string{} : (g_cancel ? std::string{"stopped: the part copied was deleted"} : error);
+    g_progress.folder = ok ? into : std::string{};
+    g_progress.stage = ok ? "Done" : "Stopped";
+}
+
 bool Begin(std::string& error) {
     std::lock_guard lock{g_mutex};
     if (g_progress.running) {
@@ -1808,6 +2075,29 @@ bool StartNsp(const std::string& nsp, const std::string& update, const std::stri
     }
     g_thread = std::thread{RunNsp, nsp, update, keys, into, want};
     return true;
+}
+
+bool CardLook(CardFacts& out, std::string& error) {
+    std::lock_guard lock{g_card_mutex};
+    if (!OpenCardLocked(error)) {
+        return false;
+    }
+    out.size = g_card.size;
+    out.whole = g_card.whole;
+    return true;
+}
+
+bool StartXci(const std::string& into, std::string& error) {
+    if (!Begin(error)) {
+        return false;
+    }
+    g_thread = std::thread{RunXci, into};
+    return true;
+}
+
+void CardDone() {
+    std::lock_guard lock{g_card_mutex};
+    CloseCardLocked();
 }
 
 bool Games(const std::string& path, const std::string& keys_path, std::vector<Title>& out, std::string& error) {

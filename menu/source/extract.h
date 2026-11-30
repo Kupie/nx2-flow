@@ -54,6 +54,21 @@ void Cancel();
 /// Once it has finished: its thread is let go, and Look() is empty again.
 void Clear();
 
+/// The game card in the slot, read as it is (nothing is ever written to it). `kCard` in place of a file's path, to StartNsp
+/// and Games, reads the games on the card itself.
+constexpr const char* kCard = "gamecard:";
+struct CardFacts {
+    std::uint64_t size{};  // The dump's size: the card's data, without the unused room after it.
+    std::uint64_t whole{}; // The card's size.
+};
+/// Whether a card is in the slot and can be read: false, with `error`, when it can't.
+bool CardLook(CardFacts& out, std::string& error);
+/// The card dumped as it is into one XCI file at `into` (as the C library takes it; it mustn't be there yet). A file of more
+/// than 4 GB is made as the card's file system keeps large files (a folder of parts that reads as one file).
+bool StartXci(const std::string& into, std::string& error);
+/// The card let go of (its storage closed), once its dump or its games' reading is over.
+void CardDone();
+
 /// Bytes free on the card the path is on; 0 when that can't be told.
 std::uint64_t FreeSpace(const std::string& path);
 
