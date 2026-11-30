@@ -109,9 +109,12 @@ copytest:
 	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Isource -I$(PARTS) preview/copy_test.cpp source/library.cpp source/nup.cpp source/images.cpp -o $(OUT)/preview/copy_test$(EXE)
 
 # Host diagnostics and log tail viewer tests, on a PC.
+ifeq ($(shell uname -s),Linux)
+diagtest: DIAGTEST_FLAGS := -DFLOW_TEST_WRAP_FGETC -Wl,--wrap=fgetc
+endif
 diagtest:
 	mkdir -p $(OUT)/preview
-	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Wextra -Isource preview/diagnostics_test.cpp source/diagnostics.cpp -o $(OUT)/preview/diagnostics_test$(EXE)
+	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Wextra -Isource preview/diagnostics_test.cpp source/diagnostics.cpp $(DIAGTEST_FLAGS) -o $(OUT)/preview/diagnostics_test$(EXE)
 
 # Pre-launch NUP health inspection tests, on a PC.
 healthtest:

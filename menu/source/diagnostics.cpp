@@ -382,12 +382,20 @@ LogPreview ReadLogPreview(const std::string& fs_path,
 
     const std::uint64_t tail_offset = res.file_size > max_tail_bytes ? res.file_size - max_tail_bytes : 0;
     std::string tail_buf(max_tail_bytes, '\0');
-    std::size_t tail_got = 0;
     int previous = EOF;
-    if (SeekTo(f, tail_offset > 0 ? tail_offset - 1 : 0)) {
-        if (tail_offset > 0) previous = std::fgetc(f);
-        tail_got = std::fread(tail_buf.data(), 1, tail_buf.size(), f);
+    if (tail_offset > 0 && SeekTo(f, tail_offset - 1)) {
+        previous = std::fgetc(f);
     }
+    if (previous == EOF) {
+        std::clearerr(f);
+        if (!SeekTo(f, tail_offset)) {
+            std::fclose(f);
+            res.ok = false;
+            res.error = "Could not seek to the end of the log preview.";
+            return res;
+        }
+    }
+    const std::size_t tail_got = std::fread(tail_buf.data(), 1, tail_buf.size(), f);
     std::fclose(f);
     tail_buf.resize(tail_got);
 
@@ -395,14 +403,13 @@ LogPreview ReadLogPreview(const std::string& fs_path,
     if (previous == '\r' && !tail_view.empty() && tail_view.front() == '\n') {
         tail_view.remove_prefix(1);
     } else if (tail_offset > 0 && previous != '\n' && previous != '\r') {
+        // Keep a single clipped line, even when a line ending closes the window.
+        tail_view = SkipLeadingUtf8Continuations(tail_view);
         const std::size_t line_break = tail_view.find_first_of("\r\n");
         if (line_break != std::string_view::npos && line_break + 1 < tail_view.size()) {
             std::size_t next_line = line_break + 1;
             if (tail_view[line_break] == '\r' && tail_view[next_line] == '\n') ++next_line;
             if (next_line < tail_view.size()) tail_view.remove_prefix(next_line);
-        } else {
-            // Single giant line with no newline in the tail window: align on a UTF-8 boundary.
-            tail_view = SkipLeadingUtf8Continuations(tail_view);
         }
     }
     std::vector<std::string> tail_lines = SplitLines(tail_view, false);

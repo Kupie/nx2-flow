@@ -2,6 +2,7 @@
 
 // Host unit tests for active host diagnostics and safe head+tail log previewing.
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -9,6 +10,23 @@
 #include <vector>
 
 #include "diagnostics.h"
+
+#ifdef FLOW_TEST_WRAP_FGETC
+namespace {
+bool fail_next_fgetc = false;
+}
+
+extern "C" int __real_fgetc(std::FILE* file);
+
+extern "C" int __wrap_fgetc(std::FILE* file) {
+    if (fail_next_fgetc) {
+        fail_next_fgetc = false;
+        errno = EIO;
+        return EOF;
+    }
+    return __real_fgetc(file);
+}
+#endif
 
 namespace {
 
@@ -278,6 +296,19 @@ void TestLogTailLineBoundary(const std::filesystem::path& dir) {
     check_tail("\r", "\n" + tail, "skip the LF when the tail splits a CRLF");
     check_tail("prefix", " remainder\r\n" + tail, "drop the cut line before CRLF");
     check_tail("prefix", " remainder\r" + tail, "drop the cut line before lone CR");
+
+    Check(WriteFile(path, head + "\xE2\x98\x85" "ok\r\n"), "write a clipped UTF-8 tail ending in CRLF");
+    const Flow::LogPreview clipped = Flow::ReadLogPreview(path, 1, 4, 7, 6);
+    Check(clipped.ok && clipped.truncated && clipped.lines.size() == 3 &&
+          clipped.lines.back() == "ok", "skip leading UTF-8 continuation bytes before a final CRLF");
+
+#ifdef FLOW_TEST_WRAP_FGETC
+    Check(WriteFile(path, head + "\nlast"), "write tail for a failed boundary read");
+    fail_next_fgetc = true;
+    const Flow::LogPreview recovered = Flow::ReadLogPreview(path, 1, 4, 7, 4);
+    Check(!fail_next_fgetc && recovered.ok && recovered.truncated && recovered.lines.size() == 3 &&
+          recovered.lines.back() == "last", "read the full tail when the boundary byte fails with EIO");
+#endif
 }
 
 } // namespace
