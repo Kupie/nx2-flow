@@ -221,9 +221,34 @@ static int flow_put_back(void) {
 
 int lfs_in_place(void) { return exists(FLOW_STATE) || state_left(); }
 
+// Whether nx2-flow's own state and nx2-layered's name the same title's place: then one of them is old (a start made after it by
+// the other program), and which is can't be told from here. Nothing is moved then, either way, until one of them is taken away.
+static int states_clash(u64 *folder) {
+    FlowState s;
+    if (state_read(&s) != 1) return 0;
+    FILE *f = fopen(STATE, "r");
+    if (!f) return 0;
+    char game[64] = {0};
+    unsigned long long theirs = 0;
+    const int got = fscanf(f, "%63s %llx", game, &theirs);
+    fclose(f);
+    *folder = s.folder;
+    return got == 2 && theirs == s.folder;
+}
+
 int lfs_put_back(char *msg, size_t size) {
     msg[0] = 0;
     if (!lfs_in_place()) return 0;
+    u64 clash = 0;
+    if (states_clash(&clash)) {
+        snprintf(msg, size,
+                 "Both nx2-flow (sdmc:/nx2-flow/.layered) and nx2-layered (" STATE ") say they put a game in the place of %016llx, "
+                 "so one of them is out of date. Nothing was moved and no game starts through LayeredFS until this is settled: put it "
+                 "back from the program that started the game last (nx2-layered's own menu, if it was that one), then delete the "
+                 "other's file.",
+                 (unsigned long long)clash);
+        return -1;
+    }
     mkdir("sdmc:/nx2-flow", 0777);
     log_file = fopen("sdmc:/nx2-flow/layered-restore.txt", "w");
     say("putting back what an earlier start moved\n");
