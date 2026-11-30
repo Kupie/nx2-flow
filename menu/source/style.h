@@ -66,6 +66,9 @@ struct Style {
     bool reflection{true}, floating{true}, cases{true};
     bool show_header{true}, show_host{true}, show_counter{true};
     bool show_title{true}, show_subtitle{true};
+    bool show_clock{};
+    int clock_x{-1}, clock_y{40}, clock_size{20}; // (x -1: the middle)
+    u32 outline_color{};   // (0: the accent's)
     int title_y{-126}, title_size{28}, subtitle_y{-100}, subtitle_size{17}; // (from the bottom when negative)
     bool show_pills{true}, show_corners{true};
     std::vector<StylePill> pills; // empty: the menu's own
@@ -88,8 +91,9 @@ bool CopyStyle(const Style& style, std::string& to, std::string& error);
 /// The menu's colours as the style says (after the dark or light theme is applied).
 void ApplyStyleColors(const Style& style);
 
-/// The style's background, its layers back to front. False when it has none (the menu draws its own).
-bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor);
+/// The style's background, its layers back to front. False when it has none (the menu draws its own). `selected_art`: the
+/// selected game's cover, for a layer of type "selected" (null: none).
+bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor, const Image* selected_art = nullptr);
 
 /// The style's cursor (its picture loaded the first time); null when it has none.
 const Image* StyleCursor(Style& style);
@@ -116,6 +120,16 @@ struct LayoutItem {
     bool plain{};          // a plain card, no case's rim or hinge
     bool reflect{true};
     float z{};             // drawn from the lowest to the highest
+    bool icon{};           // its face is the game's icon, not its cover
+    float gloss{};         // a glassy shine over its face, 0..1
+    bool outline{};        // a ring round it (the selected one, say)
+    // (its title written beside it: dx, dy from its middle; align left, center or right)
+    bool label{};
+    float label_dx{}, label_dy{};
+    int label_size{18};
+    std::string label_align{"center"};
+    bool label_sub{};      // the publisher under the title
+    float label_alpha{1.0f};
 };
 
 /// A style's layout.js, run each frame. One at a time: the style in use.

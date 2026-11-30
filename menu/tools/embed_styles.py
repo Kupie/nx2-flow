@@ -7,7 +7,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STYLES = os.path.join(HERE, '..', 'styles')
 OUT = os.path.join(HERE, '..', 'source', 'styles_builtin.h')
 # the order the menu lists them in (L and R go through them so); any other folder after these, by name
-ORDER = ['showroom', 'coverflow', 'shelf', 'carousel', 'arc', 'stack', 'spotlight', 'bookshelf', 'pile']
+ORDER = ['showroom', 'coverflow', 'shelf', 'carousel', 'arc', 'stack', 'spotlight', 'bookshelf', 'pile', 'channels', 'waves',
+         'tiles', 'glass', 'list', 'grid']
 
 
 def raw(text):

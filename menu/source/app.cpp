@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <memory>
 
 #include <sys/stat.h>
@@ -511,6 +512,26 @@ Request App::UpdateShelf(const Input& in) {
     const int count = static_cast<int>(games.size());
     if (count == 0) {
         return {};
+    }
+    // (a grid style: up and down a row; a vertical one: up and down the list)
+    const std::string nav = styles.empty() ? std::string{"line"} : CurStyle().navigation;
+    const int columns = styles.empty() ? 1 : std::max(1, CurStyle().columns);
+    if (nav == "grid" && (in.up || in.down)) {
+        const int to = selected + (in.down ? columns : -columns);
+        if (to >= 0 && to < count) {
+            selected = to;
+            flipped = false;
+        } else if (in.down && selected / columns < (count - 1) / columns) {
+            selected = count - 1; // (the last row, shorter: its last game)
+            flipped = false;
+        }
+    } else if (nav == "vertical" && (in.up || in.down)) {
+        if (in.up && selected > 0) {
+            --selected;
+        } else if (in.down && selected < count - 1) {
+            ++selected;
+        }
+        flipped = false;
     }
     if (in.left && selected > 0) {
         --selected;
@@ -2390,7 +2411,12 @@ void App::DrawShelfScreen(Canvas& c) {
     // reflections and falls away into the bottom of the screen.
     const int floor = static_cast<int>(ShelfFloorY(shelf));
     Style* look = styles.empty() ? nullptr : &CurStyle();
-    if (!look || !DrawStyleBackground(c, *look, time, static_cast<float>(floor))) {
+    std::shared_ptr<const Covers::Art> hero; // (the selected game's cover, for a style's background)
+    if (look && count > 0 && covers_shown) {
+        int one = 1;
+        hero = Covers::Get(games[selected], one);
+    }
+    if (!look || !DrawStyleBackground(c, *look, time, static_cast<float>(floor), hero ? &hero->image : nullptr)) {
         FillGradientV(c, 0, 0, W, floor, kColShelfTop, kColShelfHorizon);
         FillGradientV(c, 0, floor, W, H - floor, kColFloorNear, kColFloorFar);
     }
@@ -2405,6 +2431,15 @@ void App::DrawShelfScreen(Canvas& c) {
         const int cw = font.Measure(counter, 17);
         font.Draw(c, W - 28 - cw, 38, counter, 17, kColTextDim);
         right_edge = W - 28 - cw - 28;
+    }
+    if (look && look->show_clock) {
+        const std::time_t now = std::time(nullptr);
+        char clock[16] = "";
+        if (const std::tm* tm = std::localtime(&now)) {
+            std::strftime(clock, sizeof clock, "%H:%M", tm);
+        }
+        const int cw = font.Measure(clock, look->clock_size);
+        font.Draw(c, look->clock_x < 0 ? (W - cw) / 2 : look->clock_x, look->clock_y, clock, look->clock_size, kColText);
     }
     if (mode == Mode::Shelf && (!look || look->show_host)) {
         if (const std::string host_line = FormatHostSummary(host); !host_line.empty()) {
@@ -2682,9 +2717,32 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
         p.pose.plain = it.plain || !g_shelf_cases;
         p.reflect = it.reflect;
         p.z = it.z;
+        p.icon = it.icon;
+        p.gloss = it.gloss;
+        p.outline = it.outline;
+        p.outline_color = st.outline_color;
         placed.push_back(p);
     }
     DrawShelfPlaced(c, font, shelf, std::move(placed), get);
+    // (the titles a style writes beside its games)
+    for (const LayoutItem& it : layout_items) {
+        if (!it.label || (!shelf.loop && (it.place < 0 || it.place >= shelf.count))) {
+            continue;
+        }
+        const Game& game = games[ShelfIndex(shelf, it.place)];
+        const u8 a = static_cast<u8>(std::clamp(it.label_alpha, 0.0f, 1.0f) * 255.0f);
+        const auto put = [&](const std::string& text, int size, u32 color, float dy) {
+            const std::string shown = font.Truncate(text, size, 560);
+            const int tw = font.Measure(shown, size);
+            const float x = it.x + it.label_dx - (it.label_align == "center" ? tw / 2.0f : it.label_align == "right" ? tw : 0.0f);
+            font.Draw(c, static_cast<int>(x), static_cast<int>(it.y + it.label_dy + dy), shown, size, WithAlpha(color, a));
+        };
+        put(game.title, it.label_size, kColText, 0.0f);
+        if (it.label_sub && !game.publisher.empty()) {
+            put(game.publisher + (game.version.empty() ? "" : "   v" + game.version), std::max(10, it.label_size * 3 / 4), kColTextDim,
+                it.label_size * 1.25f);
+        }
+    }
     return true;
 }
 

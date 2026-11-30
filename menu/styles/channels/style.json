@@ -1,0 +1,98 @@
+{
+  "name": "Channels",
+  "author": "nx2-flow",
+  "description": "A white grid of rounded channels, a clock under them: in the manner of a well-known home console's menu of 2006.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 4
+  },
+  "theme": "light",
+  "colors": {
+    "background": "#EEF1F4",
+    "text": "#454B52",
+    "textDim": "#7D848C",
+    "accent": "#33B7EA",
+    "surface": "#FFFFFF",
+    "surfaceHi": "#FFFFFF",
+    "badge": "#D6DBE0",
+    "line": "#C8CED4",
+    "hintBar": "#E4E8EC"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#F7F8FA",
+      "bottom": "#DDE2E7",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "particles",
+      "color": "#C3CDD7",
+      "count": 36,
+      "size": [
+        1.5,
+        3
+      ],
+      "speed": 5
+    },
+    {
+      "type": "gradient",
+      "top": "#DDE2E700",
+      "bottom": "#C4CBD2",
+      "from": 0.8,
+      "to": 1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#33B7EA"
+  },
+  "text": {
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": {
+      "show": true,
+      "y": -118,
+      "size": 24
+    },
+    "subtitle": false,
+    "clock": {
+      "show": true,
+      "y": 640,
+      "size": 40
+    }
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "Start"
+      },
+      {
+        "action": "options",
+        "label": "Options"
+      },
+      {
+        "action": "start_settings",
+        "label": "Before it starts"
+      },
+      {
+        "action": "shelf",
+        "label": "Style"
+      }
+    ],
+    "corners": true
+  },
+  "cursor": {
+    "shape": "hand",
+    "size": 72,
+    "player": true,
+    "playerText": "P1",
+    "playerColor": "#33B7EA"
+  }
+}

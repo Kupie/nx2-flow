@@ -1,0 +1,87 @@
+{
+  "name": "Waves",
+  "author": "nx2-flow",
+  "description": "A list down the screen over a slowly waving ribbon of light: in the manner of a well-known console's menu of 2006.",
+  "endless": false,
+  "navigation": {
+    "type": "vertical"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#0A1F4D",
+    "text": "#FFFFFF",
+    "textDim": "#B9C8E6",
+    "accent": "#FFFFFF",
+    "onAccent": "#0A1F4D",
+    "surface": "#14306A",
+    "surfaceHi": "#1D3F84",
+    "badge": "#2A4E96",
+    "line": "#2F5299",
+    "hintBar": "#0A1F4D"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#0B2563",
+      "bottom": "#1C58B8",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "waves",
+      "color": "#FFFFFF2E",
+      "count": 3,
+      "y": 0.58,
+      "amplitude": 34,
+      "wavelength": 620,
+      "speed": 0.35,
+      "thickness": 70
+    },
+    {
+      "type": "particles",
+      "color": "#FFFFFF",
+      "count": 26,
+      "size": [
+        1,
+        2.4
+      ],
+      "speed": 4,
+      "alpha": 0.6
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false
+  },
+  "text": {
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": false,
+    "subtitle": false,
+    "clock": {
+      "show": true,
+      "x": 1150,
+      "y": 52,
+      "size": 22
+    }
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "Start"
+      },
+      {
+        "action": "options",
+        "label": "Options"
+      },
+      {
+        "action": "shelf",
+        "label": "Style"
+      }
+    ],
+    "corners": false
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "Grid",
+  "author": "nx2-flow",
+  "description": "The covers in rows, six across.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 6
+  },
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": true
+  },
+  "text": {
+    "header": true,
+    "host": true,
+    "counter": true
+  }
+}

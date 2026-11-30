@@ -228,7 +228,8 @@ bool ParseStyle(const std::string& text, Style& out) {
         } else {
             JS_FreeValue(ctx, colors);
         }
-        if (JSValue bg = r.Get("background"); JS_IsArray(bg)) {
+        JSValue bg = r.Get("background");
+        if (JS_IsArray(bg)) {
             int64_t n = 0;
             JS_GetLength(ctx, bg, &n);
             for (int64_t k = 0; k < n && k < 32; ++k) {
@@ -276,11 +277,13 @@ bool ParseStyle(const std::string& text, Style& out) {
                 JS_FreeValue(ctx, l);
             }
         }
+        JS_FreeValue(ctx, bg);
         if (JSValue cover = r.Get("cover"); JS_IsObject(cover)) {
             const Reader c{ctx, cover};
             out.reflection = c.Bool("reflection", true);
             out.floating = c.Bool("float", true);
             out.cases = c.Bool("case", true);
+            out.outline_color = c.Color("outline", 0);
             JS_FreeValue(ctx, cover);
         } else {
             JS_FreeValue(ctx, cover);
@@ -304,6 +307,20 @@ bool ParseStyle(const std::string& text, Style& out) {
             };
             line("title", out.show_title, out.title_y, out.title_size);
             line("subtitle", out.show_subtitle, out.subtitle_y, out.subtitle_size);
+            if (JSValue clock = t.Get("clock"); JS_IsObject(clock) || JS_IsBool(clock)) {
+                if (JS_IsBool(clock)) {
+                    out.show_clock = JS_ToBool(ctx, clock) != 0;
+                } else {
+                    const Reader cr{ctx, clock};
+                    out.show_clock = cr.Bool("show", true);
+                    out.clock_x = static_cast<int>(cr.Num("x", -1));
+                    out.clock_y = static_cast<int>(cr.Num("y", 40));
+                    out.clock_size = std::clamp(static_cast<int>(cr.Num("size", 20)), 10, 96);
+                }
+                JS_FreeValue(ctx, clock);
+            } else {
+                JS_FreeValue(ctx, clock);
+            }
             JS_FreeValue(ctx, text);
         } else {
             JS_FreeValue(ctx, text);
@@ -463,7 +480,7 @@ void Ribbon(Canvas& c, float base, float amplitude, float wavelength, float phas
     }
 }
 
-void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float floor) {
+void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float floor, const Image* selected_art) {
     const float W = static_cast<float>(c.Width()), H = static_cast<float>(c.Height());
     float alpha = l.alpha;
     if (l.pulse_period > 0.0f) {
@@ -544,6 +561,15 @@ void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float f
             const float y = Hash(l.seed, k + 29) * H + std::sin(time * 0.7f + k) * 6.0f;
             const float twinkle = 0.5f + 0.5f * std::sin(time * (1.0f + Hash(l.seed, k + 5) * 2.0f) + k);
             SoftDisc(c, x, y, size, Faded(l.color, alpha * twinkle), Faded(l.color, 0.0f));
+        }
+    } else if (l.type == "selected") {
+        // the selected game's cover, large and faint behind everything (a picture's own blur: drawn small, then stretched)
+        if (selected_art && !selected_art->Empty()) {
+            const float iw = static_cast<float>(selected_art->w), ih = static_cast<float>(selected_art->h);
+            const float s = std::max(W / iw, H / ih) * 1.08f;
+            const float w = iw * s, h = ih * s;
+            const float drift = std::sin(time * 0.15f) * W * 0.02f;
+            Picture(c, *selected_art, (W - w) / 2 + drift, (H - h) * l.y, (W + w) / 2 + drift, (H - h) * l.y + h, 0, 0, 1, 1, alpha);
         }
     } else if (l.type == "glow") {
         SoftDisc(c, l.x * W, l.y * H, l.radius, Faded(l.color, alpha), Faded(l.color, 0.0f));
@@ -636,12 +662,12 @@ void ApplyStyleColors(const Style& style) {
     }
 }
 
-bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor) {
+bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor, const Image* selected_art) {
     if (style.background.empty()) {
         return false;
     }
     for (StyleLayer& l : style.background) {
-        DrawLayer(c, style, l, time, floor);
+        DrawLayer(c, style, l, time, floor, selected_art);
     }
     return true;
 }
@@ -763,6 +789,8 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
     num("caseHeight", in.case_h);
     num("floor", in.floor);
     num("columns", in.columns);
+    num("screenWidth", kPanelW);
+    num("screenHeight", kPanelH);
     JS_SetPropertyStr(ctx, arg, "loop", JS_NewBool(ctx, in.loop));
     JS_SetPropertyStr(ctx, arg, "gpu", JS_NewBool(ctx, in.gpu));
     // (a frame's budget: a script that takes longer is stopped)
@@ -800,6 +828,22 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
             item.plain = r.Bool("plain", false);
             item.reflect = r.Bool("reflect", true);
             item.z = static_cast<float>(r.Num("z", static_cast<double>(k)));
+            item.icon = r.Str("art") == "icon";
+            item.gloss = static_cast<float>(r.Num("gloss", 0));
+            item.outline = r.Bool("outline", false);
+            if (JSValue lab = r.Get("label"); JS_IsObject(lab)) {
+                const Reader lr{ctx, lab};
+                item.label = true;
+                item.label_dx = static_cast<float>(lr.Num("dx", 0));
+                item.label_dy = static_cast<float>(lr.Num("dy", 0));
+                item.label_size = std::clamp(static_cast<int>(lr.Num("size", 18)), 8, 64);
+                item.label_align = lr.Str("align", "center");
+                item.label_sub = lr.Bool("sub", false);
+                item.label_alpha = static_cast<float>(lr.Num("alpha", 1));
+                JS_FreeValue(ctx, lab);
+            } else {
+                JS_FreeValue(ctx, lab);
+            }
             if (item.h > 1.0f && std::isfinite(item.x) && std::isfinite(item.y)) {
                 out.push_back(item);
             }

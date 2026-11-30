@@ -1,0 +1,31 @@
+{
+  "name": "List",
+  "author": "nx2-flow",
+  "description": "One game a line: its icon, its name, its maker and version.",
+  "endless": false,
+  "navigation": {
+    "type": "vertical"
+  },
+  "theme": "dark",
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#1A1C20",
+      "bottom": "#24272D",
+      "from": 0,
+      "to": 1
+    }
+  ],
+  "text": {
+    "header": true,
+    "host": true,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}

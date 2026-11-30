@@ -70,7 +70,7 @@ inline u32 MixColor(u32 a, u32 b, float t) {
         const float y = static_cast<float>((b >> shift) & 0xFF);
         return static_cast<u32>(x + (y - x) * t + 0.5f) & 0xFF;
     };
-    return (0xFFu << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+    return (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0); // (see-through colours mix their alpha too)
 }
 
 inline u32 WithAlpha(u32 color, u8 alpha) {
@@ -1137,6 +1137,10 @@ struct ShelfPlaced {
     BoxPose pose;
     bool reflect{true};
     float z{};
+    bool icon{};      // its face the game's icon
+    float gloss{};    // a glassy shine over its face
+    bool outline{};
+    u32 outline_color{};
 };
 
 /// The games where a style's layout put them: their reflections first, then the games, each from the lowest z to the
@@ -1151,6 +1155,9 @@ inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vect
     got.reserve(items.size());
     for (const ShelfPlaced& it : items) {
         got.push_back(get(ShelfIndex(v, it.place)));
+        if (it.icon && got.back().icon != nullptr && !got.back().icon->empty()) {
+            got.back().cover = nullptr; // (the icon on its face, as DrawCase3D does when there is no cover)
+        }
     }
     if (g_shelf_reflections) {
         for (std::size_t k = 0; k < items.size(); ++k) {
@@ -1164,6 +1171,26 @@ inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vect
         const bool selected = items[k].place == centre;
         const BoxPose p = selected ? ForwardPose(v, items[k].pose) : items[k].pose;
         DrawCase3D(c, font, got[k], p, shade_to, selected);
+        // (seen from the front: its shine and its ring drawn over its face's rectangle)
+        const float w = p.h * p.aspect, h = p.h;
+        const float x0 = p.cx - w / 2, y0 = p.cy - h / 2;
+        if (items[k].gloss > 0.0f) {
+            const u8 a = static_cast<u8>(std::clamp(items[k].gloss, 0.0f, 1.0f) * 150.0f);
+            FillGradientV(c, static_cast<int>(x0 + 2), static_cast<int>(y0 + 2), static_cast<int>(w - 4), static_cast<int>(h * 0.48f),
+                          WithAlpha(MakeColor(255, 255, 255), a), WithAlpha(MakeColor(255, 255, 255), 0));
+        }
+        if (items[k].outline) {
+            const u32 ring = items[k].outline_color ? items[k].outline_color : kColAccent;
+            const int r = static_cast<int>(std::max(6.0f, h * 0.05f));
+            const u32 pulse = WithAlpha(ring, static_cast<u8>(200 + 55 * std::sin(v.time * 4.0f)));
+            for (int t = 0; t < 4; ++t) { // (a ring: four thin round rectangles' edges)
+                c.FillRect(static_cast<int>(x0 - 5), static_cast<int>(y0 - 5 + t), static_cast<int>(w + 10), 1, pulse);
+                c.FillRect(static_cast<int>(x0 - 5), static_cast<int>(y0 + h + 1 + t), static_cast<int>(w + 10), 1, pulse);
+                c.FillRect(static_cast<int>(x0 - 5 + t), static_cast<int>(y0 - 5), 1, static_cast<int>(h + 10), pulse);
+                c.FillRect(static_cast<int>(x0 + w + 1 + t), static_cast<int>(y0 - 5), 1, static_cast<int>(h + 10), pulse);
+            }
+            (void)r;
+        }
     }
 }
 

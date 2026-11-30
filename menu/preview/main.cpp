@@ -547,9 +547,9 @@ int main(int argc, char** argv) {
     scripts.app.Start();
     scripts.Press({}, 60);
     scripts.Press(Key('R'), 2, 90);
-    for (int k = 0; k < 9; ++k) {
+    for (int k = 0; k < 15; ++k) {
         char name[64];
-        std::snprintf(name, sizeof name, "50-script-%d", k);
+        std::snprintf(name, sizeof name, "50-script-%02d", k);
         scripts.Press({}, 400);
         scripts.Shot(name);
         scripts.Press(Key('r'), 1);

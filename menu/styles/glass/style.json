@@ -1,0 +1,99 @@
+{
+  "name": "Glass",
+  "author": "nx2-flow",
+  "description": "Glossy tiles over floating bubbles: in the manner of a well-known console's menu of 2012.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 5
+  },
+  "theme": "light",
+  "colors": {
+    "background": "#EAF4FB",
+    "text": "#2E3B47",
+    "textDim": "#6B7B8A",
+    "accent": "#1FA3E0",
+    "surface": "#FFFFFF",
+    "surfaceHi": "#FFFFFF",
+    "badge": "#CFE3F2",
+    "line": "#BCD6EA",
+    "hintBar": "#E2EFF8"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#F3F9FD",
+      "bottom": "#C6E1F4",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "bubbles",
+      "color": "#FFFFFF",
+      "count": 16,
+      "size": [
+        30,
+        110
+      ],
+      "speed": 16,
+      "alpha": 0.7
+    },
+    {
+      "type": "glow",
+      "color": "#FFFFFF",
+      "x": 0.5,
+      "y": -0.1,
+      "radius": 700,
+      "alpha": 0.6
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": true,
+    "case": false,
+    "outline": "#1FA3E0"
+  },
+  "text": {
+    "header": true,
+    "host": false,
+    "counter": true,
+    "title": {
+      "show": true,
+      "y": -122,
+      "size": 26
+    },
+    "subtitle": {
+      "show": true,
+      "y": -96,
+      "size": 17
+    }
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "Start"
+      },
+      {
+        "action": "options",
+        "label": "Options"
+      },
+      {
+        "action": "start_settings",
+        "label": "Before it starts"
+      },
+      {
+        "action": "shelf",
+        "label": "Style"
+      }
+    ],
+    "corners": true
+  },
+  "cursor": {
+    "shape": "hand",
+    "size": 64,
+    "player": true,
+    "playerText": "P1",
+    "playerColor": "#1FA3E0"
+  }
+}

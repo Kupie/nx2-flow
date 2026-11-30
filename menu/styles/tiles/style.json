@@ -1,0 +1,96 @@
+{
+  "name": "Tiles",
+  "author": "nx2-flow",
+  "description": "A row of square tiles over the selected game's own picture: in the manner of a well-known console's menu of 2013.",
+  "endless": false,
+  "navigation": {
+    "type": "line"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#0D1A30",
+    "text": "#FFFFFF",
+    "textDim": "#AEBBD0",
+    "accent": "#FFFFFF",
+    "onAccent": "#0D1A30",
+    "surface": "#18294A",
+    "surfaceHi": "#22375F",
+    "badge": "#2C4472",
+    "line": "#2C4472",
+    "hintBar": "#0D1A30"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#0C1A33",
+      "bottom": "#1E3A6C",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "selected",
+      "alpha": 0.3,
+      "y": 0.4
+    },
+    {
+      "type": "gradient",
+      "top": "#0C1A3300",
+      "bottom": "#0C1A33",
+      "from": 0.45,
+      "to": 1
+    },
+    {
+      "type": "glow",
+      "color": "#4C8DFF",
+      "x": 0.85,
+      "y": 0.15,
+      "radius": 420,
+      "alpha": 0.25,
+      "pulse": [
+        0.6,
+        1,
+        6
+      ]
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#FFFFFF"
+  },
+  "text": {
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": false,
+    "subtitle": false,
+    "clock": {
+      "show": true,
+      "x": 1150,
+      "y": 50,
+      "size": 22
+    }
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "Start"
+      },
+      {
+        "action": "flip",
+        "label": "Flip"
+      },
+      {
+        "action": "options",
+        "label": "Options"
+      },
+      {
+        "action": "shelf",
+        "label": "Style"
+      }
+    ],
+    "corners": true
+  }
+}
