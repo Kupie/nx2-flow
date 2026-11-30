@@ -30,10 +30,11 @@ DEFINES  := -D__SWITCH__ -D__SWITCH2__
 LIBDIRS  := $(PORTLIBS) $(LIBNX) $(DEVKITPRO)/portlibs/switch
 # (the GPU: OpenGL ES through EGL, linked in from the Switch 2 portlibs: Mesa over OunceVK. gpu.cpp)
 GL       := $(DEVKITPRO)/portlibs/switch2
-LIBS     := -L$(GL)/lib -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lnx
+LIBS     := -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lnx
 
 INCLUDES := -I$(GL)/include $(foreach dir,$(LIBDIRS),-I$(dir)/include) -Isource -I$(PARTS)
-LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+# (the Switch 2 portlibs first: the Switch 1 ones have an EGL of their own, switch-mesa, which goes through nvdrv)
+LIBPATHS := -L$(GL)/lib $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 CXXFLAGS := -g -O2 -Wall -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDES) -std=gnu++20 -fno-rtti -fno-exceptions
 LDFLAGS  := -specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(OUT)/$(TARGET).map
 TOOLS    := $(DEVKITPRO)/tools/bin

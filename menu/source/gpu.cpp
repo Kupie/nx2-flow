@@ -10,6 +10,11 @@
 #include <GLES2/gl2.h>
 #include <switch.h>
 
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <sys/stat.h>
+
 #include <unordered_map>
 
 #include "ui_views.h"
@@ -354,13 +359,51 @@ Sink g_sink;
 
 namespace Gpu {
 
-bool Start(std::string& why) {
-    g_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (g_display == EGL_NO_DISPLAY || !eglInitialize(g_display, nullptr, nullptr)) {
-        why = "EGL didn't start";
-        Stop();
-        return false;
+// (what the start did, and what Mesa and its Vulkan driver say of their troubles, which they say to the error stream: in
+// sdmc:/nx2-flow/gpu-log.txt, for a report)
+FILE* g_log;
+void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+void Log(const char* fmt, ...) {
+    if (!g_log) {
+        return;
     }
+    va_list a;
+    va_start(a, fmt);
+    vfprintf(g_log, fmt, a);
+    va_end(a);
+    fflush(g_log);
+}
+bool Failed(std::string& why, const char* step) {
+    char text[160];
+    std::snprintf(text, sizeof text, "%s (EGL error %#x, GL error %#x)", step, eglGetError(), glGetError());
+    why = text;
+    Log("failed: %s\n", text);
+    Stop();
+    return false;
+}
+
+bool Start(std::string& why) {
+    g_log = std::fopen("sdmc:/nx2-flow/gpu-log.txt", "w");
+    if (g_log && freopen("sdmc:/nx2-flow/gpu-stderr.txt", "w", stderr)) {
+        setvbuf(stderr, nullptr, _IONBF, 0);
+    }
+    setenv("MESA_DEBUG", "1", 1);
+    setenv("MESA_LOG_LEVEL", "debug", 1);
+    mkdir("sdmc:/nx2-flow/cache", 0777);
+    mkdir("sdmc:/nx2-flow/cache/mesa", 0777);
+    setenv("MESA_SHADER_CACHE_DIR", "sdmc:/nx2-flow/cache/mesa", 0);
+    Log("nx2-flow GPU start\n");
+    g_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    Log("eglGetDisplay: %p (error %#x)\n", g_display, eglGetError());
+    if (g_display == EGL_NO_DISPLAY) {
+        return Failed(why, "EGL has no display");
+    }
+    EGLint major = 0, minor = 0;
+    if (!eglInitialize(g_display, &major, &minor)) {
+        return Failed(why, "EGL didn't start");
+    }
+    Log("EGL %d.%d: %s, %s\nclient APIs: %s\nextensions: %s\n", major, minor, eglQueryString(g_display, EGL_VENDOR),
+        eglQueryString(g_display, EGL_VERSION), eglQueryString(g_display, EGL_CLIENT_APIS), eglQueryString(g_display, EGL_EXTENSIONS));
     eglBindAPI(EGL_OPENGL_ES_API);
     const EGLint attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8,
                                  EGL_GREEN_SIZE,      8,                  EGL_BLUE_SIZE,    8,              EGL_ALPHA_SIZE, 8,
@@ -368,26 +411,22 @@ bool Start(std::string& why) {
     EGLConfig config;
     EGLint n = 0;
     if (!eglChooseConfig(g_display, attributes, &config, 1, &n) || n < 1) {
-        why = "EGL has no fitting configuration";
-        Stop();
-        return false;
+        return Failed(why, "EGL has no fitting configuration");
     }
     nwindowSetDimensions(nwindowGetDefault(), kPanelW, kPanelH);
     g_surface = eglCreateWindowSurface(g_display, config, reinterpret_cast<EGLNativeWindowType>(nwindowGetDefault()), nullptr);
     if (g_surface == EGL_NO_SURFACE) {
-        why = "EGL couldn't draw to the screen";
-        Stop();
-        return false;
+        return Failed(why, "EGL couldn't draw to the screen");
     }
     const EGLint context[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
     g_context = eglCreateContext(g_display, config, EGL_NO_CONTEXT, context);
     if (g_context == EGL_NO_CONTEXT || !eglMakeCurrent(g_display, g_surface, g_surface, g_context)) {
-        why = "OpenGL ES didn't start";
-        Stop();
-        return false;
+        return Failed(why, "OpenGL ES didn't start");
     }
+    Log("GL: %s, %s, %s\n", (const char*)glGetString(GL_VENDOR), (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
     eglSwapInterval(g_display, 1);
     if (!Link(g_color, kColor, why) || !Link(g_layer, kLayer, why) || !Link(g_quad, kQuad, why) || !Link(g_box, kBox, why)) {
+        Log("failed: %s\n", why.c_str());
         Stop();
         return false;
     }
@@ -406,10 +445,9 @@ bool Start(std::string& why) {
     glEnable(GL_BLEND);
     glViewport(0, 0, kPanelW, kPanelH);
     if (glGetError() != GL_NO_ERROR) {
-        why = "OpenGL ES failed as it was set up";
-        Stop();
-        return false;
+        return Failed(why, "OpenGL ES failed as it was set up");
     }
+    Log("started\n");
     g_gpu = &g_sink;
     return true;
 }
