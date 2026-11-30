@@ -29,11 +29,34 @@ struct Image {
     int w{};
     int h{};
     std::vector<u32> px;
+    // (the GPU's copy of it, when the GPU draws: 0 none yet. Set to 0 again by whoever changes px in place)
+    mutable u64 gpu_id{};
 
     bool Empty() const {
         return w <= 0 || h <= 0 || px.empty();
     }
 };
+
+struct Quad;
+struct BoxFace;
+struct BoxVertex;
+
+/// What the GPU draws in place of the canvas's own pixel loops (gpu.cpp, on the console): the backdrop's gradients, the covers
+/// as quads and the cases' faces. Everything else (text, buttons, dialogs) is still drawn by the canvas, which is then a
+/// see-through layer laid over what the GPU drew. Null: the canvas draws everything, as it always did.
+struct GpuSink {
+    virtual ~GpuSink() = default;
+    virtual void Gradient(int x, int y, int w, int h, u32 top, u32 bottom) = 0;
+    virtual void Quad(const Image& img, const struct Quad& q, float u0, float u1, float shade, u32 shade_to, bool mirror,
+                      float mirror_gap) = 0;
+    virtual void Triangle(const Image* img, u32 solid, const BoxFace& face, const BoxVertex& a, const BoxVertex& b,
+                          const BoxVertex& d, float shade, u32 shade_to, float mirror_floor, float mirror_span) = 0;
+};
+inline GpuSink* g_gpu = nullptr;
+inline const Canvas* g_gpu_canvas = nullptr; // (the canvas whose drawing goes to it: the screen's, not a cover being made)
+inline GpuSink* GpuFor(const Canvas& c) {
+    return g_gpu != nullptr && &c == g_gpu_canvas ? g_gpu : nullptr;
+}
 
 inline u32 MixColor(u32 a, u32 b, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -50,6 +73,10 @@ inline u32 WithAlpha(u32 color, u8 alpha) {
 }
 
 inline void FillGradientV(Canvas& c, int x, int y, int w, int h, u32 top, u32 bottom) {
+    if (GpuSink* gpu = GpuFor(c)) {
+        gpu->Gradient(x, y, w, h, top, bottom);
+        return;
+    }
     for (int row = 0; row < h; ++row) {
         c.FillRect(x, y + row, w, 1, MixColor(top, bottom, h <= 1 ? 0.0f : row / float(h - 1)));
     }
@@ -146,6 +173,10 @@ inline bool g_shelf_cases = true;
 inline void BlitQuad(Canvas& c, const Image& img, const Quad& q, float u0, float u1, float shade,
                      u32 shade_to, bool mirror, bool smooth, float mirror_gap = 0.0f) {
     if (img.Empty() || q.x1 <= q.x0 || (mirror && !g_shelf_reflections)) {
+        return;
+    }
+    if (GpuSink* gpu = GpuFor(c)) {
+        gpu->Quad(img, q, u0, u1, shade, shade_to, mirror, mirror_gap);
         return;
     }
     const int xa = std::max(0, static_cast<int>(std::floor(q.x0)));
@@ -577,6 +608,10 @@ inline void FillBoxTriangle(Canvas& c, const Image* img, u32 solid, const BoxFac
     if (std::abs(area) < 0.5f) {
         return;
     }
+    if (GpuSink* gpu = GpuFor(c)) {
+        gpu->Triangle(img, solid, face, a, b, d, shade, shade_to, mirror_floor, mirror_span);
+        return;
+    }
     const int x0 = std::max(0, static_cast<int>(std::floor(std::min({a.x, b.x, d.x}))));
     const int x1 = std::min(c.Width() - 1, static_cast<int>(std::ceil(std::max({a.x, b.x, d.x}))));
     const int y0 = std::max(0, static_cast<int>(std::floor(std::min({a.y, b.y, d.y}))));
@@ -685,6 +720,7 @@ inline void DrawCase3D(Canvas& c, Font& font, const ShelfItem& item, const BoxPo
     if (art == nullptr && item.icon != nullptr && !item.icon->empty() && item.icon_size > 0) {
         icon_face.w = icon_face.h = item.icon_size;
         icon_face.px = *item.icon;
+        icon_face.gpu_id = 0; // (another icon in the same picture)
         art = &icon_face;
         wrap = false;
     }
@@ -916,7 +952,7 @@ inline BoxPose ForwardPose(const ShelfView& v, BoxPose pose) {
 
 /// Darkens the shelf behind a case that has been brought forward.
 inline void DimShelf(Canvas& c, const ShelfView& v, u32 towards) {
-    if (v.zoom <= 0.01f) {
+    if (v.zoom <= 0.01f || GpuFor(c)) {
         return;
     }
     const u32 lose = static_cast<u32>(std::clamp(v.zoom, 0.0f, 1.0f) * 150.0f);
@@ -1022,7 +1058,9 @@ inline void DrawShelfCases(Canvas& c, Font& font, const ShelfView& v,
     };
 
     const bool pile = v.style == ShelfStyle::Pile;
-    const int reach = v.style == ShelfStyle::Bookshelf ? 26 : pile ? 9 : 3;
+    // (how many on each side: more when the GPU draws them)
+    const bool gpu = GpuFor(c) != nullptr;
+    const int reach = v.style == ShelfStyle::Bookshelf ? 26 : pile ? (gpu ? 14 : 9) : (gpu ? 7 : 3);
     const auto draw = [&](int index, bool mirror) {
         if (index < 0 || index >= v.count) {
             return;
@@ -1088,7 +1126,7 @@ inline void DrawShelf(Canvas& c, Font& font, const ShelfView& v,
     const float cx = v.x + v.w / 2.0f;
     const float floor = ShelfFloorY(v);
     const int centre = static_cast<int>(std::lround(v.position));
-    constexpr int reach = 5;
+    const int reach = GpuFor(c) ? 10 : 5; // (how many on each side: more when the GPU draws them)
     // Covers darken into the backdrop: towards black on dark, towards the floor on light.
     const u32 shade_to = g_theme_light ? kColShelfHorizon : MakeColor(0, 0, 0);
     static Image icon_image; // Reused: an icon is copied into it to be drawn like a cover.
@@ -1097,6 +1135,9 @@ inline void DrawShelf(Canvas& c, Font& font, const ShelfView& v,
         const float d = index - v.position;
         const float away = std::min(std::abs(d), 1.0f);
         const ShelfPose p = PoseFor(v.style, d, cx, case_h);
+        if (p.cx + p.width < v.x - 8 || p.cx - p.width > v.x + v.w + 8) {
+            return; // (off the screen)
+        }
         // Games that are not selected hover, each to its own beat.
         const float bob = !g_shelf_floating ? 0.0f
                                             : away * case_h * 0.014f *
@@ -1158,6 +1199,7 @@ inline void DrawShelf(Canvas& c, Font& font, const ShelfView& v,
             if (has_icon) {
                 icon_image.w = icon_image.h = item.icon_size;
                 icon_image.px = *item.icon;
+                icon_image.gpu_id = 0; // (another icon in the same picture)
                 if (forward < 0.5f) {
                     BlitQuad(c, icon_image, q, 0.0f, 1.0f, p.shade, shade_to, true, false, gap);
                 }

@@ -45,6 +45,11 @@ public:
     /// Seconds the caller should rest after showing a frame. Not zero while a file is moving:
     /// drawing takes the processor from the threads that move it.
     float FramePause() const;
+    /// menu.cfg's "renderer": "auto" (the GPU, unless it failed before), "gpu" or "software".
+    std::string RendererSetting() const { return renderer; }
+    /// What draws the menu now: the GPU, or software (`why_not`: why the GPU isn't used, when it isn't by choice).
+    void SetRenderer(bool on_gpu, const std::string& why_not);
+    void SetFrameRate(float fps) { frame_rate = fps; }
 
 private:
     enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups };
@@ -162,6 +167,11 @@ private:
     float time{};
 
     // The settings (menu.cfg).
+    std::string renderer{"auto"};
+    bool gpu_now{};
+    std::string gpu_why_not;
+    bool show_fps{};
+    float frame_rate{};
     std::string games_folder{kDefaultGames};
     int style{};
     bool covers_shown{true};

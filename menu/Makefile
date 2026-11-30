@@ -19,7 +19,7 @@ endif
 TARGET   := nx2-flow
 VERSION  := 0.3.2
 OUT      := out
-SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch
+SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu
 # The rules for a NUP file kept in parts are the game loader's own header: one place for both.
 PARTS    := ../loader/runtime
 HEADERS  := $(wildcard source/*.h) $(PARTS)/nupparts.h $(PARTS)/nup_title.h
@@ -28,9 +28,11 @@ include $(DEVKITPRO)/libounce/switch2_rules
 ARCH     := $(SWITCH2_CPU) -mtp=soft -fPIE
 DEFINES  := -D__SWITCH__ -D__SWITCH2__
 LIBDIRS  := $(PORTLIBS) $(LIBNX) $(DEVKITPRO)/portlibs/switch
-LIBS     := -lnx
+# (the GPU: OpenGL ES through EGL, linked in from the Switch 2 portlibs: Mesa over OunceVK. gpu.cpp)
+GL       := $(DEVKITPRO)/portlibs/switch2
+LIBS     := -L$(GL)/lib -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lnx
 
-INCLUDES := $(foreach dir,$(LIBDIRS),-I$(dir)/include) -Isource -I$(PARTS)
+INCLUDES := -I$(GL)/include $(foreach dir,$(LIBDIRS),-I$(dir)/include) -Isource -I$(PARTS)
 LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 CXXFLAGS := -g -O2 -Wall -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDES) -std=gnu++20 -fno-rtti -fno-exceptions
 LDFLAGS  := -specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(OUT)/$(TARGET).map

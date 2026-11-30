@@ -153,6 +153,17 @@ public:
         if (a == 0) {
             return;
         }
+        if (layer) {
+            // (a see-through layer, laid over what the GPU drew: kept premultiplied, its alpha built up as things are drawn on it)
+            const u32 inv = 255 - a;
+            const u32 sr = (color & 0xFF) * a / 255, sg = ((color >> 8) & 0xFF) * a / 255, sb = ((color >> 16) & 0xFF) * a / 255;
+            const u32 rr = sr + (dst & 0xFF) * inv / 255;
+            const u32 rg = sg + ((dst >> 8) & 0xFF) * inv / 255;
+            const u32 rb = sb + ((dst >> 16) & 0xFF) * inv / 255;
+            const u32 ra = a + ((dst >> 24) & 0xFF) * inv / 255;
+            dst = MakeColor(static_cast<u8>(rr), static_cast<u8>(rg), static_cast<u8>(rb), static_cast<u8>(ra));
+            return;
+        }
         if (a >= 0xFF) {
             dst = (dst & 0xFF000000u) | (color & 0x00FFFFFFu);
             return;
@@ -234,6 +245,9 @@ public:
             }
         }
     }
+
+    /// A see-through layer (the GPU draws what is under it): what is drawn is kept premultiplied by its alpha.
+    bool layer = false;
 
 private:
     std::vector<u32> pixels;

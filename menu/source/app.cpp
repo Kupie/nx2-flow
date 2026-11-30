@@ -113,7 +113,8 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 }
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
-enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups };
+enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
+                  kSetRenderer, kSetFps };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -282,6 +283,11 @@ void App::LoadSettings() {
     }
     start_layered = Value(cfg, "start") != "loader";
     whole_romfs = Value(cfg, "whole") != "off";
+    renderer = Value(cfg, "renderer");
+    if (renderer != "gpu" && renderer != "software") {
+        renderer = "auto";
+    }
+    show_fps = Value(cfg, "fps") == "on";
     covers_shown = Value(cfg, "covers") != "hidden";
     cases = Value(cfg, "cases") != "off";
     light = Value(cfg, "theme") == "light";
@@ -298,6 +304,8 @@ void App::SaveSettings() {
     cfg["games"] = games_folder;
     cfg["start"] = start_layered ? "layered" : "loader";
     cfg["whole"] = whole_romfs ? "on" : "off";
+    cfg["renderer"] = renderer;
+    cfg["fps"] = show_fps ? "on" : "off";
     cfg["style"] = ShelfStyleName(static_cast<ShelfStyle>(style));
     cfg["covers"] = covers_shown ? "shown" : "hidden";
     cfg["cases"] = cases ? "on" : "off";
@@ -358,6 +366,14 @@ float App::FramePause() const {
         return 0.1f; // (the thread that unpacks has the processor)
     }
     return 0.0f;
+}
+
+void App::SetRenderer(bool on_gpu, const std::string& why_not) {
+    gpu_now = on_gpu;
+    gpu_why_not = why_not;
+    if (!on_gpu && renderer != "software" && !why_not.empty()) {
+        Notice("Drawn in software: " + why_not, true);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1999,6 +2015,13 @@ std::vector<App::Row> App::SettingsRows() {
                     "NUP, NSP and game card files of games that are unpacked already for LayeredFS (here or in nx2-layered's /nx2/), "
                     "which LayeredFS doesn't need: marked and deleted at once.",
                     false});
+    const std::string renderer_name = renderer == "gpu" ? "GPU" : renderer == "software" ? "Software" : "Automatic";
+    std::string renderer_help = "What draws the menu, from the next time it opens. Automatic: the console's GPU (smoother, more games on "
+                                "each side), unless it failed before; then software, as earlier versions. GPU: tried again even so. "
+                                "Software: never the GPU. Now: ";
+    renderer_help += gpu_now ? "the GPU." : "software" + (gpu_why_not.empty() ? std::string{"."} : " (" + gpu_why_not + ").");
+    rows.push_back({"Renderer", renderer_name + (gpu_now ? "  (GPU now)" : "  (software now)"), renderer_help, true});
+    rows.push_back({"Show frame rate", show_fps ? "On" : "Off", "How many frames a second the menu draws, in a corner.", true});
     return rows;
 }
 
@@ -2063,6 +2086,20 @@ void App::ChangeSetting(int row, int dir, bool press) {
             OpenDups();
         }
         return;
+    case kSetRenderer: {
+        static const char* const choices[] = {"auto", "gpu", "software"};
+        int at = renderer == "gpu" ? 1 : renderer == "software" ? 2 : 0;
+        at = (at + (dir < 0 ? 2 : 1)) % 3;
+        renderer = choices[at];
+        if (renderer == "gpu") {
+            std::remove(OnCard("/nx2-flow/.gpu-failed").c_str()); // (tried again: a failure before is forgotten)
+        }
+        Notice("From the next time nx2-flow opens");
+        break;
+    }
+    case kSetFps:
+        show_fps = !show_fps;
+        break;
     case kSetRescan:
         if (press) {
             std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
@@ -2273,6 +2310,12 @@ void App::Draw(Canvas& c) {
         DrawBusy(c);
     }
     DrawNotice(c);
+    if (show_fps) {
+        const std::string text = std::to_string(static_cast<int>(frame_rate + 0.5f)) + " fps" + (gpu_now ? "  GPU" : "  software");
+        const int w = font.Measure(text, 15);
+        c.FillRoundRect(c.Width() - w - 40, 60, w + 16, 24, 8, WithAlpha(kColBg, 0xC0));
+        font.Draw(c, c.Width() - w - 32, 77, text, 15, kColAccent);
+    }
 }
 
 void App::DrawBackdrop(Canvas& c) {

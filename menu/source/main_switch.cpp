@@ -18,6 +18,7 @@
 #include <switch.h>
 
 #include "app.h"
+#include "gpu.h"
 #include "lfs/lfs_run.h"
 #include "platform.h"
 #include "transfer.h"
@@ -491,7 +492,10 @@ struct Repeat {
     }
 };
 
-void Present(Framebuffer& fb, Canvas& canvas) {
+// The GPU draws the menu when it started (gpu.h); else the canvas is copied to a framebuffer, as it always was.
+bool g_use_gpu;
+
+void PresentSoftware(Framebuffer& fb, Canvas& canvas) {
     u32 pitch = 0;
     auto* base = static_cast<u8*>(framebufferBegin(&fb, &pitch));
     const int stride = static_cast<int>(pitch / sizeof(u32));
@@ -503,6 +507,22 @@ void Present(Framebuffer& fb, Canvas& canvas) {
     framebufferEnd(&fb);
 }
 
+/// A frame begins: with the GPU, the screen is cleared and the canvas is a see-through layer over it.
+void BeginFrame(Canvas& canvas) {
+    if (g_use_gpu) {
+        Gpu::BeginFrame();
+        canvas.Clear(0);
+    }
+}
+
+void Present(Framebuffer& fb, Canvas& canvas) {
+    if (g_use_gpu) {
+        Gpu::EndFrame(canvas);
+    } else {
+        PresentSoftware(fb, canvas);
+    }
+}
+
 /// A sentence on an otherwise empty screen, until a button: for what can't go on.
 void Say(Framebuffer& fb, Canvas& canvas, PadState& pad, const std::string& text) {
     Font font;
@@ -512,6 +532,7 @@ void Say(Framebuffer& fb, Canvas& canvas, PadState& pad, const std::string& text
         if (padGetButtonsDown(&pad) != 0) {
             break;
         }
+        BeginFrame(canvas);
         canvas.Clear(kColBg);
         int y = canvas.Height() / 2 - 20;
         for (const std::string& line : WrapLines(font, text, 22, canvas.Width() - 200)) {
@@ -534,34 +555,86 @@ Framebuffer* g_fb;
 // would start its menu again under a title that is about to be closed)
 void Platform::EndNow() {
     Transfer::Stop();
-    if (g_fb) {
+    if (g_use_gpu) {
+        Gpu::Stop();
+    } else if (g_fb) {
         framebufferClose(g_fb);
     }
     svcExitProcess();
     __builtin_unreachable();
 }
 
+namespace {
+// (written before the GPU is started, and deleted once it has shown a second of frames: still there at the next start, the
+// GPU stopped the menu (a hang, a crash) and the file is renamed to the second, after which "Automatic" draws in software)
+constexpr const char* kGpuStarting = "sdmc:/nx2-flow/.gpu-starting";
+constexpr const char* kGpuFailed = "sdmc:/nx2-flow/.gpu-failed";
+
+bool FileThere(const char* path) {
+    if (FILE* f = std::fopen(path, "rb")) {
+        std::fclose(f);
+        return true;
+    }
+    return false;
+}
+} // namespace
+
 int main(int, char**) {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad;
     padInitializeDefault(&pad);
-
-    Framebuffer fb;
-    framebufferCreate(&fb, nwindowGetDefault(), kPanelW, kPanelH, PIXEL_FORMAT_RGBA_8888, 2);
-    framebufferMakeLinear(&fb);
-    g_fb = &fb;
 
     Flow::SetCardRoot("sdmc:");
     auto canvas = std::make_unique<Canvas>();
     auto app = std::make_unique<Flow::App>();
     app->Start();
 
+    // The GPU, unless the settings say software, or "Automatic" and it failed before. Anything wrong: software, as before.
+    const std::string choice = app->RendererSetting(); // "auto", "gpu" or "software"
+    std::string not_gpu;
+    if (FileThere(kGpuStarting)) {
+        std::remove(kGpuFailed);
+        std::rename(kGpuStarting, kGpuFailed);
+    }
+    if (choice == "software") {
+        not_gpu = "the settings say software";
+    } else if (choice != "gpu" && FileThere(kGpuFailed)) {
+        not_gpu = "the GPU stopped the menu the last time it was tried (Settings > Renderer > GPU tries it again)";
+    } else {
+        if (FILE* f = std::fopen(kGpuStarting, "wb")) {
+            std::fclose(f);
+        }
+        std::string why;
+        g_use_gpu = Gpu::Start(why);
+        if (!g_use_gpu) {
+            std::remove(kGpuStarting);
+            not_gpu = why;
+        }
+    }
+    Framebuffer fb;
+    if (g_use_gpu) {
+        canvas->layer = true;
+        g_gpu_canvas = canvas.get();
+    } else {
+        framebufferCreate(&fb, nwindowGetDefault(), kPanelW, kPanelH, PIXEL_FORMAT_RGBA_8888, 2);
+        framebufferMakeLinear(&fb);
+        g_fb = &fb;
+    }
+    app->SetRenderer(g_use_gpu, not_gpu);
+    int gpu_frames = 0;
+    float fps = 60.0f;
+
     Repeat up, down, left, right;
     u64 last = armGetSystemTick();
     while (appletMainLoop()) {
         const u64 now = armGetSystemTick();
-        const float dt = std::min(0.1f, static_cast<float>(armTicksToNs(now - last)) / 1e9f);
+        const float raw_dt = static_cast<float>(armTicksToNs(now - last)) / 1e9f;
+        const float dt = std::min(0.1f, raw_dt);
         last = now;
+        if (raw_dt > 0.0f) {
+            fps += (1.0f / raw_dt - fps) * 0.05f;
+        }
+        app->SetFrameRate(fps);
 
         padUpdate(&pad);
         const u64 pressed = padGetButtonsDown(&pad), held = padGetButtons(&pad);
@@ -603,8 +676,12 @@ int main(int, char**) {
             }
             break;
         }
+        BeginFrame(*canvas);
         app->Draw(*canvas);
         Present(fb, *canvas);
+        if (g_use_gpu && ++gpu_frames == 60) {
+            std::remove(kGpuStarting); // (a second of frames: the GPU works here)
+        }
         // While a file is moving the screen is redrawn a few times a second: this thread comes
         // before the ones that move it, so what it doesn't take is theirs.
         if (const float pause = app->FramePause(); pause > 0.0f) {
@@ -613,6 +690,11 @@ int main(int, char**) {
     }
     app->Finish();
     Transfer::Stop();
-    framebufferClose(&fb);
+    if (g_use_gpu) {
+        std::remove(kGpuStarting); // (left before a second of frames: not the GPU's doing)
+        Gpu::Stop();
+    } else {
+        framebufferClose(&fb);
+    }
     return 0;
 }
