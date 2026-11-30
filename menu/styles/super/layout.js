@@ -12,7 +12,7 @@ function layout(ctx) {
     if (x < -260 || x > ctx.screenWidth + 260) continue;
     var y = 330 - 26 * (1 - t) + 4 * Math.sin(ctx.time * 2 + place);
     // (the style's own model, "snes" in style.json: a wide grey cartridge, its picture on the label)
-    out.push({ place: place, x: x, y: y, h: tall, model: 'snes', aspect: 1.36, outline: ad < 0.5, art: 'icon', reflect: false,
+    out.push({ place: place, x: x, y: y, h: tall, model: 'snes', aspect: 1.42, outline: ad < 0.5, art: 'icon', reflect: false,
                yaw: -d * 0.22 + (ad < 0.5 ? 0.12 * Math.sin(ctx.time * 1.2) : 0), pitch: -0.10,
                shade: Math.min(0.35, 0.12 * ad), z: -ad });
   }

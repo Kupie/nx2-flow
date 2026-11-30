@@ -20,7 +20,7 @@ function layout(ctx) {
     if (y < -ch || y > ctx.screenHeight * 0.80) continue;
     var sel = i === ctx.selected;
     var hop = sel ? Math.abs(Math.sin(ctx.time * 6)) * 6 : 0;
-    out.push({ place: i, x: x0 + col * cw, y: y - hop, h: tall * (sel ? 1.06 : 1), model: 'nes', aspect: 0.86, outline: sel,
+    out.push({ place: i, x: x0 + col * cw, y: y - hop, h: tall * (sel ? 1.06 : 1), model: 'nes', aspect: 0.87, outline: sel,
                art: 'icon', reflect: false,
                yaw: sel ? 0.25 * Math.sin(ctx.time * 1.5) : 0.08, pitch: -0.08, z: sel ? 10 : 0 });
   }

@@ -328,43 +328,53 @@ def box(x, y, z, w, h, d, color, label=None):
 
 
 def nes_cartridge():
-    body, dark, darker = '#8C8C8C', '#6E6E6E', '#4A4A4A'
+    # (1 tall, 0.87 wide: x from -0.435 to 0.435, y from -0.5 at the top to 0.5; the front towards the eye at z -0.065)
+    body, dark, darker, label_edge = '#7C7C7C', '#626262', '#4C4C4C', '#2A2A2A'
+    front = -0.065
     parts = [
-        box(0, 0.02, 0, 0.86, 0.96, 0.13, body),                 # the shell
-        box(0, -0.475, 0, 0.80, 0.05, 0.13, body),               # its top lip, a little narrower
-        box(-0.44, -0.30, 0, 0.03, 0.14, 0.10, dark),            # the steps in its sides, near the top
-        box(0.44, -0.30, 0, 0.03, 0.14, 0.10, dark),
-        box(0, -0.15, -0.066, 0.70, 0.50, 0.004, '#F0F0F0', 'front'),  # the label, its picture
-        box(0, -0.15, -0.0655, 0.74, 0.54, 0.003, dark),         # the label's recess round it
+        box(0, -0.075, 0, 0.87, 0.79, 0.13, body),                 # the shell, down to the label's foot
+        box(-0.2825, 0.405, 0, 0.305, 0.17, 0.13, body),           # its left column goes down to the very bottom
+        box(0.1525, 0.39, 0, 0.565, 0.14, 0.13, body),             # the rest stops a little higher
+        box(0, -0.485, 0, 0.80, 0.03, 0.12, body),                 # the top edge, its corners cut back
+        box(0.4225, 0.42, 0, 0.025, 0.08, 0.10, darker),           # the step in the right side, near the bottom
+        box(-0.095, -0.07, front - 0.002, 0.012, 0.80, 0.004, dark),  # the groove beside the ribbed column
     ]
-    for k in range(6):                                           # the grip's ridges, across its lower part
-        parts.append(box(0, 0.19 + k * 0.042, -0.068, 0.74, 0.016, 0.008, dark))
+    for k in range(4):                                             # the column's slats at the top, set in
+        parts.append(box(-0.22, -0.445 + k * 0.032, front - 0.001, 0.25, 0.014, 0.004, darker))
+    for k in range(18):                                            # its ribs, down to the foot
+        parts.append(box(-0.215, -0.31 + k * 0.040, front - 0.004, 0.24, 0.022, 0.008, dark))
     parts += [
-        box(0, 0.445, -0.068, 0.10, 0.03, 0.006, darker),        # the arrow, pointing in
-        box(0, 0.418, -0.068, 0.05, 0.03, 0.006, darker),
-        box(0, 0.49, 0, 0.78, 0.02, 0.10, darker),               # the connector's edge
+        box(-0.215, 0.46, front - 0.005, 0.24, 0.05, 0.010, body),  # the block at the column's foot
+        box(0.18, -0.115, front - 0.003, 0.47, 0.69, 0.004, label_edge),  # the label's recess
+        box(0.18, -0.115, front - 0.006, 0.43, 0.65, 0.004, '#F0F0F0', 'front'),  # the label, its picture
     ]
-    return {'parts': parts, 'labelColor': '#D8D8D8'}
+    for k, w in enumerate([0.10, 0.07, 0.045, 0.02]):              # the arrow under the label, pointing down
+        parts.append(box(0.06, 0.305 + k * 0.016, front - 0.004, w, 0.016, 0.006, darker))
+    return {'parts': parts, 'labelColor': '#202020'}
 
 
 def snes_cartridge():
-    body, dark, darker = '#B4B4BC', '#8E8E98', '#5A5A64'
-    w = 1.36
+    # (1 tall, 1.42 wide; a raised middle with the label over a three-part grip, ribbed wings each side)
+    body, wing, dark, darker = '#B9B9C1', '#AEAEB7', '#8E8E98', '#62626C'
+    front = -0.10
     parts = [
-        box(0, 0.06, 0, w, 0.88, 0.22, body),                    # the shell
-        box(0, -0.42, 0, w - 0.10, 0.08, 0.22, body),            # its rounded shoulders: a narrower band on top
-        box(0, -0.47, 0, w - 0.24, 0.04, 0.20, body),
-        box(0, -0.06, -0.111, 0.86, 0.56, 0.004, '#F4F4F4', 'front'),  # the label
-        box(0, -0.06, -0.1105, 0.92, 0.62, 0.003, dark),         # its frame
-        box(0, 0.38, -0.112, w - 0.20, 0.16, 0.006, dark),       # the grip, a band across its foot
+        box(0, 0, 0, 0.96, 1.0, 0.20, body),                       # the raised middle
+        box(-0.595, 0.04, 0.02, 0.23, 0.92, 0.16, wing),           # the wings, a little lower and set back
+        box(0.595, 0.04, 0.02, 0.23, 0.92, 0.16, wing),
+        box(0, -0.27, front - 0.002, 0.88, 0.42, 0.004, '#1E1E22'),  # the label's dark edge
+        box(0.0, -0.27, front - 0.005, 0.84, 0.38, 0.004, '#F4F4F4', 'front'),  # the label
+        box(0, 0.255, front + 0.004, 0.80, 0.38, 0.004, dark),     # the grip, set in below it
+        box(0, 0.27, front + 0.002, 0.76, 0.32, 0.004, body),
+        box(-0.133, 0.27, front + 0.001, 0.010, 0.32, 0.004, dark),  # its two dividing lines
+        box(0.133, 0.27, front + 0.001, 0.010, 0.32, 0.004, dark),
     ]
-    for side in (-1, 1):                                         # the ridges each side of the label
-        for k in range(4):
-            parts.append(box(side * (0.50 + k * 0.035), -0.06, -0.113, 0.014, 0.50, 0.008, dark))
-    for k in range(9):                                           # the grip's own little ridges
-        parts.append(box(-0.48 + k * 0.12, 0.38, -0.116, 0.02, 0.11, 0.006, darker))
-    parts.append(box(0, 0.505, 0, w - 0.30, 0.012, 0.16, darker))  # the connector's slot
-    return {'parts': parts, 'labelColor': '#E4E4EA'}
+    for side in (-1, 1):
+        for y in (-0.29, -0.12, 0.05, 0.22, 0.38):                 # the grooves across each wing
+            parts.append(box(side * 0.595, y, -0.061, 0.23, 0.012, 0.004, dark))
+        parts.append(box(side * 0.64, 0.43, -0.062, 0.035, 0.035, 0.004, darker))  # the screws
+        parts.append(box(side * 0.64, 0.43, -0.064, 0.016, 0.016, 0.004, '#C8C8A0'))
+    parts.append(box(0, 0.505, 0, 0.80, 0.012, 0.14, darker))      # the connector's slot
+    return {'parts': parts, 'labelColor': '#202024'}
 
 
 RETRO_GRID = '''
@@ -412,7 +422,7 @@ function layout(ctx) {
     if (y < -ch || y > ctx.screenHeight * 0.80) continue;
     var sel = i === ctx.selected;
     var hop = sel ? Math.abs(Math.sin(ctx.time * 6)) * 6 : 0;
-    out.push({ place: i, x: x0 + col * cw, y: y - hop, h: tall * (sel ? 1.06 : 1), model: 'nes', aspect: 0.86, outline: sel,
+    out.push({ place: i, x: x0 + col * cw, y: y - hop, h: tall * (sel ? 1.06 : 1), model: 'nes', aspect: 0.87, outline: sel,
                art: 'icon', reflect: false,
                yaw: sel ? 0.25 * Math.sin(ctx.time * 1.5) : 0.08, pitch: -0.08, z: sel ? 10 : 0 });
   }
@@ -490,7 +500,7 @@ function layout(ctx) {
     if (x < -260 || x > ctx.screenWidth + 260) continue;
     var y = 330 - 26 * (1 - t) + 4 * Math.sin(ctx.time * 2 + place);
     // (the style's own model, "snes" in style.json: a wide grey cartridge, its picture on the label)
-    out.push({ place: place, x: x, y: y, h: tall, model: 'snes', aspect: 1.36, outline: ad < 0.5, art: 'icon', reflect: false,
+    out.push({ place: place, x: x, y: y, h: tall, model: 'snes', aspect: 1.42, outline: ad < 0.5, art: 'icon', reflect: false,
                yaw: -d * 0.22 + (ad < 0.5 ? 0.12 * Math.sin(ctx.time * 1.2) : 0), pitch: -0.10,
                shade: Math.min(0.35, 0.12 * ad), z: -ad });
   }
