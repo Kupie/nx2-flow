@@ -2,7 +2,7 @@
   "folders": true,
   "name": "Glass",
   "author": "nx2-flow",
-  "description": "Glossy tiles over floating bubbles: in the manner of a well-known console's menu of 2012.",
+  "description": "Five by three tiles with white glassy edges on a faint grid, a white top bar and a row of round buttons below: in the manner of a well-known console's menu of 2012.",
   "endless": false,
   "arrange": {
     "columns": 5,
@@ -10,91 +10,249 @@
   },
   "theme": "light",
   "colors": {
-    "background": "#EAF4FB",
-    "text": "#2E3B47",
-    "textDim": "#6B7B8A",
-    "accent": "#1FA3E0",
+    "background": "#F3F4F6",
+    "text": "#3E454C",
+    "textDim": "#7C858E",
+    "accent": "#1FB2EE",
     "surface": "#FFFFFF",
     "surfaceHi": "#FFFFFF",
-    "badge": "#CFE3F2",
-    "line": "#BCD6EA",
-    "hintBar": "#E2EFF8"
+    "badge": "#DCE1E6",
+    "line": "#CCD3DA",
+    "hintBar": "#E6EAEE"
   },
   "background": [
     {
       "type": "gradient",
-      "top": "#F3F9FD",
-      "bottom": "#C6E1F4",
+      "top": "#FBFBFC",
+      "bottom": "#E9ECEF",
       "from": 0,
       "to": 1
     },
     {
-      "type": "bubbles",
-      "color": "#FFFFFF",
-      "count": 16,
-      "size": [
-        30,
-        110
-      ],
-      "speed": 16,
-      "alpha": 0.7
+      "type": "grid",
+      "color": "#E1E5E9",
+      "size": 36,
+      "line": 1,
+      "scroll": [
+        3,
+        2
+      ]
     },
     {
       "type": "glow",
       "color": "#FFFFFF",
       "x": 0.5,
-      "y": -0.1,
-      "radius": 700,
-      "alpha": 0.6
+      "y": 0.45,
+      "radius": 560,
+      "alpha": 0.35
+    },
+    {
+      "type": "bubbles",
+      "color": "#FFFFFF",
+      "count": 8,
+      "size": [
+        24,
+        70
+      ],
+      "speed": 10,
+      "alpha": 0.35
+    }
+  ],
+  "panels": [
+    {
+      "type": "box",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 64,
+      "radius": 0,
+      "top": "#FFFFFF",
+      "bottom": "#F1F3F5",
+      "shadow": true
+    },
+    {
+      "type": "box",
+      "x": 0,
+      "y": 612,
+      "w": 1280,
+      "h": 108,
+      "radius": 0,
+      "top": "#F4F6F8E6",
+      "bottom": "#E4E8ECF2"
     }
   ],
   "cover": {
     "reflection": false,
-    "float": true,
+    "float": false,
     "case": false,
-    "outline": "#1FA3E0"
+    "outline": "#1FB2EE"
   },
   "text": {
-    "header": true,
+    "header": false,
     "host": false,
-    "counter": true,
+    "counter": false,
+    "battery": {
+      "show": true,
+      "x": 1180,
+      "y": 20,
+      "size": 16
+    },
     "title": {
       "show": true,
-      "y": -122,
-      "size": 26
+      "y": 40,
+      "size": 24
     },
-    "subtitle": {
-      "show": true,
-      "y": -96,
-      "size": 17
-    }
+    "subtitle": false,
+    "texts": [
+      {
+        "text": "{time}",
+        "x": 1150,
+        "y": 40,
+        "size": 20,
+        "color": "#7C858E",
+        "align": "right"
+      }
+    ]
   },
   "buttons": {
-    "pills": [
+    "pills": false,
+    "corners": false,
+    "items": [
       {
-        "action": "play",
-        "label": "Start"
+        "action": "views",
+        "x": 44,
+        "y": 32,
+        "size": 46,
+        "background": "#EEF1F4",
+        "color": "#5E6770",
+        "icon": "user",
+        "ring": "#D1D7DD",
+        "ringWidth": 2,
+        "shadow": false
       },
       {
         "action": "options",
-        "label": "Options"
+        "x": 276.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "info",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
       },
       {
         "action": "start_settings",
-        "label": "Before it starts"
+        "x": 380.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "check",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
+      },
+      {
+        "action": "views",
+        "x": 484.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "search",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
       },
       {
         "action": "shelf",
-        "label": "Style"
+        "x": 588.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "shelf",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
+      },
+      {
+        "action": "transfer",
+        "x": 692.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "link",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
+      },
+      {
+        "action": "dump",
+        "x": 796.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "refresh",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
+      },
+      {
+        "action": "settings",
+        "x": 900.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "gear",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
+      },
+      {
+        "action": "exit",
+        "x": 1004.0,
+        "y": 664,
+        "size": 62,
+        "background": "#FFFFFF",
+        "color": "#6C757E",
+        "icon": "power",
+        "ring": "#D4DAE0",
+        "ringWidth": 2,
+        "shadow": true
+      },
+      {
+        "action": "page_prev",
+        "x": 26,
+        "y": 330,
+        "size": 44,
+        "background": "#FFFFFF00",
+        "color": "#8C959E",
+        "icon": "left",
+        "shadow": false
+      },
+      {
+        "action": "page_next",
+        "x": 1254,
+        "y": 330,
+        "size": 44,
+        "background": "#FFFFFF00",
+        "color": "#8C959E",
+        "icon": "right",
+        "shadow": false
       }
-    ],
-    "corners": true
+    ]
   },
   "cursor": {
     "shape": "hand",
     "size": 64,
     "player": true,
     "playerText": "P1",
-    "playerColor": "#1FA3E0"
+    "playerColor": "#1FB2EE"
   }
 }

@@ -22,7 +22,7 @@ using SwitchFrontend::Ui::Model;
 
 /// One layer of a style's background, drawn back to front.
 struct StyleLayer {
-    std::string type;          // gradient, image, waves, bubbles, particles, glow
+    std::string type;          // gradient, image, waves, bubbles, particles, glow, selected, shapes, checker, scanlines, grid, bar
     u32 color{0xFFFFFFFFu}, top{}, bottom{};
     float from{0.0f}, to{1.0f}; // (gradient: from where to where down the screen, 0..1; to_floor: down to the shelf's floor)
     bool from_floor{}, to_floor{};
@@ -35,6 +35,8 @@ struct StyleLayer {
     int count{3};
     float size_min{20.0f}, size_max{60.0f};
     float speed{1.0f}, amplitude{30.0f}, wavelength{400.0f}, thickness{80.0f};
+    float line{1.0f};          // (grid, bar: a line's width in pixels)
+    float flat{0.6f};          // (bar: the share of the screen's width, in its middle, where its edge is level)
     int seed{1};
     // (selected: where a game's own pictures are, and what to show without them)
     std::string images{"/nx2-flow/backgrounds"};
@@ -110,6 +112,10 @@ struct Style {
         std::string file;           // a picture of the style's folder
         bool hint{true};            // the button's name on a small badge
         bool shadow{true};
+        u32 ring{};                 // (a ring round it, of this colour; 0: none)
+        float ring_width{3};
+        std::string text;           // (words on it, under its icon or alone: placeholders as in texts)
+        float text_size{16};
         bool loaded{};
         Image img;
     };
@@ -184,6 +190,7 @@ struct LayoutItem {
     float shade{};
     float aspect{0.615f}, depth{0.105f};
     bool plain{};          // a plain card, no case's rim or hinge
+    bool crop{};           // its picture keeps its shape: its middle fills the front, the rest is cut off
     bool reflect{true};
     float z{};             // drawn from the lowest to the highest
     bool icon{};           // its face is the game's icon, not its cover

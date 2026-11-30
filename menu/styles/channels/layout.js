@@ -1,4 +1,4 @@
-// Channels (nx2-flow's own style): A white grid of rounded channels, a clock under them: in the manner of a well-known home console's menu of 2006.
+// Channels (nx2-flow's own style): Four by three channels in grey frames on fine white lines, a curved bar with the clock and two round buttons: in the manner of a well-known home console's menu of 2006.
 
 // An arranged style's places (style.json's "arrange"): pages side by side, each a grid; a place's middle on the screen.
 function placeOf(ctx, i, cellW, cellH, top) {
@@ -17,33 +17,32 @@ function pageDots(ctx, out, y, color, colorOn) {
   }
 }
 
-// Channels: pages of four by three places, each a wide white frame round a game's icon; empty places stay as frames.
-// Hold A on a game to move it to another place (another page too: left and right past the edge).
+// Channels: pages of four by three channels. Each is a wide grey frame with the game's picture filling it (its middle,
+// "crop"); an empty place is a bare frame. Hold A on a game to move it to another place (another page too: past the edge).
 function layout(ctx) {
   var out = [];
   if (!ctx.slots) return out;
-  var cellW = 272, cellH = 142, th = 96, top = 74;
+  var cellW = 286, cellH = 150, th = 118, top = 52, wide = 1.84;
   for (var i = 0; i < ctx.slots.length; i++) {
     var p = placeOf(ctx, i, cellW, cellH, top);
     if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     if (g < 0) {
-      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: 1,
-                 plate: { padX: 78, padY: 16, radius: 24, top: '#FFFFFF8C', bottom: '#E3E8EC8C' }, outline: sel && ctx.carrying < 0, z: 0 });
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: wide,
+                 plate: { pad: 5, radius: 20, top: '#E4E6E9', bottom: '#D6D9DD' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
-    var grow = sel ? 1.05 + 0.02 * Math.sin(ctx.time * 3) : 1;
-    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.02, plain: true, radius: 0.12, art: 'icon',
-               reflect: false, gloss: 0.25, outline: sel && ctx.carrying < 0,
-               plate: { padX: 78 * grow, padY: 16 * grow, radius: 24, top: '#FFFFFF', bottom: '#E6EAEE' }, z: sel ? 10 : 0 });
+    var grow = sel ? 1.06 : 1;
+    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: wide, depth: 0.01, plain: true, radius: 0.13, art: 'icon',
+               crop: true, reflect: false, gloss: 0.18, outline: sel && ctx.carrying < 0,
+               plate: { pad: 5 * grow, radius: 20, top: '#C9CED3', bottom: '#AEB4BA' }, z: sel ? 10 : 0 });
   }
   if (ctx.carrying >= 0) {
-    // the game being moved, held above the place it would go to
+    // the channel being moved, held above the place it would go to
     var q = placeOf(ctx, ctx.selectedSlot, cellW, cellH, top);
-    out.push({ place: ctx.carrying, x: q.x, y: q.y - 10 + 4 * Math.sin(ctx.time * 5), h: th * 1.15, aspect: 1, depth: 0.02,
-               plain: true, radius: 0.12, art: 'icon', reflect: false, outline: true,
-               plate: { padX: 90, padY: 20, radius: 26, top: '#FFFFFF', bottom: '#DCE3E8' }, z: 100 });
+    out.push({ place: ctx.carrying, x: q.x, y: q.y - 10 + 4 * Math.sin(ctx.time * 5), h: th * 1.12, aspect: wide, depth: 0.01,
+               plain: true, radius: 0.13, art: 'icon', crop: true, reflect: false, outline: true,
+               plate: { pad: 6, radius: 22, top: '#C9CED3', bottom: '#AEB4BA' }, z: 100 });
   }
-  pageDots(ctx, out, 540, '#B9C2CA', '#33B7EA');
   return out;
 }

@@ -251,7 +251,7 @@ inline void BlitQuad(Canvas& c, const Image& img, const Quad& q, float u0, float
 // ---------------------------------------------------------------------------------------------
 // Icons, drawn from primitives so they scale and need no assets.
 
-enum class Icon { Gear, Power, Search, Flip, Shelf, Info, Refresh, Back, Warning, Check, Link };
+enum class Icon { Gear, Power, Search, Flip, Shelf, Info, Refresh, Back, Warning, Check, Link, Left, Right, Mail, Play, User };
 
 inline void DrawIcon(Canvas& c, Icon icon, float cx, float cy, float size, u32 color) {
     const float r = size / 2;
@@ -317,6 +317,36 @@ inline void DrawIcon(Canvas& c, Icon icon, float cx, float cy, float size, u32 c
         StrokeLine(c, cx - r * 0.92f, cy + r * 0.72f, cx + r * 0.92f, cy + r * 0.72f, w, color);
         StrokeLine(c, cx, cy - r * 0.30f, cx, cy + r * 0.22f, w, color);
         FillDisc(c, cx, cy + r * 0.48f, w * 0.7f, color);
+        break;
+    case Icon::Left:
+    case Icon::Right: {
+        const float s = icon == Icon::Left ? -1.0f : 1.0f;
+        StrokeLine(c, cx - s * r * 0.30f, cy - r * 0.70f, cx + s * r * 0.40f, cy, w * 1.4f, color);
+        StrokeLine(c, cx + s * r * 0.40f, cy, cx - s * r * 0.30f, cy + r * 0.70f, w * 1.4f, color);
+        break;
+    }
+    case Icon::Mail:
+        StrokeLine(c, cx - r * 0.85f, cy - r * 0.55f, cx + r * 0.85f, cy - r * 0.55f, w, color);
+        StrokeLine(c, cx + r * 0.85f, cy - r * 0.55f, cx + r * 0.85f, cy + r * 0.55f, w, color);
+        StrokeLine(c, cx + r * 0.85f, cy + r * 0.55f, cx - r * 0.85f, cy + r * 0.55f, w, color);
+        StrokeLine(c, cx - r * 0.85f, cy + r * 0.55f, cx - r * 0.85f, cy - r * 0.55f, w, color);
+        StrokeLine(c, cx - r * 0.85f, cy - r * 0.55f, cx, cy + r * 0.10f, w, color);
+        StrokeLine(c, cx, cy + r * 0.10f, cx + r * 0.85f, cy - r * 0.55f, w, color);
+        break;
+    case Icon::Play:
+        for (int i = 0; i <= 8; ++i) {
+            const float t = i / 8.0f;
+            StrokeLine(c, cx - r * 0.45f, cy - r * 0.70f * (1.0f - t), cx - r * 0.45f + r * 1.15f * (1.0f - t), cy, w, color);
+            StrokeLine(c, cx - r * 0.45f, cy + r * 0.70f * (1.0f - t), cx - r * 0.45f + r * 1.15f * (1.0f - t), cy, w, color);
+        }
+        break;
+    case Icon::User:
+        FillDisc(c, cx, cy - r * 0.35f, r * 0.36f, color);
+        for (int i = 0; i <= 12; ++i) {
+            const float a = 3.14159265f + i * 3.14159265f / 12;
+            FillDisc(c, cx + std::cos(a) * r * 0.62f, cy + r * 0.75f + std::sin(a) * r * 0.55f, w * 0.9f, color);
+        }
+        StrokeLine(c, cx - r * 0.62f, cy + r * 0.75f, cx + r * 0.62f, cy + r * 0.75f, w, color);
         break;
     case Icon::Check:
         StrokeLine(c, cx - r * 0.70f, cy + r * 0.05f, cx - r * 0.18f, cy + r * 0.55f, w * 1.2f,
@@ -515,6 +545,7 @@ struct BoxPose {
     float depth{kCaseDepth};
     bool plain{};
     float radius{0.024f}; // (its corners' roundness, as a share of its height)
+    bool crop{};          // (its front's picture keeps its shape, its middle filling the face, its edges cut off)
 };
 
 inline BoxPose MixPose(const BoxPose& a, const BoxPose& b, float t) {
@@ -546,6 +577,7 @@ struct BoxFace {
     int kind{};         // 0 front, 1 back, 2 spine, 3 opening side, 4 top, 5 bottom, 6 a plain card's (no case's details)
     float w{1}, h{1};   // The face's size, in case heights.
     float u0{}, u1{1};  // The part of the picture that goes across it.
+    float v0{}, v1{1};  // ...and down it.
     u32 plastic{};      // The case itself, where no print covers it.
     float radius{0.024f}; // Its corners' roundness, in case heights.
 };
@@ -689,7 +721,7 @@ inline void FillBoxTriangle(Canvas& c, const Image* img, u32 solid, const BoxFac
                 color = face.plastic;
             } else if (textured) {
                 float u = (face.u0 + (face.u1 - face.u0) * fs) * iw;
-                float v = ft * ih;
+                float v = (face.v0 + (face.v1 - face.v0) * ft) * ih;
                 if (g_pixelate > 1) {
                     u = (std::floor(u / g_pixelate) + 0.5f) * g_pixelate;
                     v = (std::floor(v / g_pixelate) + 0.5f) * g_pixelate;
@@ -870,6 +902,16 @@ inline void DrawCase3D(Canvas& c, Font& font, const ShelfItem& item, const BoxPo
         info.h = face.kind >= 4 ? pose.depth : 1.0f;
         info.u0 = u0;
         info.u1 = u1;
+        if (pose.crop && face.kind == 0 && img != nullptr && img->h > 0 && !wrap) {
+            const float face_aspect = pose.aspect, pic_aspect = static_cast<float>(img->w) / img->h;
+            if (face_aspect > pic_aspect) {
+                const float keep = pic_aspect / face_aspect;
+                info.v0 = 0.5f - keep / 2, info.v1 = 0.5f + keep / 2;
+            } else {
+                const float keep = face_aspect / pic_aspect;
+                info.u0 = 0.5f - keep / 2, info.u1 = 0.5f + keep / 2;
+            }
+        }
         info.plastic = face.kind == 5 ? plastic_dark : plastic;
         info.radius = pose.radius;
         if (mirror_floor >= 0.0f) {

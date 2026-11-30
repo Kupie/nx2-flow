@@ -3348,7 +3348,8 @@ void App::DrawShelfScreen(Canvas& c) {
             Icon icon;
         } kIcons[] = {{"gear", Icon::Gear}, {"power", Icon::Power}, {"link", Icon::Link}, {"info", Icon::Info}, {"shelf", Icon::Shelf},
                       {"flip", Icon::Flip}, {"check", Icon::Check}, {"search", Icon::Search}, {"refresh", Icon::Refresh},
-                      {"back", Icon::Back}};
+                      {"back", Icon::Back}, {"left", Icon::Left}, {"right", Icon::Right}, {"mail", Icon::Mail},
+                      {"play", Icon::Play}, {"user", Icon::User}, {"warning", Icon::Warning}};
         for (Style::Button& b : look->buttons) {
             const float half = b.size / 2;
             hits.push_back({b.x - half, b.y - half, b.x + half, b.y + half, -1, -1, b.action});
@@ -3359,6 +3360,10 @@ void App::DrawShelfScreen(Canvas& c) {
             if (b.shadow) {
                 FillRoundRectShaded(c, b.x - half + 1, b.y - half + 3, b.size, b.size, r, 0x22000000u, 0x22000000u);
             }
+            if (b.ring != 0u && b.ring_width > 0.0f) {
+                const float rw = b.ring_width;
+                FillRoundRectShaded(c, b.x - half - rw, b.y - half - rw, b.size + 2 * rw, b.size + 2 * rw, r + rw, b.ring, b.ring);
+            }
             FillRoundRectShaded(c, b.x - half, b.y - half, b.size, b.size, r, b.background, b.background);
             if (const Image* img = StylePicture(*look, b.file, b.img, b.loaded)) {
                 const float in = b.size * 0.14f;
@@ -3368,11 +3373,19 @@ void App::DrawShelfScreen(Canvas& c) {
                     c.BlitIcon(img->px, img->w, static_cast<int>(b.x - half + in), static_cast<int>(b.y - half + in), static_cast<int>(b.size - 2 * in));
                 }
             } else {
+                const bool words = !b.text.empty();
                 for (const auto& ic : kIcons) {
                     if (b.icon == ic.name) {
-                        DrawIcon(c, ic.icon, b.x, b.y, b.size * 0.56f, b.color);
+                        DrawIcon(c, ic.icon, b.x, words ? b.y - b.size * 0.12f : b.y, b.size * (words ? 0.40f : 0.56f), b.color);
                     }
                 }
+            }
+            if (!b.text.empty()) {
+                const std::string said = StyleWords(b.text);
+                const int ts = static_cast<int>(b.text_size);
+                const bool under = !b.icon.empty() || !b.file.empty();
+                font.Draw(c, static_cast<int>(b.x) - font.Measure(said, ts) / 2,
+                          static_cast<int>(under ? b.y + b.size * 0.32f : b.y + ts * 0.36f), said, ts, b.color);
             }
             if (b.hint && false) { // (no button's name: the pad moves onto it)
                 for (const auto& h : kHints) {
@@ -3687,6 +3700,19 @@ Request App::DoAction(const std::string& action) {
         } else {
             OpenPrestart();
         }
+    } else if (action == "page_prev" || action == "page_next" || action == "prev" || action == "next") {
+        // (a page of a grid back or on; one game in a line)
+        const int sign = action == "page_prev" || action == "prev" ? -1 : 1;
+        if (action == "prev" || action == "next") {
+            Jump(sign);
+        } else if (Arranged()) {
+            Jump(sign);
+        } else {
+            Input step;
+            step.zl = sign < 0;
+            step.zr = sign > 0;
+            UpdateShelf(step);
+        }
     } else if (action == "shelf" || action == "style") {
         StepStyle(1);
         Notice(std::string{"Style: "} + CurStyle().name);
@@ -3865,6 +3891,12 @@ std::string App::StyleWords(const std::string& text) const {
         } else if (key == "date" && tm) {
             std::strftime(buf, sizeof buf, "%d/%m/%Y", tm);
             out += buf;
+        } else if ((key == "weekday" || key == "day" || key == "month" || key == "monthname" || key == "year" || key == "time12" ||
+                    key == "ampm" || key == "shortdate") && tm) {
+            const char* f = key == "weekday" ? "%a" : key == "day" ? "%d" : key == "month" ? "%m" : key == "monthname" ? "%b"
+                            : key == "year" ? "%Y" : key == "time12" ? "%I:%M" : key == "ampm" ? "%p" : "%d/%m";
+            std::strftime(buf, sizeof buf, f, tm);
+            out += key == "time12" && buf[0] == '0' ? buf + 1 : buf;
         } else if (key == "battery") {
             const int pct = Platform::Battery();
             out += pct >= 0 ? std::to_string(pct) + "%" : std::string{};
@@ -4271,6 +4303,7 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
         p.pose.aspect = std::clamp(it.aspect, 0.05f, 40.0f);
         p.pose.depth = std::clamp(it.depth, 0.0f, 1.0f);
         p.pose.plain = it.plain || !g_shelf_cases;
+        p.pose.crop = it.crop;
         p.reflect = it.reflect;
         p.z = it.z;
         p.icon = it.icon;

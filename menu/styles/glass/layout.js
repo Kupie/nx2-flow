@@ -1,4 +1,4 @@
-// Glass (nx2-flow's own style): Glossy tiles over floating bubbles: in the manner of a well-known console's menu of 2012.
+// Glass (nx2-flow's own style): Five by three tiles with white glassy edges on a faint grid, a white top bar and a row of round buttons below: in the manner of a well-known console's menu of 2012.
 
 // An arranged style's places (style.json's "arrange"): pages side by side, each a grid; a place's middle on the screen.
 function placeOf(ctx, i, cellW, cellH, top) {
@@ -17,31 +17,31 @@ function pageDots(ctx, out, y, color, colorOn) {
   }
 }
 
-// Glass: pages of five by three places; glossy tiles in frames of glass that bob gently; empty places stay as glass.
-// Hold A on a game to move it to another place (another page too: left and right past the edge).
+// Glass: pages of five by three tiles, each the game's picture in a white glassy edge; empty places are faint glass.
+// Hold A on a game to move it to another place (another page too: past the edge).
 function layout(ctx) {
   var out = [];
   if (!ctx.slots) return out;
-  var cellW = 172, cellH = 148, th = 108, top = 86;
-  var glass = { pad: 9, radius: 30, top: '#FFFFFFC8', bottom: '#FFFFFF50' };
+  var cellW = 196, cellH = 168, th = 132, top = 82;
+  var edge = { pad: 6, radius: 22, top: '#FFFFFF', bottom: '#EEF2F5' };
   for (var i = 0; i < ctx.slots.length; i++) {
     var p = placeOf(ctx, i, cellW, cellH, top);
     if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
-    var bobY = Math.sin(ctx.time * 1.4 + i * 1.3) * 3;
     if (g < 0) {
-      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y + bobY, h: th, aspect: 1,
-                 plate: { pad: 9, radius: 30, top: '#FFFFFF60', bottom: '#FFFFFF20' }, outline: sel && ctx.carrying < 0, z: 0 });
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: 1,
+                 plate: { pad: 6, radius: 22, top: '#FFFFFF70', bottom: '#FFFFFF38' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
-    out.push({ place: g, slot: i, x: p.x, y: p.y + bobY, h: th * (sel ? 1.08 : 1), aspect: 1, depth: 0.04, plain: true, radius: 0.18,
-               art: 'icon', reflect: false, gloss: 0.85, outline: sel && ctx.carrying < 0, plate: glass, z: sel ? 10 : 0 });
+    var grow = sel ? 1.07 : 1;
+    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.03, plain: true, radius: 0.13, crop: true,
+               art: 'icon', reflect: false, gloss: 0.55, outline: sel && ctx.carrying < 0, plate: edge, z: sel ? 10 : 0 });
   }
   if (ctx.carrying >= 0) {
     var q = placeOf(ctx, ctx.selectedSlot, cellW, cellH, top);
-    out.push({ place: ctx.carrying, x: q.x, y: q.y - 12 + 4 * Math.sin(ctx.time * 5), h: th * 1.18, aspect: 1, depth: 0.04,
-               plain: true, radius: 0.18, art: 'icon', reflect: false, gloss: 0.85, outline: true, plate: glass, z: 100 });
+    out.push({ place: ctx.carrying, x: q.x, y: q.y - 12 + 4 * Math.sin(ctx.time * 5), h: th * 1.14, aspect: 1, depth: 0.03,
+               plain: true, radius: 0.13, crop: true, art: 'icon', reflect: false, gloss: 0.55, outline: true, plate: edge, z: 100 });
   }
-  pageDots(ctx, out, 560, '#9CC3DD', '#1FA3E0');
+  pageDots(ctx, out, 596, '#B8C1CA', '#1FB2EE');
   return out;
 }

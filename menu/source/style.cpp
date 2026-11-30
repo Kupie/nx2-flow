@@ -491,7 +491,11 @@ bool ParseStyle(const std::string& text, Style& out) {
                     }
                     if (lr.Pair("size", a, b)) {
                         layer.size_min = a, layer.size_max = b;
+                    } else if (lr.Has("size")) {
+                        layer.size_min = layer.size_max = static_cast<float>(lr.Num("size", layer.size_min));
                     }
+                    layer.line = std::clamp(static_cast<float>(lr.Num("line", 1)), 0.0f, 40.0f);
+                    layer.flat = std::clamp(static_cast<float>(lr.Num("flat", 0.6)), 0.0f, 1.0f);
                     if (JSValue p = lr.Get("pulse"); JS_IsArray(p)) {
                         JSValue x = JS_GetPropertyUint32(ctx, p, 0), y = JS_GetPropertyUint32(ctx, p, 1), z = JS_GetPropertyUint32(ctx, p, 2);
                         double dx = 1, dy = 1, dz = 0;
@@ -698,6 +702,10 @@ bool ParseStyle(const std::string& text, Style& out) {
                         b.icon = br.Str("icon");
                         b.file = br.Str("file");
                         b.hint = br.Bool("hint", true);
+                        b.ring = br.Color("ring", 0u);
+                        b.ring_width = std::clamp(static_cast<float>(br.Num("ringWidth", 3)), 0.0f, 20.0f);
+                        b.text = br.Str("text");
+                        b.text_size = std::clamp(static_cast<float>(br.Num("textSize", 16)), 8.0f, 64.0f);
                         b.shadow = br.Bool("shadow", true);
                         out.buttons.push_back(std::move(b));
                     }
@@ -1121,6 +1129,82 @@ void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float f
                 c.FillRect(0, static_cast<int>(y), c.Width(), 1, cc);
             }
         }
+    } else if (l.type == "grid") {
+        // lines across and down, a square's size apart, moving (color, size, line, scroll)
+        const float size = std::max(6.0f, l.size_min), lw = std::max(1.0f, l.line);
+        const float ox = std::fmod(l.scroll_x * time, size), oy = std::fmod(l.scroll_y * time, size);
+        const u32 cc = Faded(l.color, alpha);
+        std::vector<float> xy;
+        std::vector<u32> col;
+        const auto rect = [&](float x, float y, float w, float h) {
+            if (GpuFor(c)) {
+                const float pts[12] = {x, y, x + w, y, x + w, y + h, x, y, x + w, y + h, x, y + h};
+                xy.insert(xy.end(), pts, pts + 12);
+                col.insert(col.end(), 6, cc);
+            } else {
+                FillGradientV(c, static_cast<int>(x), static_cast<int>(y), std::max(1, static_cast<int>(w)), std::max(1, static_cast<int>(h)), cc, cc);
+            }
+        };
+        for (float y = oy - size; y < H; y += size) {
+            rect(0, y, W, lw);
+        }
+        for (float x = ox - size; x < W; x += size) {
+            rect(x, 0, lw, H);
+        }
+        if (GpuSink* gpu = GpuFor(c)) {
+            gpu->Triangles(xy.data(), col.data(), static_cast<int>(col.size()));
+        }
+    } else if (l.type == "bar") {
+        // a band across the bottom (or top) whose edge is level in the middle and rises towards the sides: top, bottom (its
+        // colours), from (its edge, down the screen, 0..1), amplitude (how far the sides rise, pixels; negative: they sink),
+        // flat (the level share of the width), color and line (its edge's line), y < 0.5: it hangs from the top
+        const bool from_top = l.y < 0.5f && l.from < 0.5f;
+        const float base = l.from * H, rise = l.amplitude, half = W / 2, level = half * l.flat;
+        const auto edge = [&](float x) {
+            const float d = std::abs(x - half);
+            if (d <= level) {
+                return base;
+            }
+            const float t = std::min(1.0f, (d - level) / std::max(1.0f, half - level));
+            const float s = t * t * (3.0f - 2.0f * t);
+            return from_top ? base + rise * s : base - rise * s;
+        };
+        const u32 top = Faded(l.top, alpha), bottom = Faded(l.bottom, alpha), line = Faded(l.color, alpha);
+        const float step = 8.0f, lw = l.line;
+        if (GpuSink* gpu = GpuFor(c)) {
+            std::vector<float> xy;
+            std::vector<u32> col;
+            for (float x = 0; x < W; x += step) {
+                const float x1 = std::min(W, x + step), e0 = edge(x), e1 = edge(x1);
+                const float far = from_top ? 0.0f : H;
+                const float pts[12] = {x, e0, x1, e1, x1, far, x, e0, x1, far, x, far};
+                const u32 cs[6] = {top, top, bottom, top, bottom, bottom};
+                xy.insert(xy.end(), pts, pts + 12);
+                col.insert(col.end(), cs, cs + 6);
+                if (lw > 0.0f) {
+                    const float h = from_top ? lw : -lw;
+                    const float lp[12] = {x, e0, x1, e1, x1, e1 + h, x, e0, x1, e1 + h, x, e0 + h};
+                    xy.insert(xy.end(), lp, lp + 12);
+                    col.insert(col.end(), 6, line);
+                }
+            }
+            gpu->Triangles(xy.data(), col.data(), static_cast<int>(col.size()));
+        } else {
+            for (float x = 0; x < W; x += 2.0f) {
+                const float e = edge(x);
+                if (from_top) {
+                    FillGradientV(c, static_cast<int>(x), 0, 2, static_cast<int>(e), bottom, top);
+                    if (lw > 0.0f) {
+                        FillGradientV(c, static_cast<int>(x), static_cast<int>(e), 2, std::max(1, static_cast<int>(lw)), line, line);
+                    }
+                } else {
+                    FillGradientV(c, static_cast<int>(x), static_cast<int>(e), 2, static_cast<int>(H - e) + 1, top, bottom);
+                    if (lw > 0.0f) {
+                        FillGradientV(c, static_cast<int>(x), static_cast<int>(e - lw), 2, std::max(1, static_cast<int>(lw)), line, line);
+                    }
+                }
+            }
+        }
     } else if (l.type == "glow") {
         SoftDisc(c, l.x * W, l.y * H, l.radius, Faded(l.color, alpha), Faded(l.color, 0.0f));
     }
@@ -1399,6 +1483,7 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
             item.aspect = static_cast<float>(r.Num("aspect", 0.615));
             item.depth = static_cast<float>(r.Num("depth", 0.105));
             item.plain = r.Bool("plain", false);
+            item.crop = r.Bool("crop", false);
             item.reflect = r.Bool("reflect", true);
             item.z = static_cast<float>(r.Num("z", static_cast<double>(k)));
             item.icon = r.Str("art") == "icon";

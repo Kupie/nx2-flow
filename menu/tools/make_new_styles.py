@@ -42,53 +42,75 @@ STYLES['channels'] = ({
     'folders': True,
     'name': 'Channels',
     'author': 'nx2-flow',
-    'description': 'A white grid of rounded channels, a clock under them: in the manner of a well-known home console\'s menu of 2006.',
+    'description': 'Four by three channels in grey frames on fine white lines, a curved bar with the clock and two round buttons: '
+                   'in the manner of a well-known home console\'s menu of 2006.',
     'endless': False,
     'arrange': {'columns': 4, 'rows': 3},
     'theme': 'light',
-    'colors': {'background': '#EEF1F4', 'text': '#454B52', 'textDim': '#7D848C', 'accent': '#33B7EA', 'surface': '#FFFFFF',
-               'surfaceHi': '#FFFFFF', 'badge': '#D6DBE0', 'line': '#C8CED4', 'hintBar': '#E4E8EC'},
+    'colors': {'background': '#F4F5F6', 'text': '#4A4F55', 'textDim': '#8A9096', 'accent': '#34BEED', 'surface': '#FFFFFF',
+               'surfaceHi': '#FFFFFF', 'badge': '#D9DCDF', 'line': '#C9CDD1', 'hintBar': '#E6E8EA'},
     'background': [
-        {'type': 'gradient', 'top': '#F7F8FA', 'bottom': '#DDE2E7', 'from': 0, 'to': 1},
-        {'type': 'particles', 'color': '#C3CDD7', 'count': 36, 'size': [1.5, 3], 'speed': 5},
-        {'type': 'gradient', 'top': '#DDE2E700', 'bottom': '#C4CBD2', 'from': 0.80, 'to': 1},
+        {'type': 'gradient', 'top': '#FDFDFD', 'bottom': '#EBECEE', 'from': 0, 'to': 1},
+        {'type': 'scanlines', 'color': '#E6E8EA', 'size': 4},
+        # the bar: level in the middle, rising round the two round buttons, a blue line along its edge
+        {'type': 'bar', 'from': 0.815, 'amplitude': 44, 'flat': 0.58, 'top': '#F7F8F9', 'bottom': '#D3D6DA',
+         'color': '#3CB9E8', 'line': 3},
+        {'type': 'gradient', 'top': '#FFFFFF00', 'bottom': '#C9CDD180', 'from': 0.93, 'to': 1},
     ],
-    'cover': {'reflection': False, 'float': False, 'case': False, 'outline': '#33B7EA'},
-    'text': {'header': False, 'host': False, 'counter': False, 'title': {'show': True, 'y': -118, 'size': 24}, 'subtitle': False,
-             'clock': {'show': True, 'y': 640, 'size': 40}},
-    'buttons': {'pills': [{'action': 'play', 'label': 'Start'}, {'action': 'options', 'label': 'Options'},
-                          {'action': 'start_settings', 'label': 'Before it starts'}, {'action': 'shelf', 'label': 'Style'}],
-                'corners': True},
-    'cursor': {'shape': 'hand', 'size': 72, 'player': True, 'playerText': 'P1', 'playerColor': '#33B7EA'},
+    'cover': {'reflection': False, 'float': False, 'case': False, 'outline': '#34BEED'},
+    'text': {'header': False, 'host': False, 'counter': False, 'battery': False,
+             'title': {'show': True, 'y': 556, 'size': 22}, 'subtitle': False,
+             'clock': {'show': True, 'y': 648, 'size': 52},
+             'texts': [{'text': '{weekday} {shortdate}', 'x': 640, 'y': 694, 'size': 24, 'color': '#8A9096', 'align': 'center'}]},
+    'buttons': {
+        'pills': False,
+        'corners': False,
+        'items': [
+            # the two round buttons on the bar's raised ends: the menu's settings, and what comes from a computer
+            {'action': 'settings', 'x': 116, 'y': 640, 'size': 104, 'shape': 'circle', 'background': '#FBFBFC', 'color': '#3CB9E8',
+             'ring': '#BFC5CB', 'ringWidth': 4, 'text': 'nx2', 'textSize': 30, 'shadow': True},
+            {'action': 'transfer', 'x': 1164, 'y': 640, 'size': 104, 'shape': 'circle', 'background': '#FBFBFC', 'color': '#3CB9E8',
+             'ring': '#BFC5CB', 'ringWidth': 4, 'icon': 'mail', 'shadow': True},
+            # the rest, small, along the bar
+            {'action': 'shelf', 'x': 236, 'y': 672, 'size': 42, 'background': '#FFFFFF', 'color': '#8A9096', 'icon': 'shelf', 'ring': '#D3D7DB', 'ringWidth': 2},
+            {'action': 'views', 'x': 290, 'y': 680, 'size': 42, 'background': '#FFFFFF', 'color': '#8A9096', 'icon': 'search', 'ring': '#D3D7DB', 'ringWidth': 2},
+            {'action': 'start_settings', 'x': 990, 'y': 680, 'size': 42, 'background': '#FFFFFF', 'color': '#8A9096', 'icon': 'check', 'ring': '#D3D7DB', 'ringWidth': 2},
+            {'action': 'options', 'x': 1044, 'y': 672, 'size': 42, 'background': '#FFFFFF', 'color': '#8A9096', 'icon': 'info', 'ring': '#D3D7DB', 'ringWidth': 2},
+            {'action': 'exit', 'x': 1240, 'y': 34, 'size': 40, 'background': '#FFFFFF', 'color': '#8A9096', 'icon': 'power', 'ring': '#D3D7DB', 'ringWidth': 2},
+            # a page back and on, at the sides
+            {'action': 'page_prev', 'x': 30, 'y': 278, 'size': 52, 'background': '#FFFFFF00', 'color': '#3CB9E8', 'icon': 'left', 'shadow': False},
+            {'action': 'page_next', 'x': 1250, 'y': 278, 'size': 52, 'background': '#FFFFFF00', 'color': '#3CB9E8', 'icon': 'right', 'shadow': False},
+        ],
+    },
+    'cursor': {'shape': 'hand', 'size': 72, 'player': True, 'playerText': 'P1', 'playerColor': '#34BEED'},
 }, ARRANGED_HELPERS + '''
-// Channels: pages of four by three places, each a wide white frame round a game's icon; empty places stay as frames.
-// Hold A on a game to move it to another place (another page too: left and right past the edge).
+// Channels: pages of four by three channels. Each is a wide grey frame with the game's picture filling it (its middle,
+// "crop"); an empty place is a bare frame. Hold A on a game to move it to another place (another page too: past the edge).
 function layout(ctx) {
   var out = [];
   if (!ctx.slots) return out;
-  var cellW = 272, cellH = 142, th = 96, top = 74;
+  var cellW = 286, cellH = 150, th = 118, top = 52, wide = 1.84;
   for (var i = 0; i < ctx.slots.length; i++) {
     var p = placeOf(ctx, i, cellW, cellH, top);
     if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     if (g < 0) {
-      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: 1,
-                 plate: { padX: 78, padY: 16, radius: 24, top: '#FFFFFF8C', bottom: '#E3E8EC8C' }, outline: sel && ctx.carrying < 0, z: 0 });
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: wide,
+                 plate: { pad: 5, radius: 20, top: '#E4E6E9', bottom: '#D6D9DD' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
-    var grow = sel ? 1.05 + 0.02 * Math.sin(ctx.time * 3) : 1;
-    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.02, plain: true, radius: 0.12, art: 'icon',
-               reflect: false, gloss: 0.25, outline: sel && ctx.carrying < 0,
-               plate: { padX: 78 * grow, padY: 16 * grow, radius: 24, top: '#FFFFFF', bottom: '#E6EAEE' }, z: sel ? 10 : 0 });
+    var grow = sel ? 1.06 : 1;
+    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: wide, depth: 0.01, plain: true, radius: 0.13, art: 'icon',
+               crop: true, reflect: false, gloss: 0.18, outline: sel && ctx.carrying < 0,
+               plate: { pad: 5 * grow, radius: 20, top: '#C9CED3', bottom: '#AEB4BA' }, z: sel ? 10 : 0 });
   }
   if (ctx.carrying >= 0) {
-    // the game being moved, held above the place it would go to
+    // the channel being moved, held above the place it would go to
     var q = placeOf(ctx, ctx.selectedSlot, cellW, cellH, top);
-    out.push({ place: ctx.carrying, x: q.x, y: q.y - 10 + 4 * Math.sin(ctx.time * 5), h: th * 1.15, aspect: 1, depth: 0.02,
-               plain: true, radius: 0.12, art: 'icon', reflect: false, outline: true,
-               plate: { padX: 90, padY: 20, radius: 26, top: '#FFFFFF', bottom: '#DCE3E8' }, z: 100 });
+    out.push({ place: ctx.carrying, x: q.x, y: q.y - 10 + 4 * Math.sin(ctx.time * 5), h: th * 1.12, aspect: wide, depth: 0.01,
+               plain: true, radius: 0.13, art: 'icon', crop: true, reflect: false, outline: true,
+               plate: { pad: 6, radius: 22, top: '#C9CED3', bottom: '#AEB4BA' }, z: 100 });
   }
-  pageDots(ctx, out, 540, '#B9C2CA', '#33B7EA');
   return out;
 }
 ''')
@@ -181,51 +203,70 @@ STYLES['glass'] = ({
     'folders': True,
     'name': 'Glass',
     'author': 'nx2-flow',
-    'description': 'Glossy tiles over floating bubbles: in the manner of a well-known console\'s menu of 2012.',
+    'description': 'Five by three tiles with white glassy edges on a faint grid, a white top bar and a row of round buttons below: '
+                   'in the manner of a well-known console\'s menu of 2012.',
     'endless': False,
     'arrange': {'columns': 5, 'rows': 3},
     'theme': 'light',
-    'colors': {'background': '#EAF4FB', 'text': '#2E3B47', 'textDim': '#6B7B8A', 'accent': '#1FA3E0', 'surface': '#FFFFFF',
-               'surfaceHi': '#FFFFFF', 'badge': '#CFE3F2', 'line': '#BCD6EA', 'hintBar': '#E2EFF8'},
+    'colors': {'background': '#F3F4F6', 'text': '#3E454C', 'textDim': '#7C858E', 'accent': '#1FB2EE', 'surface': '#FFFFFF',
+               'surfaceHi': '#FFFFFF', 'badge': '#DCE1E6', 'line': '#CCD3DA', 'hintBar': '#E6EAEE'},
     'background': [
-        {'type': 'gradient', 'top': '#F3F9FD', 'bottom': '#C6E1F4', 'from': 0, 'to': 1},
-        {'type': 'bubbles', 'color': '#FFFFFF', 'count': 16, 'size': [30, 110], 'speed': 16, 'alpha': 0.7},
-        {'type': 'glow', 'color': '#FFFFFF', 'x': 0.5, 'y': -0.1, 'radius': 700, 'alpha': 0.6},
+        {'type': 'gradient', 'top': '#FBFBFC', 'bottom': '#E9ECEF', 'from': 0, 'to': 1},
+        {'type': 'grid', 'color': '#E1E5E9', 'size': 36, 'line': 1, 'scroll': [3, 2]},
+        {'type': 'glow', 'color': '#FFFFFF', 'x': 0.5, 'y': 0.45, 'radius': 560, 'alpha': 0.35},
+        {'type': 'bubbles', 'color': '#FFFFFF', 'count': 8, 'size': [24, 70], 'speed': 10, 'alpha': 0.35},
     ],
-    'cover': {'reflection': False, 'float': True, 'case': False, 'outline': '#1FA3E0'},
-    'text': {'header': True, 'host': False, 'counter': True, 'title': {'show': True, 'y': -122, 'size': 26},
-             'subtitle': {'show': True, 'y': -96, 'size': 17}},
-    'buttons': {'pills': [{'action': 'play', 'label': 'Start'}, {'action': 'options', 'label': 'Options'},
-                          {'action': 'start_settings', 'label': 'Before it starts'}, {'action': 'shelf', 'label': 'Style'}],
-                'corners': True},
-    'cursor': {'shape': 'hand', 'size': 64, 'player': True, 'playerText': 'P1', 'playerColor': '#1FA3E0'},
+    'panels': [
+        {'type': 'box', 'x': 0, 'y': 0, 'w': 1280, 'h': 64, 'radius': 0, 'top': '#FFFFFF', 'bottom': '#F1F3F5', 'shadow': True},
+        {'type': 'box', 'x': 0, 'y': 612, 'w': 1280, 'h': 108, 'radius': 0, 'top': '#F4F6F8E6', 'bottom': '#E4E8ECF2'},
+    ],
+    'cover': {'reflection': False, 'float': False, 'case': False, 'outline': '#1FB2EE'},
+    'text': {'header': False, 'host': False, 'counter': False, 'battery': {'show': True, 'x': 1180, 'y': 20, 'size': 16},
+             'title': {'show': True, 'y': 40, 'size': 24}, 'subtitle': False,
+             'texts': [{'text': '{time}', 'x': 1150, 'y': 40, 'size': 20, 'color': '#7C858E', 'align': 'right'}]},
+    'buttons': {
+        'pills': False,
+        'corners': False,
+        'items': [
+            {'action': 'views', 'x': 44, 'y': 32, 'size': 46, 'background': '#EEF1F4', 'color': '#5E6770', 'icon': 'user', 'ring': '#D1D7DD', 'ringWidth': 2, 'shadow': False},
+        ] + [
+            {'action': act, 'x': 640 + (k - 3.5) * 104, 'y': 664, 'size': 62, 'background': '#FFFFFF', 'color': '#6C757E', 'icon': icon,
+             'ring': '#D4DAE0', 'ringWidth': 2, 'shadow': True}
+            for k, (act, icon) in enumerate([('options', 'info'), ('start_settings', 'check'), ('views', 'search'), ('shelf', 'shelf'),
+                                             ('transfer', 'link'), ('dump', 'refresh'), ('settings', 'gear'), ('exit', 'power')])
+        ] + [
+            {'action': 'page_prev', 'x': 26, 'y': 330, 'size': 44, 'background': '#FFFFFF00', 'color': '#8C959E', 'icon': 'left', 'shadow': False},
+            {'action': 'page_next', 'x': 1254, 'y': 330, 'size': 44, 'background': '#FFFFFF00', 'color': '#8C959E', 'icon': 'right', 'shadow': False},
+        ],
+    },
+    'cursor': {'shape': 'hand', 'size': 64, 'player': True, 'playerText': 'P1', 'playerColor': '#1FB2EE'},
 }, ARRANGED_HELPERS + '''
-// Glass: pages of five by three places; glossy tiles in frames of glass that bob gently; empty places stay as glass.
-// Hold A on a game to move it to another place (another page too: left and right past the edge).
+// Glass: pages of five by three tiles, each the game's picture in a white glassy edge; empty places are faint glass.
+// Hold A on a game to move it to another place (another page too: past the edge).
 function layout(ctx) {
   var out = [];
   if (!ctx.slots) return out;
-  var cellW = 172, cellH = 148, th = 108, top = 86;
-  var glass = { pad: 9, radius: 30, top: '#FFFFFFC8', bottom: '#FFFFFF50' };
+  var cellW = 196, cellH = 168, th = 132, top = 82;
+  var edge = { pad: 6, radius: 22, top: '#FFFFFF', bottom: '#EEF2F5' };
   for (var i = 0; i < ctx.slots.length; i++) {
     var p = placeOf(ctx, i, cellW, cellH, top);
     if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
     var g = ctx.slots[i], sel = i === ctx.selectedSlot;
-    var bobY = Math.sin(ctx.time * 1.4 + i * 1.3) * 3;
     if (g < 0) {
-      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y + bobY, h: th, aspect: 1,
-                 plate: { pad: 9, radius: 30, top: '#FFFFFF60', bottom: '#FFFFFF20' }, outline: sel && ctx.carrying < 0, z: 0 });
+      out.push({ empty: true, place: -1, slot: i, x: p.x, y: p.y, h: th, aspect: 1,
+                 plate: { pad: 6, radius: 22, top: '#FFFFFF70', bottom: '#FFFFFF38' }, outline: sel && ctx.carrying < 0, z: 0 });
       continue;
     }
-    out.push({ place: g, slot: i, x: p.x, y: p.y + bobY, h: th * (sel ? 1.08 : 1), aspect: 1, depth: 0.04, plain: true, radius: 0.18,
-               art: 'icon', reflect: false, gloss: 0.85, outline: sel && ctx.carrying < 0, plate: glass, z: sel ? 10 : 0 });
+    var grow = sel ? 1.07 : 1;
+    out.push({ place: g, slot: i, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.03, plain: true, radius: 0.13, crop: true,
+               art: 'icon', reflect: false, gloss: 0.55, outline: sel && ctx.carrying < 0, plate: edge, z: sel ? 10 : 0 });
   }
   if (ctx.carrying >= 0) {
     var q = placeOf(ctx, ctx.selectedSlot, cellW, cellH, top);
-    out.push({ place: ctx.carrying, x: q.x, y: q.y - 12 + 4 * Math.sin(ctx.time * 5), h: th * 1.18, aspect: 1, depth: 0.04,
-               plain: true, radius: 0.18, art: 'icon', reflect: false, gloss: 0.85, outline: true, plate: glass, z: 100 });
+    out.push({ place: ctx.carrying, x: q.x, y: q.y - 12 + 4 * Math.sin(ctx.time * 5), h: th * 1.14, aspect: 1, depth: 0.03,
+               plain: true, radius: 0.13, crop: true, art: 'icon', reflect: false, gloss: 0.55, outline: true, plate: edge, z: 100 });
   }
-  pageDots(ctx, out, 560, '#9CC3DD', '#1FA3E0');
+  pageDots(ctx, out, 596, '#B8C1CA', '#1FB2EE');
   return out;
 }
 ''')

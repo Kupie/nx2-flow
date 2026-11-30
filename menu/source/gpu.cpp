@@ -114,6 +114,7 @@ uniform float u_textured, u_kind, u_shade, u_mirror_floor, u_mirror_span, u_scre
 uniform vec2 u_texsize;
 uniform vec2 u_face;     // its size, in case heights
 uniform vec2 u_urange;   // the part of the picture across it
+uniform vec2 u_vrange;   // and down it
 uniform vec3 u_plastic, u_solid, u_shade_to;
 void main() {
     float s = v_st.x, t = v_st.y;
@@ -159,7 +160,7 @@ void main() {
     if (bare) {
         c = u_plastic;
     } else if (u_textured > 0.5) {
-        vec2 uv = vec2(u_urange.x + (u_urange.y - u_urange.x) * s, t);
+        vec2 uv = vec2(u_urange.x + (u_urange.y - u_urange.x) * s, u_vrange.x + (u_vrange.y - u_vrange.x) * t);
         if (u_pixel > 1.0) uv = (floor(uv * u_texsize / u_pixel) + 0.5) * u_pixel / u_texsize;
         vec4 tx = texture2D(u_tex, uv);
         if (tx.a >= 0.125) c = tx.rgb;
@@ -352,6 +353,7 @@ public:
         glUniform1f(p.U("u_radius"), face.radius);
         glUniform2f(p.U("u_face"), face.w, face.h);
         glUniform2f(p.U("u_urange"), face.u0, face.u1);
+        glUniform2f(p.U("u_vrange"), face.v0, face.v1);
         float c[3];
         Rgb(face.plastic, c);
         glUniform3f(p.U("u_plastic"), c[0], c[1], c[2]);
