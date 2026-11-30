@@ -261,6 +261,25 @@ void TestLogTailExtraction(const std::filesystem::path& dir) {
     }
 }
 
+void TestLogTailLineBoundary(const std::filesystem::path& dir) {
+    const std::string path = (dir / "tail_boundary.txt").string();
+    const std::string head = "header\n" + std::string(40, 'x');
+    const std::string tail = "first complete line\nlast complete line\n";
+    const auto check_tail = [&](const std::string& prefix, const std::string& suffix,
+                                const char* description) {
+        Check(WriteFile(path, head + prefix + suffix), "write tail boundary fixture");
+        const Flow::LogPreview preview = Flow::ReadLogPreview(path, 1, 4, 7, suffix.size());
+        Check(preview.ok && preview.truncated && preview.lines.size() == 4 &&
+              preview.lines[0] == "header" && preview.lines[2] == "first complete line" &&
+              preview.lines[3] == "last complete line", description);
+    };
+    check_tail("\n", tail, "keep a complete tail line after LF");
+    check_tail("\r", tail, "keep a complete tail line after lone CR");
+    check_tail("\r", "\n" + tail, "skip the LF when the tail splits a CRLF");
+    check_tail("prefix", " remainder\r\n" + tail, "drop the cut line before CRLF");
+    check_tail("prefix", " remainder\r" + tail, "drop the cut line before lone CR");
+}
+
 } // namespace
 
 int main() {
@@ -271,6 +290,7 @@ int main() {
     std::filesystem::remove_all(tmp, ec);
     std::filesystem::create_directories(tmp, ec);
     TestLogTailExtraction(tmp);
+    TestLogTailLineBoundary(tmp);
     std::filesystem::remove_all(tmp, ec);
 
     std::printf("%d checks, %d failed\n", g_checked, g_failed);
