@@ -11,12 +11,14 @@
 
 #include "diagnostics.h"
 
-#ifdef FLOW_TEST_WRAP_FGETC
+#ifdef FLOW_TEST_WRAP_STDIO
 namespace {
 bool fail_next_fgetc = false;
+long next_failed_seek = -1;
 }
 
 extern "C" int __real_fgetc(std::FILE* file);
+extern "C" int __real_fseek(std::FILE* file, long offset, int origin);
 
 extern "C" int __wrap_fgetc(std::FILE* file) {
     if (fail_next_fgetc) {
@@ -25,6 +27,15 @@ extern "C" int __wrap_fgetc(std::FILE* file) {
         return EOF;
     }
     return __real_fgetc(file);
+}
+
+extern "C" int __wrap_fseek(std::FILE* file, long offset, int origin) {
+    if (next_failed_seek >= 0 && origin == SEEK_SET && offset == next_failed_seek) {
+        ++next_failed_seek;
+        errno = EIO;
+        return -1;
+    }
+    return __real_fseek(file, offset, origin);
 }
 #endif
 
@@ -302,12 +313,27 @@ void TestLogTailLineBoundary(const std::filesystem::path& dir) {
     Check(clipped.ok && clipped.truncated && clipped.lines.size() == 3 &&
           clipped.lines.back() == "ok", "skip leading UTF-8 continuation bytes before a final CRLF");
 
-#ifdef FLOW_TEST_WRAP_FGETC
+#ifdef FLOW_TEST_WRAP_STDIO
     Check(WriteFile(path, head + "\nlast"), "write tail for a failed boundary read");
     fail_next_fgetc = true;
     const Flow::LogPreview recovered = Flow::ReadLogPreview(path, 1, 4, 7, 4);
-    Check(!fail_next_fgetc && recovered.ok && recovered.truncated && recovered.lines.size() == 3 &&
+    Check(!fail_next_fgetc, "injected EIO into the boundary byte read");
+    fail_next_fgetc = false;
+    Check(recovered.ok && recovered.truncated && recovered.lines.size() == 3 &&
           recovered.lines.back() == "last", "read the full tail when the boundary byte fails with EIO");
+
+    const std::string contents = "head\n" + std::string(21, 'x') + "tail";
+    constexpr std::size_t tail_bytes = 4;
+    const long tail_offset = static_cast<long>(contents.size() - tail_bytes);
+    Check(WriteFile(path, contents), "write log for two failed tail seeks");
+    next_failed_seek = tail_offset - 1;
+    const Flow::LogPreview head_only = Flow::ReadLogPreview(path, 1, 4, 5, tail_bytes);
+    Check(next_failed_seek == tail_offset + 1, "injected EIO into both tail seeks");
+    next_failed_seek = -1;
+    Check(head_only.ok && !head_only.empty && head_only.truncated && head_only.error.empty() &&
+          head_only.file_size == contents.size() && head_only.lines.size() == 2 &&
+          head_only.lines[0] == "head" && head_only.lines[1].starts_with("--- middle omitted"),
+          "preserve the header and separator with an empty tail when both seeks fail");
 #endif
 }
 

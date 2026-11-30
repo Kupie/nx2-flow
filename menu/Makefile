@@ -110,7 +110,7 @@ copytest:
 
 # Host diagnostics and log tail viewer tests, on a PC.
 ifeq ($(shell uname -s),Linux)
-diagtest: DIAGTEST_FLAGS := -DFLOW_TEST_WRAP_FGETC -Wl,--wrap=fgetc
+diagtest: DIAGTEST_FLAGS := -DFLOW_TEST_WRAP_STDIO -Wl,--wrap=fgetc,--wrap=fseek
 endif
 diagtest:
 	mkdir -p $(OUT)/preview

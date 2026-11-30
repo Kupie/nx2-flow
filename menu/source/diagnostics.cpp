@@ -386,16 +386,12 @@ LogPreview ReadLogPreview(const std::string& fs_path,
     if (tail_offset > 0 && SeekTo(f, tail_offset - 1)) {
         previous = std::fgetc(f);
     }
-    if (previous == EOF) {
+    bool tail_ready = previous != EOF;
+    if (!tail_ready) {
         std::clearerr(f);
-        if (!SeekTo(f, tail_offset)) {
-            std::fclose(f);
-            res.ok = false;
-            res.error = "Could not seek to the end of the log preview.";
-            return res;
-        }
+        tail_ready = SeekTo(f, tail_offset);
     }
-    const std::size_t tail_got = std::fread(tail_buf.data(), 1, tail_buf.size(), f);
+    const std::size_t tail_got = tail_ready ? std::fread(tail_buf.data(), 1, tail_buf.size(), f) : 0;
     std::fclose(f);
     tail_buf.resize(tail_got);
 
