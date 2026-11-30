@@ -2730,13 +2730,25 @@ void App::DrawHealth(Canvas& c) {
         std::string comp;
         if (r.files == 0) {
             comp = "No file entries";
-        } else if (r.zstd_files == 0 && r.unknown_codec_files == 0) {
+        } else if (r.zstd_files == 0 && r.lz4b_files == 0 && r.unknown_codec_files == 0) {
             comp = "None (" + Count(static_cast<std::size_t>(r.raw_files), "file", "files") + " stored)";
         } else {
-            comp = Count(static_cast<std::size_t>(r.zstd_files), "Zstd file", "Zstd files") + " (" +
-                   Nup::FormatBytes(r.zstd_packed_bytes) + " -> " + Nup::FormatBytes(r.zstd_unpacked_bytes) + ")";
+            if (r.lz4b_files > 0) {
+                comp = Count(static_cast<std::size_t>(r.lz4b_files), "LZ4B file", "LZ4B files") + " (" +
+                       Nup::FormatBytes(r.lz4b_packed_bytes) + " -> " + Nup::FormatBytes(r.lz4b_unpacked_bytes) + ")";
+            }
+            if (r.zstd_files > 0) {
+                if (!comp.empty()) {
+                    comp += ", ";
+                }
+                comp += Count(static_cast<std::size_t>(r.zstd_files), "Zstd file", "Zstd files") + " (" +
+                        Nup::FormatBytes(r.zstd_packed_bytes) + " -> " + Nup::FormatBytes(r.zstd_unpacked_bytes) + ")";
+            }
             if (r.raw_files > 0) {
-                comp += ", " + std::to_string(r.raw_files) + " stored";
+                if (!comp.empty()) {
+                    comp += ", ";
+                }
+                comp += std::to_string(r.raw_files) + " stored";
             }
         }
         facts.push_back({"Compression", comp});

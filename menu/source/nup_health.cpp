@@ -433,6 +433,10 @@ HealthReport CheckHealth(const std::vector<Part>& parts, std::uint64_t zstd_warn
                     largest_name_off = name_off;
                     largest_name_len = name_len;
                 }
+            } else if (codec == 2) {
+                ++r.lz4b_files;
+                r.lz4b_packed_bytes = SaturatingAdd(r.lz4b_packed_bytes, kept);
+                r.lz4b_unpacked_bytes = SaturatingAdd(r.lz4b_unpacked_bytes, unpacked);
             } else {
                 ++r.unknown_codec_files;
             }
