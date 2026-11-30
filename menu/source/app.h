@@ -52,6 +52,7 @@ class App {
 public:
     void Start();
     Request Update(const Input& in, float dt);
+    Request UpdateInner(const Input& in, float dt);
     void Draw(SwitchFrontend::Ui::Canvas& c);
     /// The settings as they stand, written if they changed (the caller is about to leave).
     void Finish();
@@ -132,6 +133,20 @@ private:
     mutable std::vector<AskHit> ask_hits; // (a question's buttons, where they were drawn)
     bool AnswerAt(int x, int y, Input& as) const;
     int style_slow{}; // (frames in a row whose layout() ran out of time)
+    // Sounds: the menu's levels (0 off, 1 low, 2 medium, 3 high), and what the screen was at the start of an Update, to tell
+    // which effect its change calls for
+    int sound_level{2}, music_level{2};
+    std::string sound_why;
+    int update_depth{};
+    struct SoundState {
+        int mode{}, ask{}, style{}, view{}, carry{}, selected{}, slot{}, page{};
+        std::string group, focus;
+        bool focus_on{};
+        long cursors{};
+    };
+    SoundState SoundNow() const;
+    void SoundsFor(const SoundState& before, const Input& in);
+    void ApplySound();
     bool dumping{};      // What Mode::Unpack shows is the game card's backup.
     bool dump_xci{};     // ...into an XCI file (else a game folder).
     void DrawUnpack(SwitchFrontend::Ui::Canvas& c);

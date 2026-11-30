@@ -19,7 +19,7 @@ endif
 TARGET   := nx2-flow
 VERSION  := 0.3.2
 OUT      := out
-SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style
+SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style sound
 # The rules for a NUP file kept in parts are the game loader's own header: one place for both.
 PARTS    := ../loader/runtime
 HEADERS  := $(wildcard source/*.h) $(PARTS)/nupparts.h $(PARTS)/nup_title.h
@@ -92,7 +92,7 @@ $(OUT)/$(TARGET).nacp: | $(OUT)
 $(OUT)/$(TARGET).nro: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp icon.jpg
 	$(TOOLS)/elf2nro $< $@ --nacp=$(OUT)/$(TARGET).nacp --icon=icon.jpg
 
-PREVIEW_SOURCES := preview/main.cpp source/app.cpp source/covers.cpp source/diagnostics.cpp source/images.cpp source/library.cpp source/nup.cpp source/nup_health.cpp source/style.cpp
+PREVIEW_SOURCES := preview/main.cpp source/app.cpp source/covers.cpp source/diagnostics.cpp source/images.cpp source/library.cpp source/nup.cpp source/nup_health.cpp source/style.cpp source/sound.cpp
 HOSTCC   ?= gcc
 PREVIEW_QJS := $(foreach q,$(QJS_C),$(OUT)/preview/qjs/$(q).o)
 

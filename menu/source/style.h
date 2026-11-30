@@ -128,6 +128,12 @@ struct Style {
     int title_y{-126}, title_size{28}, subtitle_y{-100}, subtitle_size{17}; // (from the bottom when negative)
     bool show_pills{true}, show_corners{true};
     std::vector<StylePill> pills; // empty: the menu's own
+    // (its sounds: an effect's name to a WAV file of its folder, in place of the menu's own; its music, a WAV file of its folder)
+    std::map<std::string, std::string> sounds;
+    float sounds_volume{1.0f};
+    std::string music;
+    float music_volume{0.7f};
+    bool music_loop{true};
     std::string cursor_file;
     std::string cursor_shape;    // (with no picture: hand, or the menu's arrow)
     int cursor_hot_x{}, cursor_hot_y{}, cursor_size{48};

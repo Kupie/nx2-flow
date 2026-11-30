@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "app.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cctype>
@@ -117,7 +118,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
-                  kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump };
+                  kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -261,6 +262,9 @@ void App::Start() {
     }
     LoadSettings();
     LoadAllStyles();
+    if (!Sound::Start(sound_why)) {
+        sound_why = "No sound: " + sound_why + ".";
+    }
     ApplyLook();
     Covers::EnsureFolders();
     if (games_folder == kDefaultGames) {
@@ -292,6 +296,12 @@ void App::LoadSettings() {
     }
     show_fps = Value(cfg, "fps") == "on";
     endless = Value(cfg, "endless") != "off";
+    const auto level = [&](const char* key) {
+        const std::string v = Value(cfg, key);
+        return v == "off" ? 0 : v == "low" ? 1 : v == "high" ? 3 : 2;
+    };
+    sound_level = level("sounds");
+    music_level = level("music");
     covers_shown = Value(cfg, "covers") != "hidden";
     cases = Value(cfg, "cases") != "off";
     light = Value(cfg, "theme") == "light";
@@ -311,6 +321,9 @@ void App::SaveSettings() {
     cfg["renderer"] = renderer;
     cfg["fps"] = show_fps ? "on" : "off";
     cfg["endless"] = endless ? "on" : "off";
+    static const char* const kLevels[] = {"off", "low", "medium", "high"};
+    cfg["sounds"] = kLevels[std::clamp(sound_level, 0, 3)];
+    cfg["music"] = kLevels[std::clamp(music_level, 0, 3)];
     cfg["view"] = std::to_string(view);
     if (style >= 0 && style < static_cast<int>(styles.size())) {
         cfg["style"] = styles[style].id;
@@ -553,6 +566,9 @@ bool App::ShelfLoops() const {
 }
 
 void App::Notice(std::string text, bool error) {
+    if (error) {
+        Sound::Effect("error");
+    }
     notice = std::move(text);
     notice_error = error;
     notice_left = 5.0f;
@@ -584,6 +600,22 @@ void App::SetRenderer(bool on_gpu, const std::string& why_not) {
 // What was pressed
 
 Request App::Update(const Input& in, float dt) {
+    // (the effect for what this changes, once the outermost Update is done: inner ones are this one's own work)
+    struct Watch {
+        App& app;
+        const Input& in;
+        SoundState before;
+        ~Watch() {
+            if (--app.update_depth == 0) {
+                app.SoundsFor(before, in);
+            }
+        }
+    } watch{*this, in, update_depth == 0 ? SoundNow() : SoundState{}};
+    ++update_depth;
+    return UpdateInner(in, dt);
+}
+
+Request App::UpdateInner(const Input& in, float dt) {
     time += dt;
     last_dt = dt;
     // the pointer: shown while it is used, hidden after a while still or when the pad is used
@@ -2698,6 +2730,12 @@ std::vector<App::Row> App::SettingsRows() {
                     "The game card in the slot, read as it is, into an XCI file or straight into a game folder for LayeredFS (with "
                     "the console's keys). Only for the console that owns the card.",
                     false});
+    static const char* const kLevelNames[] = {"Off", "Low", "Medium", "High"};
+    const std::string sound_help = sound_why.empty() ? std::string{} : " " + sound_why;
+    rows.push_back({"Sounds", kLevelNames[std::clamp(sound_level, 0, 3)],
+                    "The menu's sounds as it is used: moving, choosing, going back. A style may have its own." + sound_help, true});
+    rows.push_back({"Music", kLevelNames[std::clamp(music_level, 0, 3)],
+                    "The music of the styles that have one (a WAV file in the style's folder: none of the menu's own)." + sound_help, true});
     return rows;
 }
 
@@ -2801,6 +2839,16 @@ void App::ChangeSetting(int row, int dir, bool press) {
             OpenDump();
         }
         return;
+    case kSetSounds:
+    case kSetMusic: {
+        int& level = row == kSetSounds ? sound_level : music_level;
+        level = std::clamp(level + (dir < 0 ? -1 : 1), 0, 3);
+        if (press && level == 3 && dir > 0) {
+            level = 0; // (A goes round)
+        }
+        ApplySound();
+        break;
+    }
     case kSetRescan:
         if (press) {
             std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
@@ -4189,7 +4237,81 @@ void App::StepStyle(int dir) {
     }
 }
 
+// The style's sounds and music, at the menu's levels.
+void App::ApplySound() {
+    static const float kLevel[] = {0.0f, 0.3f, 0.6f, 1.0f};
+    Sound::Levels(kLevel[std::clamp(sound_level, 0, 3)], kLevel[std::clamp(music_level, 0, 3)]);
+    if (styles.empty()) {
+        return;
+    }
+    const Style& st = CurStyle();
+    const std::string base = st.folder.empty() ? std::string{} : st.folder + "/";
+    std::map<std::string, std::string> files;
+    if (!base.empty()) {
+        for (const auto& [name, file] : st.sounds) {
+            files[name] = OnCard(base + file);
+        }
+    }
+    Sound::UseEffects(files, st.sounds_volume);
+    Sound::Music(!base.empty() && !st.music.empty() && music_level > 0 ? OnCard(base + st.music) : std::string{}, st.music_volume, st.music_loop);
+    if (const std::string problems = Sound::Problems(); !problems.empty()) {
+        if (std::FILE* f = std::fopen(OnCard("/nx2-flow/style-log.txt").c_str(), "a")) {
+            std::fprintf(f, "%s: %s", st.id.c_str(), problems.c_str());
+            std::fclose(f);
+        }
+    }
+}
+
+App::SoundState App::SoundNow() const {
+    SoundState s;
+    s.mode = static_cast<int>(mode);
+    s.ask = static_cast<int>(ask);
+    s.style = style;
+    s.view = view;
+    s.carry = carry;
+    s.selected = selected;
+    s.slot = slot_sel;
+    s.page = Arranged() ? slot_sel / std::max(1, styles[style].arrange_columns * styles[style].arrange_rows) : 0;
+    s.group = open_group;
+    s.focus = focus_action + "@" + std::to_string(static_cast<int>(focus_cx)) + "," + std::to_string(static_cast<int>(focus_cy));
+    s.focus_on = focus_buttons;
+    s.cursors = styles_cursor + 7L * views_cursor + 31L * place_cursor + 131L * sheet_cursor + 521L * advanced_cursor + 2053L * saves_cursor +
+                8209L * settings_cursor + 32771L * picker_cursor + 131101L * pick_cursor + 524309L * dup_cursor;
+    return s;
+}
+
+// One effect for what an Update changed (the first that fits).
+void App::SoundsFor(const SoundState& b, const Input& in) {
+    const SoundState n = SoundNow();
+    const char* effect = nullptr;
+    if (n.ask != b.ask && n.ask != static_cast<int>(Ask::None)) {
+        effect = ask_warning ? "error" : "ask";
+    } else if (n.mode != b.mode) {
+        effect = n.mode == static_cast<int>(Mode::Shelf) ? "back" : "open";
+    } else if (n.ask != b.ask) {
+        effect = in.b ? "close" : "select";
+    } else if (n.style != b.style) {
+        effect = "style";
+    } else if (n.view != b.view || n.group != b.group) {
+        effect = "page";
+    } else if (n.carry != b.carry) {
+        effect = n.carry >= 0 ? "carry" : "drop";
+    } else if (n.page != b.page) {
+        effect = "page";
+    } else if (n.selected != b.selected || n.slot != b.slot || n.cursors != b.cursors) {
+        effect = "move";
+    } else if (n.focus_on != b.focus_on || (n.focus_on && n.focus != b.focus)) {
+        effect = "focus";
+    } else if (n.mode != static_cast<int>(Mode::Shelf) && (in.left || in.right)) {
+        effect = "toggle";
+    }
+    if (effect) {
+        Sound::Effect(effect);
+    }
+}
+
 void App::ApplyLook() {
+    ApplySound();
     if (styles.empty()) {
         ApplyTheme(light);
         g_shelf_cases = cases;

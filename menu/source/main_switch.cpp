@@ -19,6 +19,7 @@
 
 #include "app.h"
 #include "gpu.h"
+#include "sound.h"
 #include "lfs/lfs_run.h"
 #include "platform.h"
 #include "transfer.h"
@@ -563,6 +564,7 @@ Framebuffer* g_fb;
 // (as nx2-layered's programs end once the system is asked to start the title: at once, not back to the homebrew loader, which
 // would start its menu again under a title that is about to be closed)
 void Platform::EndNow() {
+    Sound::Stop();
     Transfer::Stop();
     if (g_use_gpu) {
         Gpu::Stop();
@@ -737,6 +739,7 @@ int main(int, char**) {
         }
     }
     app->Finish();
+    Sound::Stop();
     Transfer::Stop();
     if (pointer_ready) {
         padPointerExit(&pointer);

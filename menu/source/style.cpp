@@ -734,6 +734,31 @@ bool ParseStyle(const std::string& text, Style& out) {
         } else {
             JS_FreeValue(ctx, models);
         }
+        if (JSValue snd = r.Get("sounds"); JS_IsObject(snd)) {
+            const Reader sr{ctx, snd};
+            for (const char* name : {"move", "focus", "select", "start", "back", "open", "close", "page", "style", "carry", "drop", "error",
+                                     "ask", "toggle"}) {
+                if (std::string file = sr.Str(name); !file.empty()) {
+                    out.sounds[name] = file;
+                }
+            }
+            out.sounds_volume = std::clamp(static_cast<float>(sr.Num("volume", 1)), 0.0f, 1.0f);
+            JS_FreeValue(ctx, snd);
+        } else {
+            JS_FreeValue(ctx, snd);
+        }
+        if (JSValue mus = r.Get("music"); JS_IsString(mus)) {
+            out.music = r.Str("music");
+            JS_FreeValue(ctx, mus);
+        } else if (JS_IsObject(mus)) {
+            const Reader mr{ctx, mus};
+            out.music = mr.Str("file");
+            out.music_volume = std::clamp(static_cast<float>(mr.Num("volume", 0.7)), 0.0f, 1.0f);
+            out.music_loop = mr.Bool("loop", true);
+            JS_FreeValue(ctx, mus);
+        } else {
+            JS_FreeValue(ctx, mus);
+        }
         if (JSValue cursor = r.Get("cursor"); JS_IsObject(cursor)) {
             const Reader c{ctx, cursor};
             out.cursor_file = c.Str("image");
