@@ -1,0 +1,53 @@
+{
+  "name": "Cards",
+  "author": "nx2-flow",
+  "description": "A grid of cards, three across: each game's icon, its name, maker, version, size, what it is and its saved data.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 3
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#16181D",
+    "text": "#F2F4F8",
+    "textDim": "#9AA3B2",
+    "accent": "#4FD1C5",
+    "onAccent": "#10221F",
+    "surface": "#22262E",
+    "surfaceHi": "#2C313B",
+    "badge": "#3A404C",
+    "line": "#343A45",
+    "hintBar": "#16181D"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#1B1E25",
+      "bottom": "#111317",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "glow",
+      "color": "#4FD1C5",
+      "x": 0.1,
+      "y": 0.0,
+      "radius": 520,
+      "alpha": 0.1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#4FD1C5"
+  },
+  "text": {
+    "header": true,
+    "host": false,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}

@@ -58,6 +58,9 @@ std::string Address() {
     return g_address;
 }
 void KeepAwake(bool) {}
+int Battery() {
+    return 76;
+}
 bool AskText(const std::string&, const std::string&, std::string& out) {
     out = g_typed;
     return !g_typed.empty();
@@ -547,7 +550,7 @@ int main(int argc, char** argv) {
     scripts.app.Start();
     scripts.Press({}, 60);
     scripts.Press(Key('R'), 2, 90);
-    for (int k = 0; k < 15; ++k) {
+    for (int k = 0; k < 23; ++k) {
         char name[64];
         std::snprintf(name, sizeof name, "50-script-%02d", k);
         scripts.Press({}, 400);

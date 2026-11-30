@@ -397,6 +397,7 @@ void App::SetRenderer(bool on_gpu, const std::string& why_not) {
 
 Request App::Update(const Input& in, float dt) {
     time += dt;
+    last_dt = dt;
     const float ease = std::min(1.0f, dt * 11.0f);
     if (!ShelfLoops() && lap != 0) {
         // (no longer endless: back to the games' own places, at once)
@@ -405,6 +406,10 @@ Request App::Update(const Input& in, float dt) {
     }
     const float target = static_cast<float>(selected + lap * static_cast<int>(games.size()));
     position += (target - position) * ease;
+    if (Arranged() && !slots.empty()) {
+        const int pp = CurStyle().arrange_columns * CurStyle().arrange_rows;
+        page_pos += (static_cast<float>(slot_sel / pp) - page_pos) * std::min(1.0f, dt * 8.0f);
+    }
     flip += ((flipped ? 1.0f : 0.0f) - flip) * std::min(1.0f, dt * 9.0f);
     if (notice_left > 0.0f) {
         notice_left -= dt;
@@ -512,6 +517,9 @@ Request App::UpdateShelf(const Input& in) {
     const int count = static_cast<int>(games.size());
     if (count == 0) {
         return {};
+    }
+    if (Arranged()) {
+        return UpdateArranged(in);
     }
     // (a grid style: up and down a row; a vertical one: up and down the list)
     const std::string nav = styles.empty() ? std::string{"line"} : CurStyle().navigation;
@@ -2403,6 +2411,14 @@ void App::DrawShelfScreen(Canvas& c) {
     shelf.style = NativeStyle();
     shelf.position = position;
     shelf.loop = ShelfLoops();
+    shelf.chosen = selected + lap * count;
+    if (Arranged() && slots_for != CurStyle().id + "|" + std::to_string(games.size())) {
+        MakeSlots(); // (the first time this style is drawn, or after the games changed)
+    }
+    if (Arranged() && !slots.empty()) {
+        // (an empty place selected: no game is)
+        shelf.chosen = slot_sel < static_cast<int>(slots.size()) && slots[slot_sel] >= 0 && carry < 0 ? slots[slot_sel] : -1;
+    }
     shelf.count = count;
     shelf.flip = flip;
     shelf.time = time;
@@ -2416,11 +2432,77 @@ void App::DrawShelfScreen(Canvas& c) {
         int one = 1;
         hero = Covers::Get(games[selected], one);
     }
-    if (!look || !DrawStyleBackground(c, *look, time, static_cast<float>(floor), hero ? &hero->image : nullptr)) {
+    StyleSelected sel;
+    if (count > 0) {
+        sel.cover = hero ? &hero->image : nullptr;
+        sel.id = games[selected].id;
+        sel.name = games[selected].title;
+    }
+    if (!look || !DrawStyleBackground(c, *look, time, static_cast<float>(floor), sel)) {
         FillGradientV(c, 0, 0, W, floor, kColShelfTop, kColShelfHorizon);
         FillGradientV(c, 0, floor, W, H - floor, kColFloorNear, kColFloorFar);
     }
 
+    // (a style's pixel font: for the shelf's own text, not the screens over it)
+    font.pixel = look ? look->pixel_font : 0;
+    if (look) {
+        // its own boxes and pictures, then its words: drawn under the games
+        for (Style::Panel& p : look->panels) {
+            if (p.shadow) {
+                FillRoundRectShaded(c, p.x + 2, p.y + 4, p.w, p.h, p.radius, 0x18000000u, 0x30000000u);
+            }
+            if (p.kind == "image") {
+                if (const Image* img = StylePicture(*look, p.file, p.img, p.loaded)) {
+                    if (GpuSink* gpu = GpuFor(c)) {
+                        gpu->Picture(*img, p.x, p.y, p.x + p.w, p.y + p.h, 0, 0, 1, 1, p.alpha);
+                    } else {
+                        Image scaled;
+                        scaled.w = static_cast<int>(p.w), scaled.h = static_cast<int>(p.h);
+                        for (int yy = 0; yy < scaled.h; ++yy) {
+                            for (int xx = 0; xx < scaled.w; ++xx) {
+                                const u32 px = img->px[static_cast<std::size_t>(yy * img->h / scaled.h) * img->w + xx * img->w / scaled.w];
+                                c.Blend(static_cast<int>(p.x) + xx, static_cast<int>(p.y) + yy, px | 0xFF000000u,
+                                        static_cast<u8>(((px >> 24) & 0xFF) * p.alpha));
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            FillRoundRectShaded(c, p.x, p.y, p.w, p.h, p.radius, p.top, p.bottom);
+            if (p.kind == "battery") {
+                const int pct = std::clamp(Platform::Battery(), 0, 100);
+                const float bw = p.w * 0.36f, bh = p.h * 0.30f, bx = p.x + (p.w - bw) / 2, by = p.y + p.h * 0.16f;
+                c.FillRoundRect(static_cast<int>(bx), static_cast<int>(by), static_cast<int>(bw), static_cast<int>(bh), 3, kColTextDim);
+                c.FillRoundRect(static_cast<int>(bx + 2), static_cast<int>(by + 2), static_cast<int>(bw - 4), static_cast<int>(bh - 4), 2,
+                                kColSurfaceHi);
+                c.FillRect(static_cast<int>(bx + 3), static_cast<int>(by + 3), static_cast<int>((bw - 6) * pct / 100), static_cast<int>(bh - 6),
+                           pct <= 15 ? kColError : MakeColor(76, 200, 72));
+                c.FillRect(static_cast<int>(bx + bw), static_cast<int>(by + bh * 0.3f), 3, static_cast<int>(bh * 0.4f), kColTextDim);
+            }
+        }
+        for (const Style::Text& tx : look->texts) {
+            if (tx.blink > 0.0f && std::fmod(time, tx.blink) > tx.blink * 0.6f) {
+                continue;
+            }
+            const std::string text = StyleWords(tx.text);
+            const int tw = font.Measure(text, tx.size);
+            const int x = tx.x < 0 ? (W - tw) / 2 : tx.align == "center" ? tx.x - tw / 2 : tx.align == "right" ? tx.x - tw : tx.x;
+            font.Draw(c, x, tx.y, text, tx.size, tx.color ? tx.color : kColText);
+        }
+        if (look->show_battery) {
+            if (const int pct = Platform::Battery(); pct >= 0) {
+                const std::string b = std::to_string(pct) + "%";
+                const int bx = look->battery_x, by = look->battery_y;
+                const int bw = 34, bh = 16;
+                c.FillRoundRect(bx, by - bh, bw, bh, 3, kColTextDim);
+                c.FillRoundRect(bx + 2, by - bh + 2, bw - 4, bh - 4, 2, kColBg);
+                c.FillRect(bx + 3, by - bh + 3, (bw - 6) * std::clamp(pct, 0, 100) / 100, bh - 6, pct <= 15 ? kColError : kColText);
+                c.FillRect(bx + bw, by - bh + 5, 3, bh - 10, kColTextDim);
+                font.Draw(c, bx + bw + 10, by, b, look->battery_size, kColText);
+            }
+        }
+    }
     // Top line: the menu on the left, subtle host summary in the middle, library position on the right.
     if (!look || look->show_header) {
         font.Draw(c, 28, 40, kName, 24, kColText);
@@ -2522,13 +2604,20 @@ void App::DrawShelfScreen(Canvas& c) {
         }
 
         // Title block, centred under the shelf.
+        const bool on_empty = Arranged() && !slots.empty() && carry < 0 && slots[slot_sel] < 0;
         const Game& game = games[selected];
         const int text_w = W - 2 * 220;
         const int title_size = look ? look->title_size : 28, sub_size = look ? look->subtitle_size : 17;
         const int title_y = look ? (look->title_y < 0 ? H + look->title_y : look->title_y) : H - 126;
         const int sub_y = look ? (look->subtitle_y < 0 ? H + look->subtitle_y : look->subtitle_y) : H - 100;
         const std::string title = font.Truncate(game.title, title_size, text_w);
-        if (!look || look->show_title) {
+        if (carry >= 0) {
+            const std::string moving = "Moving " + games[slots[carry]].title + ": A puts it here, B leaves it where it was";
+            font.Draw(c, (W - font.Measure(moving, 19)) / 2, title_y, moving, 19, kColAccent);
+        } else if (on_empty) {
+            const char* empty = "An empty place: hold A on a game to move it";
+            font.Draw(c, (W - font.Measure(empty, 19)) / 2, title_y, empty, 19, kColTextDim);
+        } else if (!look || look->show_title) {
             font.Draw(c, (W - font.Measure(title, title_size)) / 2, title_y, title, title_size, kColText);
         }
         std::string under = game.publisher;
@@ -2542,7 +2631,7 @@ void App::DrawShelfScreen(Canvas& c) {
             under = "Can't be started: " + game.error;
         }
         under = font.Truncate(under, sub_size, text_w);
-        if (!look || look->show_subtitle) {
+        if ((!look || look->show_subtitle) && !on_empty && carry < 0) {
             font.Draw(c, (W - font.Measure(under, sub_size)) / 2, sub_y, under, sub_size, game.error.empty() ? kColTextDim : kColError);
         }
 
@@ -2578,12 +2667,365 @@ void App::DrawShelfScreen(Canvas& c) {
             }
         }
     }
+    if (look && !look->button_row.empty()) {
+        // a style's row of round buttons: each a button's own work, the button's name on it
+        static const struct {
+            const char* name;
+            Icon icon;
+            const char* hint;
+        } kRow[] = {{"settings", Icon::Gear, "-"},        {"transfer", Icon::Link, "ZL"}, {"style", Icon::Shelf, "L R"},
+                    {"options", Icon::Info, "Y"},         {"start_settings", Icon::Check, "ZR"}, {"flip", Icon::Flip, "X"},
+                    {"exit", Icon::Power, "+"}};
+        const int n = static_cast<int>(look->button_row.size());
+        int bx = W / 2 - (n - 1) * look->button_row_gap / 2;
+        for (const std::string& name : look->button_row) {
+            for (const auto& b : kRow) {
+                if (name == b.name) {
+                    DrawRoundButton(c, font, b.icon, bx, look->button_row_y, 34, b.hint, false);
+                }
+            }
+            bx += look->button_row_gap;
+        }
+    }
+    if (look) {
+        // the style's own buttons, where it put them
+        static const struct {
+            const char* name;
+            const char* hint;
+        } kHints[] = {{"settings", "-"}, {"transfer", "ZL"}, {"style", "L R"}, {"options", "Y"}, {"start_settings", "ZR"},
+                      {"flip", "X"}, {"exit", "+"}, {"play", "A"}};
+        static const struct {
+            const char* name;
+            Icon icon;
+        } kIcons[] = {{"gear", Icon::Gear}, {"power", Icon::Power}, {"link", Icon::Link}, {"info", Icon::Info}, {"shelf", Icon::Shelf},
+                      {"flip", Icon::Flip}, {"check", Icon::Check}, {"search", Icon::Search}, {"refresh", Icon::Refresh},
+                      {"back", Icon::Back}};
+        for (Style::Button& b : look->buttons) {
+            const float half = b.size / 2;
+            const float r = b.shape == "circle" ? half : b.shape == "rounded" ? b.size * 0.24f : 2.0f;
+            if (b.shadow) {
+                FillRoundRectShaded(c, b.x - half + 1, b.y - half + 3, b.size, b.size, r, 0x22000000u, 0x22000000u);
+            }
+            FillRoundRectShaded(c, b.x - half, b.y - half, b.size, b.size, r, b.background, b.background);
+            if (const Image* img = StylePicture(*look, b.file, b.img, b.loaded)) {
+                const float in = b.size * 0.14f;
+                if (GpuSink* gpu = GpuFor(c)) {
+                    gpu->Picture(*img, b.x - half + in, b.y - half + in, b.x + half - in, b.y + half - in, 0, 0, 1, 1, 1.0f);
+                } else {
+                    c.BlitIcon(img->px, img->w, static_cast<int>(b.x - half + in), static_cast<int>(b.y - half + in), static_cast<int>(b.size - 2 * in));
+                }
+            } else {
+                for (const auto& ic : kIcons) {
+                    if (b.icon == ic.name) {
+                        DrawIcon(c, ic.icon, b.x, b.y, b.size * 0.56f, b.color);
+                    }
+                }
+            }
+            if (b.hint) {
+                for (const auto& h : kHints) {
+                    if (b.action == h.name) {
+                        const int tw = std::max(22, font.Measure(h.hint, 14) + 12);
+                        c.FillRoundRect(static_cast<int>(b.x + half - tw + 6), static_cast<int>(b.y - half - 8), tw, 20, 10, kColBadge);
+                        font.Draw(c, static_cast<int>(b.x + half - tw + 6 + (tw - font.Measure(h.hint, 14)) / 2), static_cast<int>(b.y - half + 7), h.hint, 14,
+                                  kColText);
+                    }
+                }
+            }
+        }
+    }
+    if (look && look->start_hint && mode == Mode::Shelf && count > 0) {
+        const int pw = PillWidth(font, "A", "Start");
+        DrawPill(c, font, W - 40 - pw, bar_y - 17, "A", "Start", false);
+    }
+    font.pixel = 0;
     // The bar's corners: the settings and the receiver on the left, the way out on the right.
     if (!look || look->show_corners) {
         DrawRoundButton(c, font, Icon::Gear, 26 + radius, bar_y, radius, "-", mode == Mode::Settings || mode == Mode::Picker);
         DrawRoundButton(c, font, Icon::Link, 26 + radius + 2 * radius + 22, bar_y, radius, "ZL", false);
         DrawRoundButton(c, font, Icon::Power, W - 26 - radius, bar_y, radius, "+", false);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A style's own words, filled in
+
+std::string App::StyleWords(const std::string& text) const {
+    if (text.find('{') == std::string::npos) {
+        return text;
+    }
+    std::string out;
+    const std::time_t now = std::time(nullptr);
+    const std::tm* tm = std::localtime(&now);
+    for (std::size_t k = 0; k < text.size();) {
+        const std::size_t open = text.find('{', k);
+        if (open == std::string::npos) {
+            out += text.substr(k);
+            break;
+        }
+        out += text.substr(k, open - k);
+        const std::size_t close = text.find('}', open);
+        if (close == std::string::npos) {
+            out += text.substr(open);
+            break;
+        }
+        const std::string key = text.substr(open + 1, close - open - 1);
+        char buf[32] = "";
+        if (key == "time" && tm) {
+            std::strftime(buf, sizeof buf, "%H:%M", tm);
+            out += buf;
+        } else if (key == "date" && tm) {
+            std::strftime(buf, sizeof buf, "%d/%m/%Y", tm);
+            out += buf;
+        } else if (key == "battery") {
+            const int pct = Platform::Battery();
+            out += pct >= 0 ? std::to_string(pct) + "%" : std::string{};
+        } else if (key == "count") {
+            out += std::to_string(games.size());
+        } else if (key == "index") {
+            out += std::to_string(selected + 1);
+        } else if (key == "style" && !styles.empty()) {
+            out += styles[style].name;
+        } else if (!games.empty() && selected < static_cast<int>(games.size())) {
+            out += GameFact(games[selected], key); // (title, publisher, version, size, kind, id, slot, start, line)
+        }
+        k = close + 1;
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a style's label can say of a game
+
+std::string App::GameFact(const Game& game, const std::string& field) const {
+    if (field == "title") {
+        return game.title;
+    }
+    if (field == "publisher") {
+        return game.publisher;
+    }
+    if (field == "version") {
+        return game.version.empty() ? std::string{} : "Version " + game.version;
+    }
+    if (field == "size") {
+        return game.size ? HumanSize(game.size) : std::string{};
+    }
+    if (field == "kind") {
+        const bool card = game.file.size() > 4 && LowerCase(game.file.substr(game.file.size() - 4)) == ".xci";
+        return game.form == Game::Form::Folder ? "Game folder (LayeredFS)"
+               : game.form == Game::Form::Nsp  ? (card ? "Game card dump" : "NSP file")
+                                               : "NUP file";
+    }
+    if (field == "id") {
+        return game.id.empty() ? std::string{} : "Title " + game.id;
+    }
+    if (field == "slot") {
+        return "Saved data: " + (game.slot.empty() ? std::string{"default"} : game.slot);
+    }
+    if (field == "start") {
+        return StartsLayered(game) ? "Starts through LayeredFS" : "Starts with the game loader";
+    }
+    if (field == "line") {
+        // (publisher, version and size on one line)
+        std::string out = game.publisher;
+        if (!game.version.empty()) {
+            out += (out.empty() ? "" : "   |   ") + std::string{"v"} + game.version;
+        }
+        if (game.size) {
+            out += (out.empty() ? "" : "   |   ") + HumanSize(game.size);
+        }
+        return out;
+    }
+    if (field == "note") {
+        return game.note;
+    }
+    if (field == "error") {
+        return game.error.empty() ? std::string{} : "Can't be started: " + game.error;
+    }
+    return {};
+}
+
+// ---------------------------------------------------------------------------------------------
+// An arranged style: its pages of places
+
+bool App::Arranged() const {
+    return !styles.empty() && styles[style].arrange && !games.empty();
+}
+
+void App::MakeSlots() {
+    const Style& st = CurStyle();
+    const int pp = st.arrange_columns * st.arrange_rows;
+    const int count = static_cast<int>(games.size());
+    std::vector<int> placed(static_cast<std::size_t>(count), -1);
+    std::vector<std::pair<int, int>> wanted; // (place, game)
+    // /nx2-flow/arrange/<style>.txt: a line a game, "<place>\t<its path>"
+    if (std::FILE* f = std::fopen(OnCard("/nx2-flow/arrange/" + st.id + ".txt").c_str(), "rb")) {
+        char line[1024];
+        while (std::fgets(line, sizeof line, f)) {
+            char* tab = std::strchr(line, '\t');
+            if (!tab) {
+                continue;
+            }
+            *tab = 0;
+            std::string path = tab + 1;
+            while (!path.empty() && (path.back() == '\n' || path.back() == '\r')) {
+                path.pop_back();
+            }
+            const int place = std::atoi(line);
+            for (int g = 0; g < count; ++g) {
+                if (games[g].path == path && placed[g] < 0 && place >= 0 && place < 4096) {
+                    placed[g] = place;
+                    wanted.push_back({place, g});
+                }
+            }
+        }
+        std::fclose(f);
+    }
+    int last = -1;
+    for (const auto& [place, g] : wanted) {
+        last = std::max(last, place);
+    }
+    const int pages = std::max((last + pp) / pp, (count + pp - 1) / pp) + 1; // (and an empty page at the end)
+    slots.assign(static_cast<std::size_t>(pages * pp), -1);
+    for (const auto& [place, g] : wanted) {
+        if (slots[place] < 0) {
+            slots[place] = g;
+        } else {
+            placed[g] = -1;
+        }
+    }
+    // (the games no line places: in the first empty places, in the library's order)
+    int free_at = 0;
+    for (int g = 0; g < count; ++g) {
+        if (placed[g] >= 0) {
+            continue;
+        }
+        while (free_at < static_cast<int>(slots.size()) && slots[free_at] >= 0) {
+            ++free_at;
+        }
+        if (free_at >= static_cast<int>(slots.size())) {
+            slots.resize(slots.size() + pp, -1);
+        }
+        slots[free_at] = g;
+    }
+    slots_for = st.id + "|" + std::to_string(count);
+    slot_sel = 0;
+    for (std::size_t k = 0; k < slots.size(); ++k) {
+        if (slots[k] == selected) {
+            slot_sel = static_cast<int>(k);
+        }
+    }
+    page_pos = static_cast<float>(slot_sel / pp);
+    carry = -1;
+}
+
+void App::SaveArrangement() {
+    MakeFolders("/nx2-flow/arrange");
+    if (std::FILE* f = std::fopen(OnCard("/nx2-flow/arrange/" + CurStyle().id + ".txt").c_str(), "wb")) {
+        for (std::size_t k = 0; k < slots.size(); ++k) {
+            if (slots[k] >= 0) {
+                std::fprintf(f, "%d\t%s\n", static_cast<int>(k), games[slots[k]].path.c_str());
+            }
+        }
+        std::fclose(f);
+    }
+}
+
+Request App::UpdateArranged(const Input& in) {
+    const Style& st = CurStyle();
+    if (slots_for != st.id + "|" + std::to_string(games.size())) {
+        MakeSlots();
+    }
+    const int cols = st.arrange_columns, rows = st.arrange_rows, pp = cols * rows;
+    const int pages = static_cast<int>(slots.size()) / pp;
+    int page = slot_sel / pp, r = (slot_sel % pp) / cols, col = (slot_sel % pp) % cols;
+    if (in.left) {
+        if (col > 0) {
+            --col;
+        } else if (page > 0) {
+            --page, col = cols - 1;
+        }
+    }
+    if (in.right) {
+        if (col < cols - 1) {
+            ++col;
+        } else if (page < pages - 1) {
+            ++page, col = 0;
+        }
+    }
+    if (in.up && r > 0) {
+        --r;
+    }
+    if (in.down && r < rows - 1) {
+        ++r;
+    }
+    slot_sel = page * pp + r * cols + col;
+    if (carry < 0 && slots[slot_sel] >= 0 && slots[slot_sel] != selected) {
+        selected = slots[slot_sel];
+        position = static_cast<float>(selected);
+        flipped = false;
+    }
+    if (carry >= 0) {
+        // moving a game: A puts it in the selected place (the game there goes to where it came from), B leaves it
+        if (in.a) {
+            std::swap(slots[carry], slots[slot_sel]);
+            carry = -1;
+            a_armed = false;
+            selected = slots[slot_sel];
+            SaveArrangement();
+            // (a game moved onto the last page: another empty one after it)
+            if (slot_sel / pp == pages - 1) {
+                slots.resize(slots.size() + pp, -1);
+            }
+        } else if (in.b) {
+            carry = -1;
+        }
+        return {};
+    }
+    if (in.l || in.r) {
+        StepStyle(in.r ? 1 : -1);
+        Notice(std::string{"Style: "} + CurStyle().name);
+        return {};
+    }
+    const bool on_game = slots[slot_sel] >= 0;
+    if (in.x && on_game) {
+        flipped = !flipped;
+    }
+    if (in.y && on_game) {
+        OpenSheet();
+        return {};
+    }
+    if (in.zr && on_game) {
+        const Game& game = games[selected];
+        if (!lfs.usable || !StartsLayered(game)) {
+            Notice(lfs.usable ? "This game starts with the game loader: its start settings are in its options (Y)"
+                              : "This kaiHEN has no LayeredFS: " + lfs.why,
+                   !lfs.usable);
+        } else {
+            OpenPrestart();
+        }
+        return {};
+    }
+    // A: let go soon, the game starts; held half a second, it is picked up to be moved
+    if (in.a && on_game) {
+        a_armed = true;
+        a_hold = 0.0f;
+    }
+    if (a_armed) {
+        if (in.hold_a) {
+            a_hold += last_dt;
+            if (a_hold >= 0.5f) {
+                a_armed = false;
+                carry = slot_sel;
+                Notice("Choose a place for it, then A. B leaves it where it was");
+            }
+        } else {
+            a_armed = false;
+            if (on_game) {
+                return StartGame(games[slots[slot_sel]]);
+            }
+        }
+    }
+    return {};
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2607,6 +3049,8 @@ void App::UseStyle(int index) {
     }
     style = index;
     script.Unload();
+    slots_for.clear(); // (an arranged style's places: made again for it)
+    carry = -1;
     ApplyLook();
     if (!ShelfLoops()) {
         lap = 0;
@@ -2638,6 +3082,7 @@ void App::ApplyLook() {
     g_shelf_cases = cases && st.cases;
     g_shelf_reflections = st.reflection;
     g_shelf_floating = st.floating;
+    g_pixelate = st.pixelate;
     made.clear(); // (the covers made here take the theme's colours)
 }
 
@@ -2687,7 +3132,7 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
     LayoutInput in;
     in.count = shelf.count;
     in.position = shelf.position;
-    in.selected = static_cast<int>(std::lround(shelf.position));
+    in.selected = shelf.chosen; // (the selected game's place: a grid rings it at once, while the rows slide to it)
     in.time = shelf.time;
     in.flip = shelf.flip;
     in.x = shelf.x, in.y = shelf.y, in.w = shelf.w, in.h = shelf.h;
@@ -2696,6 +3141,21 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
     in.loop = shelf.loop;
     in.gpu = gpu_now;
     in.columns = st.columns;
+    std::vector<int> shown;
+    if (Arranged() && !slots.empty()) {
+        shown = slots;
+        int carried = -1;
+        if (carry >= 0 && carry < static_cast<int>(shown.size())) {
+            carried = shown[carry];
+            shown[carry] = -1; // (its place empty while it is carried)
+        }
+        in.slots = &shown;
+        in.selected_slot = slot_sel;
+        in.carrying = carried;
+        in.page = page_pos;
+        in.page_columns = st.arrange_columns;
+        in.page_rows = st.arrange_rows;
+    }
     if (!script.Layout(in, layout_items, error)) {
         StyleFailed(error);
         return false;
@@ -2704,7 +3164,7 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
     std::vector<ShelfPlaced> placed;
     placed.reserve(layout_items.size());
     for (const LayoutItem& it : layout_items) {
-        if (!shelf.loop && (it.place < 0 || it.place >= shelf.count)) {
+        if (!it.empty && !shelf.loop && (it.place < 0 || it.place >= shelf.count)) {
             continue;
         }
         ShelfPlaced p;
@@ -2712,7 +3172,7 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
         p.pose.cx = it.x, p.pose.cy = it.y, p.pose.h = it.h;
         p.pose.yaw = it.yaw, p.pose.pitch = it.pitch, p.pose.roll = it.roll;
         p.pose.shade = std::clamp(it.shade, 0.0f, 1.0f);
-        p.pose.aspect = std::clamp(it.aspect, 0.05f, 4.0f);
+        p.pose.aspect = std::clamp(it.aspect, 0.05f, 40.0f);
         p.pose.depth = std::clamp(it.depth, 0.0f, 1.0f);
         p.pose.plain = it.plain || !g_shelf_cases;
         p.reflect = it.reflect;
@@ -2721,26 +3181,44 @@ bool App::DrawStyleShelf(Canvas& c, const ShelfView& shelf, const std::function<
         p.gloss = it.gloss;
         p.outline = it.outline;
         p.outline_color = st.outline_color;
+        p.pose.radius = std::clamp(it.radius, 0.0f, 0.5f);
+        p.plate_pad = it.plate_pad, p.plate_pad_y = it.plate_pad_y, p.plate_radius = it.plate_radius;
+        p.plate_top = it.plate_top, p.plate_bottom = it.plate_bottom;
+        p.empty = it.empty;
         placed.push_back(p);
     }
     DrawShelfPlaced(c, font, shelf, std::move(placed), get);
     // (the titles a style writes beside its games)
     for (const LayoutItem& it : layout_items) {
-        if (!it.label || (!shelf.loop && (it.place < 0 || it.place >= shelf.count))) {
+        // (an empty item may carry a game's label too: a column of its facts beside it)
+        if (!it.label || it.place < 0 || (!shelf.loop && it.place >= shelf.count) || shelf.count <= 0) {
             continue;
         }
         const Game& game = games[ShelfIndex(shelf, it.place)];
         const u8 a = static_cast<u8>(std::clamp(it.label_alpha, 0.0f, 1.0f) * 255.0f);
-        const auto put = [&](const std::string& text, int size, u32 color, float dy) {
-            const std::string shown = font.Truncate(text, size, 560);
+        const auto put = [&](const std::string& text, int size, u32 color0, float dy) {
+            const u32 color = it.label_accent && color0 == kColText ? kColAccent : color0;
+            const std::string shown = font.Truncate(text, size, static_cast<int>(it.label_width));
             const int tw = font.Measure(shown, size);
             const float x = it.x + it.label_dx - (it.label_align == "center" ? tw / 2.0f : it.label_align == "right" ? tw : 0.0f);
             font.Draw(c, static_cast<int>(x), static_cast<int>(it.y + it.label_dy + dy), shown, size, WithAlpha(color, a));
         };
-        put(game.title, it.label_size, kColText, 0.0f);
+        float dy = 0.0f;
+        if (it.label_title) {
+            put(game.title, it.label_size, kColText, 0.0f);
+            dy = it.label_size * 1.25f;
+        }
         if (it.label_sub && !game.publisher.empty()) {
-            put(game.publisher + (game.version.empty() ? "" : "   v" + game.version), std::max(10, it.label_size * 3 / 4), kColTextDim,
-                it.label_size * 1.25f);
+            put(game.publisher + (game.version.empty() ? "" : "   v" + game.version), std::max(10, it.label_size * 3 / 4), kColTextDim, dy);
+            dy += it.label_size;
+        }
+        for (const std::string& field : it.fields) {
+            const std::string fact = GameFact(game, field);
+            if (fact.empty()) {
+                continue;
+            }
+            put(fact, it.line_size, field == "error" ? kColError : kColTextDim, dy + (dy > 0 ? 4.0f : 0.0f));
+            dy += it.line_size * 1.45f;
         }
     }
     return true;

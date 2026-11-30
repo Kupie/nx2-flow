@@ -8,7 +8,8 @@ STYLES = os.path.join(HERE, '..', 'styles')
 OUT = os.path.join(HERE, '..', 'source', 'styles_builtin.h')
 # the order the menu lists them in (L and R go through them so); any other folder after these, by name
 ORDER = ['showroom', 'coverflow', 'shelf', 'carousel', 'arc', 'stack', 'spotlight', 'bookshelf', 'pile', 'channels', 'waves',
-         'tiles', 'glass', 'list', 'grid']
+         'tiles', 'glass', 'pastel', 'home', 'list', 'grid', 'cards', 'details', 'showcase', 'cartridges',
+         'pixel-list', 'super']
 
 
 def raw(text):

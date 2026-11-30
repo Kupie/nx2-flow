@@ -167,6 +167,8 @@ inline bool g_shelf_reflections = true;
 inline bool g_shelf_floating = true;
 /// Covers stand as cases, with a side to them.
 inline bool g_shelf_cases = true;
+/// The games' pictures in big square pixels, as a style may ask (0: smooth): a picture's pixels taken this many at once.
+inline int g_pixelate = 0;
 
 /// Draws the part of `img` between `u0` and `u1` (0..1 across the picture) into `q`.
 /// `shade` moves the picture towards `shade_to` (0 = as is, 1 = that colour). With `mirror`
@@ -512,6 +514,7 @@ struct BoxPose {
     float aspect{kCaseAspect};
     float depth{kCaseDepth};
     bool plain{};
+    float radius{0.024f}; // (its corners' roundness, as a share of its height)
 };
 
 inline BoxPose MixPose(const BoxPose& a, const BoxPose& b, float t) {
@@ -526,6 +529,7 @@ inline BoxPose MixPose(const BoxPose& a, const BoxPose& b, float t) {
     p.aspect = a.aspect + (b.aspect - a.aspect) * t;
     p.depth = a.depth + (b.depth - a.depth) * t;
     p.plain = t < 0.5f ? a.plain : b.plain;
+    p.radius = a.radius + (b.radius - a.radius) * t;
     return p;
 }
 
@@ -543,6 +547,7 @@ struct BoxFace {
     float w{1}, h{1};   // The face's size, in case heights.
     float u0{}, u1{1};  // The part of the picture that goes across it.
     u32 plastic{};      // The case itself, where no print covers it.
+    float radius{0.024f}; // Its corners' roundness, in case heights.
 };
 
 /// The small things that make a case a case rather than a painted block. Returns false for
@@ -551,7 +556,7 @@ struct BoxFace {
 inline bool CaseDetail(const BoxFace& f, float s, float t, bool& plastic, float& dark) {
     const float x = s * f.w, y = t * f.h;
     // Corners: gently rounded in the plane of the face.
-    const float r = std::min(0.024f, std::min(f.w, f.h) * 0.30f);
+    const float r = std::min(f.radius, std::min(f.w, f.h) * (f.kind == 6 ? 0.5f : 0.30f));
     const float cx = x < r ? r - x : x > f.w - r ? x - (f.w - r) : 0.0f;
     const float cy = y < r ? r - y : y > f.h - r ? y - (f.h - r) : 0.0f;
     if (cx > 0.0f && cy > 0.0f && cx * cx + cy * cy > r * r) {
@@ -683,8 +688,12 @@ inline void FillBoxTriangle(Canvas& c, const Image* img, u32 solid, const BoxFac
             if (bare) {
                 color = face.plastic;
             } else if (textured) {
-                const float u = (face.u0 + (face.u1 - face.u0) * fs) * iw;
-                const float v = ft * ih;
+                float u = (face.u0 + (face.u1 - face.u0) * fs) * iw;
+                float v = ft * ih;
+                if (g_pixelate > 1) {
+                    u = (std::floor(u / g_pixelate) + 0.5f) * g_pixelate;
+                    v = (std::floor(v / g_pixelate) + 0.5f) * g_pixelate;
+                }
                 if (smooth) {
                     color = SampleImage(*img, u, v);
                 } else {
@@ -862,6 +871,7 @@ inline void DrawCase3D(Canvas& c, Font& font, const ShelfItem& item, const BoxPo
         info.u0 = u0;
         info.u1 = u1;
         info.plastic = face.kind == 5 ? plastic_dark : plastic;
+        info.radius = pose.radius;
         if (mirror_floor >= 0.0f) {
             for (BoxVertex& vertex : v) {
                 vertex.y = 2.0f * mirror_floor - vertex.y;
@@ -922,6 +932,7 @@ struct ShelfView {
     float look_scale{1.0f};     // Forward: nearer or farther (ZL / ZR).
     float look_x{}, look_y{};   // Forward: the view moved sideways and up or down, pixels.
     bool loop{}; // Endless: past the last game the first comes again (position then runs on past count, either way).
+    int chosen{-0x7fffffff}; // The selected game's place, when known: the one ringed and turned over, whatever position is
 };
 
 /// The game a place on an endless shelf shows (a place's index runs on past either end).
@@ -1131,6 +1142,53 @@ inline void DrawShelfCases(Canvas& c, Font& font, const ShelfView& v,
     draw(centre, false);
 }
 
+/// A rounded rectangle, its colour going from `top` to `bottom`, see-through colours kept: drawn by the GPU when it draws
+/// (in order with the games), else by the canvas.
+inline void FillRoundRectShaded(Canvas& c, float x, float y, float w, float h, float r, u32 top, u32 bottom) {
+    r = std::clamp(r, 0.0f, std::min(w, h) / 2);
+    if (GpuSink* gpu = GpuFor(c)) {
+        // (a fan from its middle round its outline: four quarter circles joined)
+        constexpr int kArc = 8;
+        std::vector<float> ring;
+        const float cxs[4] = {x + w - r, x + r, x + r, x + w - r}, cys[4] = {y + r, y + r, y + h - r, y + h - r};
+        for (int corner = 0; corner < 4; ++corner) {
+            for (int k = 0; k <= kArc; ++k) {
+                const float a = (corner * 90.0f + 90.0f * k / kArc) * 3.14159265f / 180.0f;
+                ring.push_back(cxs[corner] + r * std::cos(a));
+                ring.push_back(cys[corner] - r * std::sin(a));
+            }
+        }
+        const int n = static_cast<int>(ring.size() / 2);
+        std::vector<float> xy;
+        std::vector<u32> col;
+        const auto at = [&](float py) { return MixColor(top, bottom, h <= 0 ? 0.0f : (py - y) / h); };
+        const float mx = x + w / 2, my = y + h / 2;
+        for (int k = 0; k < n; ++k) {
+            const int j = (k + 1) % n;
+            const float pts[6] = {mx, my, ring[2 * k], ring[2 * k + 1], ring[2 * j], ring[2 * j + 1]};
+            xy.insert(xy.end(), pts, pts + 6);
+            col.push_back(at(my));
+            col.push_back(at(ring[2 * k + 1]));
+            col.push_back(at(ring[2 * j + 1]));
+        }
+        gpu->Triangles(xy.data(), col.data(), static_cast<int>(col.size()));
+        return;
+    }
+    const int ri = static_cast<int>(r);
+    for (int row = 0; row < static_cast<int>(h); ++row) {
+        int cut = 0;
+        if (row < ri) {
+            const int t = ri - 1 - row;
+            cut = ri - static_cast<int>(std::sqrt(static_cast<float>(ri * ri - t * t)));
+        } else if (row >= static_cast<int>(h) - ri) {
+            const int t = row - (static_cast<int>(h) - ri);
+            cut = ri - static_cast<int>(std::sqrt(static_cast<float>(std::max(0, ri * ri - t * t))));
+        }
+        c.FillRect(static_cast<int>(x) + cut, static_cast<int>(y) + row, static_cast<int>(w) - 2 * cut, 1,
+                   MixColor(top, bottom, h <= 1 ? 0.0f : row / (h - 1)));
+    }
+}
+
 /// One game where a style's layout put it.
 struct ShelfPlaced {
     int place{};
@@ -1141,6 +1199,10 @@ struct ShelfPlaced {
     float gloss{};    // a glassy shine over its face
     bool outline{};
     u32 outline_color{};
+    // (a plate behind it, round its edges: glass, a frame. pad: how far it reaches out; 0: none)
+    float plate_pad{}, plate_pad_y{}, plate_radius{};
+    u32 plate_top{}, plate_bottom{};
+    bool empty{};     // an empty place (a slot with no game): only its plate is drawn
 };
 
 /// The games where a style's layout put them: their reflections first, then the games, each from the lowest z to the
@@ -1150,46 +1212,52 @@ inline void DrawShelfPlaced(Canvas& c, Font& font, const ShelfView& v, std::vect
     std::stable_sort(items.begin(), items.end(), [](const ShelfPlaced& a, const ShelfPlaced& b) { return a.z < b.z; });
     const float floor = ShelfFloorY(v);
     const u32 shade_to = g_theme_light ? kColShelfHorizon : MakeColor(0, 0, 0);
-    const int centre = static_cast<int>(std::lround(v.position));
+    const int centre = v.chosen != -0x7fffffff ? v.chosen : static_cast<int>(std::lround(v.position));
     std::vector<ShelfItem> got;
     got.reserve(items.size());
     for (const ShelfPlaced& it : items) {
-        got.push_back(get(ShelfIndex(v, it.place)));
+        got.push_back(it.empty ? ShelfItem{} : get(ShelfIndex(v, it.place)));
         if (it.icon && got.back().icon != nullptr && !got.back().icon->empty()) {
             got.back().cover = nullptr; // (the icon on its face, as DrawCase3D does when there is no cover)
         }
     }
     if (g_shelf_reflections) {
         for (std::size_t k = 0; k < items.size(); ++k) {
-            if (items[k].reflect) {
+            if (items[k].reflect && !items[k].empty) {
                 const BoxPose p = items[k].place == centre ? ForwardPose(v, items[k].pose) : items[k].pose;
                 DrawCase3D(c, font, got[k], p, shade_to, false, floor);
             }
         }
     }
     for (std::size_t k = 0; k < items.size(); ++k) {
-        const bool selected = items[k].place == centre;
+        const bool selected = items[k].place == centre && !items[k].empty;
         const BoxPose p = selected ? ForwardPose(v, items[k].pose) : items[k].pose;
-        DrawCase3D(c, font, got[k], p, shade_to, selected);
-        // (seen from the front: its shine and its ring drawn over its face's rectangle)
+        // (seen from the front: what is behind it, its shine and its ring, round its face's rectangle)
         const float w = p.h * p.aspect, h = p.h;
         const float x0 = p.cx - w / 2, y0 = p.cy - h / 2;
+        if (items[k].outline) {
+            // (round the plate when it has one, else round its face)
+            const u32 ring = items[k].outline_color ? items[k].outline_color : kColAccent;
+            const u32 pulse = WithAlpha(ring, static_cast<u8>(205 + 50 * std::sin(v.time * 4.0f)));
+            const float ring_w = std::max(5.0f, h * 0.04f);
+            const float px = items[k].plate_pad + ring_w, py = items[k].plate_pad_y + ring_w;
+            const float r = (items[k].plate_radius > 0 ? items[k].plate_radius : h * p.radius + std::min(items[k].plate_pad, items[k].plate_pad_y)) + ring_w;
+            FillRoundRectShaded(c, x0 - px, y0 - py, w + 2 * px, h + 2 * py, r, pulse, pulse);
+        }
+        if (items[k].plate_pad > 0.0f || items[k].plate_pad_y > 0.0f) {
+            const float px = items[k].plate_pad, py = items[k].plate_pad_y;
+            FillRoundRectShaded(c, x0 - px, y0 - py, w + 2 * px, h + 2 * py,
+                                items[k].plate_radius > 0 ? items[k].plate_radius : h * p.radius + std::min(px, py), items[k].plate_top,
+                                items[k].plate_bottom);
+        }
+        if (items[k].empty) {
+            continue;
+        }
+        DrawCase3D(c, font, got[k], p, shade_to, selected);
         if (items[k].gloss > 0.0f) {
             const u8 a = static_cast<u8>(std::clamp(items[k].gloss, 0.0f, 1.0f) * 150.0f);
             FillGradientV(c, static_cast<int>(x0 + 2), static_cast<int>(y0 + 2), static_cast<int>(w - 4), static_cast<int>(h * 0.48f),
                           WithAlpha(MakeColor(255, 255, 255), a), WithAlpha(MakeColor(255, 255, 255), 0));
-        }
-        if (items[k].outline) {
-            const u32 ring = items[k].outline_color ? items[k].outline_color : kColAccent;
-            const int r = static_cast<int>(std::max(6.0f, h * 0.05f));
-            const u32 pulse = WithAlpha(ring, static_cast<u8>(200 + 55 * std::sin(v.time * 4.0f)));
-            for (int t = 0; t < 4; ++t) { // (a ring: four thin round rectangles' edges)
-                c.FillRect(static_cast<int>(x0 - 5), static_cast<int>(y0 - 5 + t), static_cast<int>(w + 10), 1, pulse);
-                c.FillRect(static_cast<int>(x0 - 5), static_cast<int>(y0 + h + 1 + t), static_cast<int>(w + 10), 1, pulse);
-                c.FillRect(static_cast<int>(x0 - 5 + t), static_cast<int>(y0 - 5), 1, static_cast<int>(h + 10), pulse);
-                c.FillRect(static_cast<int>(x0 + w + 1 + t), static_cast<int>(y0 - 5), 1, static_cast<int>(h + 10), pulse);
-            }
-            (void)r;
         }
     }
 }

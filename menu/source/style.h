@@ -35,6 +35,11 @@ struct StyleLayer {
     float size_min{20.0f}, size_max{60.0f};
     float speed{1.0f}, amplitude{30.0f}, wavelength{400.0f}, thickness{80.0f};
     int seed{1};
+    // (selected: where a game's own pictures are, and what to show without them)
+    std::string images{"/nx2-flow/backgrounds"};
+    std::string fallback{"cover"}; // cover, none
+    std::string shown_for;  // (the game they were picked for)
+    float shown_at{};
     // (the pictures, loaded when first drawn)
     bool loaded{};
     std::vector<Image> frames;
@@ -58,7 +63,9 @@ struct Style {
     std::string layout_name;    // (where it came from, for messages)
     bool endless{true};
     bool folders{};
-    std::string navigation{"line"}; // line (left and right), grid
+    std::string navigation{"line"}; // line (left and right), grid, vertical
+    bool arrange{};              // the games in places of pages, moved by hand (A held), with empty places
+    int arrange_columns{4}, arrange_rows{3};
     int columns{1};
     std::string theme{"user"};  // dark, light, or the user's setting
     std::map<std::string, u32> colors;
@@ -68,6 +75,48 @@ struct Style {
     bool show_title{true}, show_subtitle{true};
     bool show_clock{};
     int clock_x{-1}, clock_y{40}, clock_size{20}; // (x -1: the middle)
+    bool show_battery{};
+    int battery_x{1180}, battery_y{40}, battery_size{18};
+    int pixel_font{};        // (a pixel font: each of its pixels this many wide; 0 the menu's own font)
+    int pixelate{};          // (the games' pictures in squares of this many pixels)
+    struct Text {
+        std::string text;           // ({time}, {date}, {battery}, {title}, {publisher}, {index}, {count}, {style} are filled in)
+        int x{-1}, y{40}, size{20}; // (x -1: the middle)
+        u32 color{};                // (0: the text's colour)
+        float blink{};              // (seconds a blink; 0 none)
+        std::string align{"left"};  // (where x is: left, center, right; x -1 is always the middle)
+    };
+    /// A rounded box of its own (behind a clock, a title), or a picture of the style's folder (a logo), or the battery.
+    struct Panel {
+        std::string kind{"box"};    // box, image, battery
+        float x{}, y{}, w{100}, h{40}, radius{12};
+        u32 top{0xC0FFFFFFu}, bottom{0xC0FFFFFFu};
+        std::string file;           // (image: in the style's folder)
+        float alpha{1.0f};
+        bool shadow{};
+        bool loaded{};
+        Image img;
+    };
+    std::vector<Panel> panels;
+    /// A button of its own, where the style puts it: what it does stays the menu's (the button's own), how it looks is the
+    /// style's: its shape, its colours, a picture of the style's folder or one of the menu's icons.
+    struct Button {
+        std::string action;         // settings, transfer, style, options, start_settings, flip, exit, play
+        float x{}, y{}, size{64};   // (its middle)
+        std::string shape{"circle"}; // circle, rounded, square
+        u32 background{0xFFFFFFFFu}, color{0xFF505050u};
+        std::string icon;           // one of the menu's (gear, power, link, info, shelf, flip, check, search, refresh, back), or
+        std::string file;           // a picture of the style's folder
+        bool hint{true};            // the button's name on a small badge
+        bool shadow{true};
+        bool loaded{};
+        Image img;
+    };
+    std::vector<Button> buttons;
+    std::vector<Text> texts;     // (its own words on the screen: a heading, a line of help)
+    std::vector<std::string> button_row; // (round buttons in a row: settings, transfer, style, options, start_settings, flip, exit)
+    int button_row_y{560}, button_row_gap{100};
+    bool start_hint{};           // ("A Start" at the bottom right)
     u32 outline_color{};   // (0: the accent's)
     int title_y{-126}, title_size{28}, subtitle_y{-100}, subtitle_size{17}; // (from the bottom when negative)
     bool show_pills{true}, show_corners{true};
@@ -91,9 +140,19 @@ bool CopyStyle(const Style& style, std::string& to, std::string& error);
 /// The menu's colours as the style says (after the dark or light theme is applied).
 void ApplyStyleColors(const Style& style);
 
-/// The style's background, its layers back to front. False when it has none (the menu draws its own). `selected_art`: the
-/// selected game's cover, for a layer of type "selected" (null: none).
-bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor, const Image* selected_art = nullptr);
+/// The selected game, for a background layer of type "selected": its own pictures in a folder (by its title id or its name),
+/// else its cover.
+struct StyleSelected {
+    const Image* cover{};
+    std::string id;   // its title id (16 hex digits), or empty
+    std::string name;
+};
+
+/// The style's background, its layers back to front. False when it has none (the menu draws its own).
+bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor, const StyleSelected& selected = {});
+
+/// A picture of the style's folder (a panel's, a button's), loaded the first time; null when it isn't there.
+const Image* StylePicture(Style& style, const std::string& file, Image& img, bool& loaded);
 
 /// The style's cursor (its picture loaded the first time); null when it has none.
 const Image* StyleCursor(Style& style);
@@ -108,6 +167,10 @@ struct LayoutInput {
     float case_h{}, floor{};
     bool loop{}, gpu{};
     int columns{1};
+    // (an arranged style: each place's game or -1, the place selected, the page shown (eased), the game being moved)
+    const std::vector<int>* slots{};
+    int selected_slot{}, carrying{-1}, page_columns{4}, page_rows{3};
+    float page{};
 };
 
 /// What layout.js says of one game: where it stands, how it is turned, what it is.
@@ -123,11 +186,20 @@ struct LayoutItem {
     bool icon{};           // its face is the game's icon, not its cover
     float gloss{};         // a glassy shine over its face, 0..1
     bool outline{};        // a ring round it (the selected one, say)
+    float radius{0.024f};  // its corners' roundness, a share of its height
+    float plate_pad{}, plate_pad_y{}, plate_radius{};  // a plate behind it, round its edges (glass, a frame): how far out, how round
+    u32 plate_top{}, plate_bottom{};
+    bool empty{};          // an empty place of an arranged grid (only its plate is drawn)
     // (its title written beside it: dx, dy from its middle; align left, center or right)
     bool label{};
     float label_dx{}, label_dy{};
     int label_size{18};
     std::string label_align{"center"};
+    bool label_accent{};   // in the accent's colour
+    bool label_title{true}; // the game's name first (false: only its facts)
+    std::vector<std::string> fields; // facts under it, a line each: publisher, version, size, kind, id, slot, start, note, ...
+    int line_size{15};
+    float label_width{560}; // (longer lines are cut short)
     bool label_sub{};      // the publisher under the title
     float label_alpha{1.0f};
 };

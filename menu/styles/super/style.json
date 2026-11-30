@@ -1,0 +1,97 @@
+{
+  "name": "Super",
+  "author": "nx2-flow",
+  "description": "Wide grey cartridges in a row over a moving lavender check, purple words in pixels: the home menu a 16-bit console of 1990 might have had.",
+  "endless": true,
+  "navigation": {
+    "type": "line"
+  },
+  "theme": "light",
+  "colors": {
+    "background": "#E8E4F4",
+    "text": "#3A2470",
+    "textDim": "#6E5AA8",
+    "accent": "#7B4FD0",
+    "onAccent": "#FFFFFF",
+    "surface": "#F4F2FA",
+    "surfaceHi": "#FFFFFF",
+    "badge": "#D4CCEC",
+    "line": "#C4BAE4",
+    "hintBar": "#E8E4F4"
+  },
+  "background": [
+    {
+      "type": "checker",
+      "color": "#CFC8EC",
+      "top": "#DCD6F2",
+      "size": [
+        40,
+        40
+      ],
+      "scroll": [
+        18,
+        12
+      ]
+    },
+    {
+      "type": "gradient",
+      "top": "#FFFFFF00",
+      "bottom": "#B8AEE0",
+      "from": 0.55,
+      "to": 1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#7B4FD0",
+    "pixelate": 4
+  },
+  "text": {
+    "font": "pixel",
+    "pixel": 2,
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": {
+      "show": true,
+      "y": -124,
+      "size": 30
+    },
+    "subtitle": {
+      "show": true,
+      "y": -94,
+      "size": 20
+    },
+    "texts": [
+      {
+        "text": "SUPER  SELECT",
+        "y": 74,
+        "size": 40,
+        "color": "#5A34B0"
+      }
+    ]
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "START"
+      },
+      {
+        "action": "options",
+        "label": "OPTIONS"
+      },
+      {
+        "action": "flip",
+        "label": "FLIP"
+      },
+      {
+        "action": "shelf",
+        "label": "STYLE"
+      }
+    ],
+    "corners": true
+  }
+}

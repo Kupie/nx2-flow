@@ -1,0 +1,184 @@
+{
+  "name": "Pastel",
+  "author": "nx2-flow",
+  "description": "Light tiles in white frames on pages, soft shapes drifting behind, the buttons down both sides and the time and battery in boxes of their own: a style that places its own buttons and boxes (style.json's panels and buttons.items).",
+  "endless": false,
+  "arrange": {
+    "columns": 5,
+    "rows": 3
+  },
+  "theme": "light",
+  "colors": {
+    "background": "#ECEEF8",
+    "text": "#2F3340",
+    "textDim": "#6D7286",
+    "accent": "#2F7BF6",
+    "surface": "#FFFFFF",
+    "surfaceHi": "#FFFFFF",
+    "badge": "#DADDEE",
+    "line": "#CDD1E6",
+    "hintBar": "#ECEEF8"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#F1F2FA",
+      "bottom": "#E2E5F4",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "shapes",
+      "color": "#FFFFFF",
+      "count": 22,
+      "size": [
+        40,
+        120
+      ],
+      "speed": 6,
+      "alpha": 0.55
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#2F7BF6"
+  },
+  "text": {
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": false,
+    "subtitle": false,
+    "texts": [
+      {
+        "text": "{time}",
+        "x": 99,
+        "y": 47,
+        "size": 26,
+        "align": "center"
+      },
+      {
+        "text": "{date}",
+        "x": 99,
+        "y": 67,
+        "size": 13,
+        "align": "center",
+        "color": "#6D7286"
+      },
+      {
+        "text": "{battery}",
+        "x": 1181,
+        "y": 66,
+        "size": 15,
+        "align": "center"
+      },
+      {
+        "text": "{title}",
+        "y": 662,
+        "size": 24
+      }
+    ]
+  },
+  "panels": [
+    {
+      "x": 24,
+      "y": 14,
+      "w": 150,
+      "h": 62,
+      "radius": 16,
+      "top": "#FFFFFFD8",
+      "bottom": "#F4F5FBD8",
+      "shadow": true
+    },
+    {
+      "type": "battery",
+      "x": 1106,
+      "y": 14,
+      "w": 150,
+      "h": 62,
+      "radius": 16,
+      "top": "#FFFFFFD8",
+      "bottom": "#F4F5FBD8",
+      "shadow": true
+    },
+    {
+      "x": 410,
+      "y": 630,
+      "w": 460,
+      "h": 46,
+      "radius": 23,
+      "top": "#FFFFFFE0",
+      "bottom": "#F4F5FBE0",
+      "shadow": true
+    }
+  ],
+  "buttons": {
+    "pills": false,
+    "corners": false,
+    "items": [
+      {
+        "action": "style",
+        "icon": "shelf",
+        "x": 48,
+        "y": 272,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#2F7BF6"
+      },
+      {
+        "action": "options",
+        "icon": "info",
+        "x": 48,
+        "y": 358,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#5A6072"
+      },
+      {
+        "action": "settings",
+        "icon": "gear",
+        "x": 48,
+        "y": 446,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#5A6072"
+      },
+      {
+        "action": "transfer",
+        "icon": "link",
+        "x": 1232,
+        "y": 272,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#E04A4A"
+      },
+      {
+        "action": "exit",
+        "icon": "power",
+        "x": 1232,
+        "y": 358,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#5A6072"
+      },
+      {
+        "action": "start_settings",
+        "icon": "check",
+        "x": 1232,
+        "y": 446,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#2FA84F"
+      }
+    ]
+  },
+  "cursor": {
+    "shape": "hand",
+    "size": 64,
+    "player": true,
+    "playerText": "P1",
+    "playerColor": "#2F7BF6"
+  }
+}

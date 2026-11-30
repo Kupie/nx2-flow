@@ -1,0 +1,90 @@
+{
+  "name": "Cartridges",
+  "author": "nx2-flow",
+  "description": "Grey cartridges on black, a blinking PUSH START and big pixels: the home menu an 8-bit console of 1985 might have had.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 5
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#000000",
+    "text": "#FCFCFC",
+    "textDim": "#BCBCBC",
+    "accent": "#E40058",
+    "onAccent": "#FCFCFC",
+    "surface": "#1C1C1C",
+    "surfaceHi": "#2C2C2C",
+    "badge": "#3C3C3C",
+    "line": "#3C3C3C",
+    "hintBar": "#000000"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#000000",
+      "bottom": "#0C0C24",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "particles",
+      "color": "#FCFCFC",
+      "count": 30,
+      "size": [
+        1,
+        2
+      ],
+      "speed": 0,
+      "alpha": 0.5
+    },
+    {
+      "type": "scanlines",
+      "color": "#00000060",
+      "size": [
+        3,
+        3
+      ]
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#E40058",
+    "pixelate": 6
+  },
+  "text": {
+    "font": "pixel",
+    "pixel": 3,
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": {
+      "show": true,
+      "y": -118,
+      "size": 30
+    },
+    "subtitle": false,
+    "texts": [
+      {
+        "text": "SELECT A GAME",
+        "y": 66,
+        "size": 30,
+        "color": "#FCFCFC"
+      },
+      {
+        "text": "PUSH START",
+        "y": 640,
+        "size": 24,
+        "color": "#E40058",
+        "blink": 1.2
+      }
+    ]
+  },
+  "buttons": {
+    "pills": false,
+    "corners": true
+  }
+}

@@ -28,6 +28,13 @@
       "to": 1
     },
     {
+      "type": "selected",
+      "alpha": 0.45,
+      "fit": "cover",
+      "images": "/nx2-flow/backgrounds",
+      "fallback": "none"
+    },
+    {
       "type": "waves",
       "color": "#FFFFFF2E",
       "count": 3,

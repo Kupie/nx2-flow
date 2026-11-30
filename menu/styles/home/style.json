@@ -1,0 +1,54 @@
+{
+  "name": "Home",
+  "author": "nx2-flow",
+  "description": "A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and the battery at the top: in the manner of this console's own HOME menu.",
+  "endless": false,
+  "navigation": {
+    "type": "line"
+  },
+  "colors": {
+    "accent": "#00C3E3"
+  },
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#00C3E3"
+  },
+  "text": {
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": false,
+    "subtitle": false,
+    "clock": {
+      "show": true,
+      "x": 1040,
+      "y": 48,
+      "size": 24
+    },
+    "battery": {
+      "show": true,
+      "x": 1124,
+      "y": 47,
+      "size": 20
+    }
+  },
+  "buttons": {
+    "pills": false,
+    "corners": false,
+    "startHint": true,
+    "row": {
+      "y": 560,
+      "gap": 104,
+      "items": [
+        "options",
+        "transfer",
+        "style",
+        "start_settings",
+        "settings",
+        "exit"
+      ]
+    }
+  }
+}

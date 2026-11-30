@@ -78,6 +78,9 @@ std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int kind, int asp
 /// Snapshot of the active host title (Program ID, memory, remote GPU memory, SysRes, applet mode).
 Flow::HostInfo QueryHost();
 
+/// The battery's charge, 0..100; -1 when it isn't known.
+int Battery();
+
 /// Whether the machine is on a network at all.
 bool HasNetwork();
 

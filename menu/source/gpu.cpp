@@ -110,14 +110,15 @@ const char* const kBox = R"(
 precision highp float;
 varying vec2 v_st;
 uniform sampler2D u_tex;
-uniform float u_textured, u_kind, u_shade, u_mirror_floor, u_mirror_span, u_screen_h;
+uniform float u_textured, u_kind, u_shade, u_mirror_floor, u_mirror_span, u_screen_h, u_radius, u_pixel;
+uniform vec2 u_texsize;
 uniform vec2 u_face;     // its size, in case heights
 uniform vec2 u_urange;   // the part of the picture across it
 uniform vec3 u_plastic, u_solid, u_shade_to;
 void main() {
     float s = v_st.x, t = v_st.y;
     float x = s * u_face.x, y = t * u_face.y;
-    float r = min(0.024, min(u_face.x, u_face.y) * 0.30);
+    float r = min(u_radius, min(u_face.x, u_face.y) * (u_kind > 5.5 ? 0.5 : 0.30));
     float cx = x < r ? r - x : (x > u_face.x - r ? x - (u_face.x - r) : 0.0);
     float cy = y < r ? r - y : (y > u_face.y - r ? y - (u_face.y - r) : 0.0);
     if (cx > 0.0 && cy > 0.0 && cx * cx + cy * cy > r * r) discard;
@@ -158,7 +159,9 @@ void main() {
     if (bare) {
         c = u_plastic;
     } else if (u_textured > 0.5) {
-        vec4 tx = texture2D(u_tex, vec2(u_urange.x + (u_urange.y - u_urange.x) * s, t));
+        vec2 uv = vec2(u_urange.x + (u_urange.y - u_urange.x) * s, t);
+        if (u_pixel > 1.0) uv = (floor(uv * u_texsize / u_pixel) + 0.5) * u_pixel / u_texsize;
+        vec4 tx = texture2D(u_tex, uv);
         if (tx.a >= 0.125) c = tx.rgb;
     }
     c *= 1.0 - dark;
@@ -341,9 +344,12 @@ public:
         const bool textured = img != nullptr && !img->Empty();
         if (textured) {
             Bind(*img);
+            glUniform2f(p.U("u_texsize"), static_cast<float>(img->w), static_cast<float>(img->h));
         }
+        glUniform1f(p.U("u_pixel"), static_cast<float>(g_pixelate));
         glUniform1f(p.U("u_textured"), textured ? 1.0f : 0.0f);
         glUniform1f(p.U("u_kind"), static_cast<float>(face.kind));
+        glUniform1f(p.U("u_radius"), face.radius);
         glUniform2f(p.U("u_face"), face.w, face.h);
         glUniform2f(p.U("u_urange"), face.u0, face.u1);
         float c[3];

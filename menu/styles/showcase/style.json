@@ -1,0 +1,58 @@
+{
+  "name": "Showcase",
+  "author": "nx2-flow",
+  "description": "The chosen game large on the left, everything known of it on the right, the rest in a strip below.",
+  "endless": false,
+  "navigation": {
+    "type": "line"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#16181D",
+    "text": "#F2F4F8",
+    "textDim": "#9AA3B2",
+    "accent": "#4FD1C5",
+    "onAccent": "#10221F",
+    "surface": "#22262E",
+    "surfaceHi": "#2C313B",
+    "badge": "#3A404C",
+    "line": "#343A45",
+    "hintBar": "#16181D"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#1B1E25",
+      "bottom": "#0E1014",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "selected",
+      "alpha": 0.22,
+      "fit": "cover",
+      "images": "/nx2-flow/backgrounds",
+      "fallback": "cover"
+    },
+    {
+      "type": "gradient",
+      "top": "#16181DB0",
+      "bottom": "#16181D",
+      "from": 0,
+      "to": 1
+    }
+  ],
+  "cover": {
+    "reflection": true,
+    "float": true,
+    "case": true,
+    "outline": "#4FD1C5"
+  },
+  "text": {
+    "header": true,
+    "host": false,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}

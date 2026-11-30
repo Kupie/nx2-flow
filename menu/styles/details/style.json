@@ -1,0 +1,44 @@
+{
+  "name": "Details",
+  "author": "nx2-flow",
+  "description": "A list of wide rows: each game's icon, name and maker on the left, what it is, its size and saved data on the right.",
+  "endless": false,
+  "navigation": {
+    "type": "vertical"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#16181D",
+    "text": "#F2F4F8",
+    "textDim": "#9AA3B2",
+    "accent": "#4FD1C5",
+    "onAccent": "#10221F",
+    "surface": "#22262E",
+    "surfaceHi": "#2C313B",
+    "badge": "#3A404C",
+    "line": "#343A45",
+    "hintBar": "#16181D"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#1B1E25",
+      "bottom": "#111317",
+      "from": 0,
+      "to": 1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#4FD1C5"
+  },
+  "text": {
+    "header": true,
+    "host": true,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}

@@ -440,6 +440,15 @@ std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int kind, int asp
     return out;
 }
 
+int Battery() {
+    static bool started = R_SUCCEEDED(psmInitialize());
+    u32 pct = 0;
+    if (!started || R_FAILED(psmGetBatteryChargePercentage(&pct))) {
+        return -1;
+    }
+    return static_cast<int>(pct);
+}
+
 bool AskText(const std::string& what_for, const std::string& initial, std::string& out) {
     SwkbdConfig keyboard;
     if (R_FAILED(swkbdCreate(&keyboard, 0))) {
@@ -649,6 +658,7 @@ int main(int, char**) {
         in.zr = pressed & HidNpadButton_ZR;
         in.plus = pressed & HidNpadButton_Plus;
         in.minus = pressed & HidNpadButton_Minus;
+        in.hold_a = held & HidNpadButton_A;
         in.up = up.Step(pressed & HidNpadButton_AnyUp, held & HidNpadButton_AnyUp, dt);
         in.down = down.Step(pressed & HidNpadButton_AnyDown, held & HidNpadButton_AnyDown, dt);
         in.left = left.Step(pressed & HidNpadButton_AnyLeft, held & HidNpadButton_AnyLeft, dt);

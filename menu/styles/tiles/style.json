@@ -29,8 +29,11 @@
     },
     {
       "type": "selected",
-      "alpha": 0.3,
-      "y": 0.4
+      "alpha": 0.35,
+      "y": 0.4,
+      "fit": "cover",
+      "images": "/nx2-flow/backgrounds",
+      "fallback": "cover"
     },
     {
       "type": "gradient",
@@ -38,6 +41,16 @@
       "bottom": "#0C1A33",
       "from": 0.45,
       "to": 1
+    },
+    {
+      "type": "waves",
+      "color": "#7FB2FF30",
+      "count": 3,
+      "y": 0.72,
+      "amplitude": 26,
+      "wavelength": 700,
+      "speed": 0.3,
+      "thickness": 60
     },
     {
       "type": "glow",

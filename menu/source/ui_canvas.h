@@ -479,9 +479,34 @@ public:
         cache.clear();
     }
 
+    /// A pixel font, as a style may ask: each letter drawn small, then each of its pixels as a square this many wide (0, 1:
+    /// the font as it is).
+    int pixel = 0;
+
     int Draw(Canvas& canvas, int x, int baseline, std::string_view text, int size, u32 color) {
         int pen = x;
         std::size_t i = 0;
+        if (Pixelled(size)) {
+            const int small = size / pixel;
+            while (i < text.size()) {
+                const u32 cp = DecodeUtf8(text, i);
+                const Glyph* g = GetGlyph(cp, small);
+                if (!g) {
+                    continue;
+                }
+                const int gx = pen + g->left * pixel;
+                const int gy = baseline - g->top * pixel;
+                for (int row = 0; row < g->h; ++row) {
+                    for (int col = 0; col < g->w; ++col) {
+                        if (g->coverage[row * g->w + col] > 84) {
+                            canvas.FillRect(gx + col * pixel, gy + row * pixel, pixel, pixel, color);
+                        }
+                    }
+                }
+                pen += g->advance * pixel;
+            }
+            return pen - x;
+        }
         while (i < text.size()) {
             const u32 cp = DecodeUtf8(text, i);
             const Glyph* g = GetGlyph(cp, size);
@@ -504,12 +529,23 @@ public:
         int w = 0;
         std::size_t i = 0;
         while (i < text.size()) {
-            const u32 cp = DecodeUtf8(text, i);
-            if (const Glyph* g = GetGlyph(cp, size)) {
-                w += g->advance;
-            }
+            w += Advance(DecodeUtf8(text, i), size);
         }
         return w;
+    }
+
+    /// How far the pen moves for a letter (the pixel font's too).
+    /// Whether text of this size is drawn in pixels: only where a letter keeps 8 of them in height (smaller ones would be
+    /// broken), else in the menu's own font.
+    bool Pixelled(int size) const { return pixel > 1 && size / pixel >= 8; }
+
+    int Advance(u32 cp, int size) {
+        if (Pixelled(size)) {
+            const Glyph* g = GetGlyph(cp, size / pixel);
+            return g ? g->advance * pixel : 0;
+        }
+        const Glyph* g = GetGlyph(cp, size);
+        return g ? g->advance : 0;
     }
 
     std::string Truncate(std::string_view text, int size, int maxw) {
@@ -523,8 +559,7 @@ public:
         while (i < text.size()) {
             const std::size_t start = i;
             const u32 cp = DecodeUtf8(text, i);
-            const Glyph* g = GetGlyph(cp, size);
-            const int adv = g ? g->advance : 0;
+            const int adv = Advance(cp, size);
             if (w + adv + ell > maxw) {
                 break;
             }

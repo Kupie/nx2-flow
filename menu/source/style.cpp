@@ -6,6 +6,8 @@
 #include "style.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -208,6 +210,15 @@ bool ParseStyle(const std::string& text, Style& out) {
         out.folders = r.Bool("folders", false);
         out.theme = r.Str("theme", "user");
         out.layout_name = r.Str("layout", "layout.js");
+        if (JSValue arr = r.Get("arrange"); JS_IsObject(arr)) {
+            const Reader a{ctx, arr};
+            out.arrange = true;
+            out.arrange_columns = std::clamp(static_cast<int>(a.Num("columns", 4)), 1, 12);
+            out.arrange_rows = std::clamp(static_cast<int>(a.Num("rows", 3)), 1, 8);
+            JS_FreeValue(ctx, arr);
+        } else {
+            JS_FreeValue(ctx, arr);
+        }
         if (JSValue nav = r.Get("navigation"); JS_IsObject(nav)) {
             const Reader n{ctx, nav};
             out.navigation = n.Str("type", "line");
@@ -272,6 +283,8 @@ bool ParseStyle(const std::string& text, Style& out) {
                     layer.wavelength = std::max(20.0f, static_cast<float>(lr.Num("wavelength", 400)));
                     layer.thickness = static_cast<float>(lr.Num("thickness", 80));
                     layer.seed = static_cast<int>(lr.Num("seed", 1));
+                    layer.images = lr.Str("images", layer.images);
+                    layer.fallback = lr.Str("fallback", layer.fallback);
                     out.background.push_back(std::move(layer));
                 }
                 JS_FreeValue(ctx, l);
@@ -284,6 +297,7 @@ bool ParseStyle(const std::string& text, Style& out) {
             out.floating = c.Bool("float", true);
             out.cases = c.Bool("case", true);
             out.outline_color = c.Color("outline", 0);
+            out.pixelate = std::clamp(static_cast<int>(c.Num("pixelate", 0)), 0, 32);
             JS_FreeValue(ctx, cover);
         } else {
             JS_FreeValue(ctx, cover);
@@ -305,6 +319,42 @@ bool ParseStyle(const std::string& text, Style& out) {
                 }
                 JS_FreeValue(ctx, v);
             };
+            if (JSValue bat = t.Get("battery"); JS_IsObject(bat)) {
+                const Reader br{ctx, bat};
+                out.show_battery = br.Bool("show", true);
+                out.battery_x = static_cast<int>(br.Num("x", out.battery_x));
+                out.battery_y = static_cast<int>(br.Num("y", out.battery_y));
+                out.battery_size = std::clamp(static_cast<int>(br.Num("size", out.battery_size)), 10, 64);
+                JS_FreeValue(ctx, bat);
+            } else {
+                JS_FreeValue(ctx, bat);
+            }
+            if (t.Str("font") == "pixel") {
+                out.pixel_font = std::clamp(static_cast<int>(t.Num("pixel", 3)), 2, 8);
+            }
+            if (JSValue list = t.Get("texts"); JS_IsArray(list)) {
+                int64_t n = 0;
+                JS_GetLength(ctx, list, &n);
+                for (int64_t k = 0; k < n && k < 16; ++k) {
+                    JSValue e = JS_GetPropertyUint32(ctx, list, static_cast<uint32_t>(k));
+                    if (JS_IsObject(e)) {
+                        const Reader er{ctx, e};
+                        Style::Text tx;
+                        tx.text = er.Str("text");
+                        tx.x = static_cast<int>(er.Num("x", -1));
+                        tx.y = static_cast<int>(er.Num("y", 40));
+                        tx.size = std::clamp(static_cast<int>(er.Num("size", 20)), 8, 96);
+                        tx.color = er.Color("color", 0);
+                        tx.blink = static_cast<float>(er.Num("blink", 0));
+                        tx.align = er.Str("align", "left");
+                        out.texts.push_back(std::move(tx));
+                    }
+                    JS_FreeValue(ctx, e);
+                }
+                JS_FreeValue(ctx, list);
+            } else {
+                JS_FreeValue(ctx, list);
+            }
             line("title", out.show_title, out.title_y, out.title_size);
             line("subtitle", out.show_subtitle, out.subtitle_y, out.subtitle_size);
             if (JSValue clock = t.Get("clock"); JS_IsObject(clock) || JS_IsBool(clock)) {
@@ -328,6 +378,29 @@ bool ParseStyle(const std::string& text, Style& out) {
         if (JSValue buttons = r.Get("buttons"); JS_IsObject(buttons)) {
             const Reader b{ctx, buttons};
             out.show_corners = b.Bool("corners", true);
+            out.start_hint = b.Bool("startHint", false);
+            if (JSValue row = b.Get("row"); JS_IsObject(row)) {
+                const Reader rr{ctx, row};
+                out.button_row_y = static_cast<int>(rr.Num("y", 560));
+                out.button_row_gap = static_cast<int>(rr.Num("gap", 100));
+                JSValue items = rr.Get("items");
+                if (JS_IsArray(items)) {
+                    int64_t n = 0;
+                    JS_GetLength(ctx, items, &n);
+                    for (int64_t k = 0; k < n && k < 10; ++k) {
+                        JSValue e = JS_GetPropertyUint32(ctx, items, static_cast<uint32_t>(k));
+                        if (const char* str = JS_IsString(e) ? JS_ToCString(ctx, e) : nullptr) {
+                            out.button_row.push_back(str);
+                            JS_FreeCString(ctx, str);
+                        }
+                        JS_FreeValue(ctx, e);
+                    }
+                }
+                JS_FreeValue(ctx, items);
+                JS_FreeValue(ctx, row);
+            } else {
+                JS_FreeValue(ctx, row);
+            }
             JSValue pills = b.Get("pills");
             if (JS_IsBool(pills)) {
                 out.show_pills = JS_ToBool(ctx, pills) != 0;
@@ -348,6 +421,59 @@ bool ParseStyle(const std::string& text, Style& out) {
         } else {
             JS_FreeValue(ctx, buttons);
         }
+        JSValue panels = r.Get("panels");
+        if (JS_IsArray(panels)) {
+            int64_t n = 0;
+            JS_GetLength(ctx, panels, &n);
+            for (int64_t k = 0; k < n && k < 32; ++k) {
+                JSValue e = JS_GetPropertyUint32(ctx, panels, static_cast<uint32_t>(k));
+                if (JS_IsObject(e)) {
+                    const Reader pr{ctx, e};
+                    Style::Panel p;
+                    p.kind = pr.Str("type", pr.Has("file") ? "image" : "box");
+                    p.x = static_cast<float>(pr.Num("x", 0)), p.y = static_cast<float>(pr.Num("y", 0));
+                    p.w = static_cast<float>(pr.Num("w", 100)), p.h = static_cast<float>(pr.Num("h", 40));
+                    p.radius = static_cast<float>(pr.Num("radius", 12));
+                    p.top = pr.Color("top", pr.Color("color", p.top));
+                    p.bottom = pr.Color("bottom", p.top);
+                    p.file = pr.Str("file");
+                    p.alpha = static_cast<float>(pr.Num("alpha", 1));
+                    p.shadow = pr.Bool("shadow", false);
+                    out.panels.push_back(std::move(p));
+                }
+                JS_FreeValue(ctx, e);
+            }
+        }
+        JS_FreeValue(ctx, panels);
+        JSValue buttons = r.Get("buttons");
+        if (JS_IsObject(buttons)) {
+            JSValue items = JS_GetPropertyStr(ctx, buttons, "items");
+            if (JS_IsArray(items)) {
+                int64_t n = 0;
+                JS_GetLength(ctx, items, &n);
+                for (int64_t k = 0; k < n && k < 16; ++k) {
+                    JSValue e = JS_GetPropertyUint32(ctx, items, static_cast<uint32_t>(k));
+                    if (JS_IsObject(e)) {
+                        const Reader br{ctx, e};
+                        Style::Button b;
+                        b.action = br.Str("action");
+                        b.x = static_cast<float>(br.Num("x", 0)), b.y = static_cast<float>(br.Num("y", 0));
+                        b.size = static_cast<float>(br.Num("size", 64));
+                        b.shape = br.Str("shape", "circle");
+                        b.background = br.Color("background", b.background);
+                        b.color = br.Color("color", b.color);
+                        b.icon = br.Str("icon");
+                        b.file = br.Str("file");
+                        b.hint = br.Bool("hint", true);
+                        b.shadow = br.Bool("shadow", true);
+                        out.buttons.push_back(std::move(b));
+                    }
+                    JS_FreeValue(ctx, e);
+                }
+            }
+            JS_FreeValue(ctx, items);
+        }
+        JS_FreeValue(ctx, buttons);
         if (JSValue cursor = r.Get("cursor"); JS_IsObject(cursor)) {
             const Reader c{ctx, cursor};
             out.cursor_file = c.Str("image");
@@ -480,7 +606,59 @@ void Ribbon(Canvas& c, float base, float amplitude, float wavelength, float phas
     }
 }
 
-void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float floor, const Image* selected_art) {
+/// Where a picture of `w` x `h` goes on the screen, and which part of it, as `fit` says: cover (fills the screen, its sides
+/// cut off), contain (all of it, bands left), stretch, or center (its own size). Its own shape is always kept but in stretch.
+void Fit(const std::string& fit, float W, float H, float iw, float ih, float ax, float ay, float& x0, float& y0, float& x1, float& y1) {
+    float w = W, h = H;
+    if (fit == "contain" || fit == "cover") {
+        const float s = fit == "cover" ? std::max(W / iw, H / ih) : std::min(W / iw, H / ih);
+        w = iw * s, h = ih * s;
+    } else if (fit == "center") {
+        w = iw, h = ih;
+    }
+    x0 = (W - w) * ax, y0 = (H - h) * ay, x1 = x0 + w, y1 = y0 + h;
+}
+
+bool IsPicture(const std::string& name) {
+    if (name.size() < 5) {
+        return false;
+    }
+    std::string ext = name.substr(name.size() - 4);
+    for (char& ch : ext) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return ext == ".jpg" || ext == ".png" || ext == ".gif" || (name.size() > 5 && name.substr(name.size() - 5) == ".jpeg");
+}
+
+/// A game's own background: <folder>/<key>/ (one of its pictures at random) or <folder>/<key>.jpg/.png/.gif; key its title
+/// id, then its name. Empty when it has none.
+std::string GamePicture(const std::string& folder, const StyleSelected& sel) {
+    for (const std::string& key : {sel.id, sel.name}) {
+        if (key.empty()) {
+            continue;
+        }
+        const std::string dir = folder + "/" + key;
+        std::vector<std::string> files;
+        ListFolders(dir, &files);
+        std::vector<std::string> pictures;
+        for (const std::string& f : files) {
+            if (IsPicture(f)) {
+                pictures.push_back(dir + "/" + f);
+            }
+        }
+        if (!pictures.empty()) {
+            return pictures[static_cast<std::size_t>(std::rand()) % pictures.size()];
+        }
+        for (const char* ext : {".jpg", ".png", ".gif", ".jpeg"}) {
+            if (Exists(dir + ext)) {
+                return dir + ext;
+            }
+        }
+    }
+    return {};
+}
+
+void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float floor, const StyleSelected& sel) {
     const float W = static_cast<float>(c.Width()), H = static_cast<float>(c.Height());
     float alpha = l.alpha;
     if (l.pulse_period > 0.0f) {
@@ -524,12 +702,10 @@ void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float f
         const Image& img = l.frames[frame];
         const float iw = static_cast<float>(img.w), ih = static_cast<float>(img.h);
         float x0 = 0, y0 = 0, x1 = W, y1 = H, u0 = 0, v0 = 0, u1 = 1, v1 = 1;
-        if (l.fit == "contain" || l.fit == "cover") {
-            const float s = l.fit == "cover" ? std::max(W / iw, H / ih) : std::min(W / iw, H / ih);
-            const float w = iw * s, h = ih * s;
-            x0 = (W - w) * l.x, y0 = (H - h) * l.y, x1 = x0 + w, y1 = y0 + h;
-        } else if (l.fit == "tile") {
+        if (l.fit == "tile") {
             u1 = W / iw, v1 = H / ih;
+        } else {
+            Fit(l.fit, W, H, iw, ih, l.x, l.y, x0, y0, x1, y1);
         }
         const float sx = l.scroll_x * time, sy = l.scroll_y * time;
         if (l.fit == "tile") {
@@ -563,13 +739,121 @@ void DrawLayer(Canvas& c, const Style& style, StyleLayer& l, float time, float f
             SoftDisc(c, x, y, size, Faded(l.color, alpha * twinkle), Faded(l.color, 0.0f));
         }
     } else if (l.type == "selected") {
-        // the selected game's cover, large and faint behind everything (a picture's own blur: drawn small, then stretched)
-        if (selected_art && !selected_art->Empty()) {
-            const float iw = static_cast<float>(selected_art->w), ih = static_cast<float>(selected_art->h);
-            const float s = std::max(W / iw, H / ih) * 1.08f;
-            const float w = iw * s, h = ih * s;
-            const float drift = std::sin(time * 0.15f) * W * 0.02f;
-            Picture(c, *selected_art, (W - w) / 2 + drift, (H - h) * l.y, (W + w) / 2 + drift, (H - h) * l.y + h, 0, 0, 1, 1, alpha);
+        // the selected game's own picture (a folder of them, one at random), else its cover; faded in when it changes
+        const std::string key = sel.id + "|" + sel.name;
+        if (key != l.shown_for) {
+            l.shown_for = key;
+            l.shown_at = time;
+            l.frames.clear();
+            l.delays_ms.clear();
+            l.total_ms = 0;
+            // (a folder of the style's own, or one of the card's)
+            const std::string folder = l.images.empty() || l.images[0] == '/' ? l.images : style.folder + "/" + l.images;
+            const std::string file = GamePicture(folder, sel);
+            if (!file.empty()) {
+                if (file.size() > 4 && (file.substr(file.size() - 4) == ".gif" || file.substr(file.size() - 4) == ".GIF")) {
+                    Images::LoadAnimation(OnCard(file), l.frames, l.delays_ms, 1280);
+                    for (int d : l.delays_ms) {
+                        l.total_ms += d;
+                    }
+                } else {
+                    Image img;
+                    if (Images::LoadPicture(OnCard(file), img, 1920)) {
+                        l.frames.push_back(std::move(img));
+                    }
+                }
+            }
+        }
+        const Image* img = nullptr;
+        if (!l.frames.empty()) {
+            std::size_t frame = 0;
+            if (l.frames.size() > 1 && l.total_ms > 0) {
+                int at = static_cast<int>(std::fmod(time * 1000.0f, static_cast<float>(l.total_ms)));
+                while (frame + 1 < l.frames.size() && at >= l.delays_ms[frame]) {
+                    at -= l.delays_ms[frame++];
+                }
+            }
+            img = &l.frames[frame];
+        } else if (l.fallback == "cover" && sel.cover && !sel.cover->Empty()) {
+            img = sel.cover;
+        }
+        if (img) {
+            float x0, y0, x1, y1;
+            Fit(l.fit, W, H, static_cast<float>(img->w), static_cast<float>(img->h), l.x, l.y, x0, y0, x1, y1);
+            const float drift = l.speed > 0 ? std::sin(time * 0.15f * l.speed) * W * 0.015f : 0.0f;
+            const float fade = std::min(1.0f, (time - l.shown_at) / 0.4f);
+            Picture(c, *img, x0 + drift, y0, x1 + drift, y1, 0, 0, 1, 1, alpha * fade);
+        }
+    } else if (l.type == "shapes") {
+        // soft shapes drifting and turning slowly: squares, diamonds, circles
+        for (int k = 0; k < l.count; ++k) {
+            const float size = l.size_min + (l.size_max - l.size_min) * Hash(l.seed, k);
+            const float x = std::fmod(Hash(l.seed, k + 11) * (W + 2 * size) + time * l.speed * (0.4f + Hash(l.seed, k + 3)), W + 2 * size) - size;
+            const float y = Hash(l.seed, k + 29) * H + std::sin(time * 0.4f + k) * 14.0f;
+            const float turn = time * 0.2f * (Hash(l.seed, k + 7) - 0.5f) + k;
+            const int kind = k % 3;
+            const u32 col = Faded(l.color, alpha * (0.5f + 0.5f * Hash(l.seed, k + 17)));
+            if (kind == 2) {
+                SoftDisc(c, x, y, size / 2, col, col);
+                continue;
+            }
+            const float r = size / 2 * (kind == 1 ? 1.2f : 1.0f);
+            const float a0 = turn + (kind == 1 ? 0.785398f : 0.0f);
+            float pts[12];
+            float cx[4], cy[4];
+            for (int v = 0; v < 4; ++v) {
+                cx[v] = x + r * std::cos(a0 + v * 1.5707963f);
+                cy[v] = y + r * std::sin(a0 + v * 1.5707963f);
+            }
+            if (GpuSink* gpu = GpuFor(c)) {
+                const float quad[12] = {cx[0], cy[0], cx[1], cy[1], cx[2], cy[2], cx[0], cy[0], cx[2], cy[2], cx[3], cy[3]};
+                std::copy(quad, quad + 12, pts);
+                const u32 cols[6] = {col, col, col, col, col, col};
+                gpu->Triangles(pts, cols, 6);
+            } else {
+                FillDisc(c, x, y, r * 0.85f, col);
+            }
+        }
+    } else if (l.type == "checker") {
+        // squares of two colours, moving (color and top: the two; size; scroll)
+        const float size = std::max(4.0f, l.size_min);
+        const float ox = std::fmod(l.scroll_x * time, size * 2), oy = std::fmod(l.scroll_y * time, size * 2);
+        const u32 a = Faded(l.color, alpha), b = Faded(l.top, alpha);
+        std::vector<float> xy;
+        std::vector<u32> col;
+        for (float y = -size * 2 + oy; y < H; y += size) {
+            for (float x = -size * 2 + ox; x < W; x += size) {
+                const int cell = static_cast<int>(std::floor((x - ox) / size)) + static_cast<int>(std::floor((y - oy) / size));
+                const u32 cc = (cell & 1) ? a : b;
+                if (GpuFor(c)) {
+                    const float pts[12] = {x, y, x + size, y, x + size, y + size, x, y, x + size, y + size, x, y + size};
+                    xy.insert(xy.end(), pts, pts + 12);
+                    col.insert(col.end(), 6, cc);
+                } else {
+                    c.FillRect(static_cast<int>(x), static_cast<int>(y), static_cast<int>(size) + 1, static_cast<int>(size) + 1, cc);
+                }
+            }
+        }
+        if (GpuSink* gpu = GpuFor(c)) {
+            gpu->Triangles(xy.data(), col.data(), static_cast<int>(col.size()));
+        }
+    } else if (l.type == "scanlines") {
+        // a thin line every few pixels, over everything under it (an old screen's)
+        const float gap = std::max(2.0f, l.size_min);
+        const u32 cc = Faded(l.color, alpha);
+        if (GpuSink* gpu = GpuFor(c)) {
+            std::vector<float> xy;
+            std::vector<u32> col;
+            for (float y = 0; y < H; y += gap) {
+                const float pts[12] = {0, y, W, y, W, y + 1, 0, y, W, y + 1, 0, y + 1};
+                xy.insert(xy.end(), pts, pts + 12);
+                col.insert(col.end(), 6, cc);
+            }
+            gpu->Triangles(xy.data(), col.data(), static_cast<int>(col.size()));
+        } else {
+            for (float y = 0; y < H; y += gap) {
+                c.FillRect(0, static_cast<int>(y), c.Width(), 1, cc);
+            }
         }
     } else if (l.type == "glow") {
         SoftDisc(c, l.x * W, l.y * H, l.radius, Faded(l.color, alpha), Faded(l.color, 0.0f));
@@ -662,14 +946,25 @@ void ApplyStyleColors(const Style& style) {
     }
 }
 
-bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor, const Image* selected_art) {
+bool DrawStyleBackground(Canvas& c, Style& style, float time, float floor, const StyleSelected& selected) {
     if (style.background.empty()) {
         return false;
     }
     for (StyleLayer& l : style.background) {
-        DrawLayer(c, style, l, time, floor, selected_art);
+        DrawLayer(c, style, l, time, floor, selected);
     }
     return true;
+}
+
+const Image* StylePicture(Style& style, const std::string& file, Image& img, bool& loaded) {
+    if (file.empty()) {
+        return nullptr;
+    }
+    if (!loaded) {
+        loaded = true;
+        Images::LoadPicture(OnCard(style.folder + "/" + file), img, 512);
+    }
+    return img.Empty() ? nullptr : &img;
 }
 
 const Image* StyleCursor(Style& style) {
@@ -792,6 +1087,18 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
     num("screenWidth", kPanelW);
     num("screenHeight", kPanelH);
     JS_SetPropertyStr(ctx, arg, "loop", JS_NewBool(ctx, in.loop));
+    if (in.slots) {
+        JSValue list = JS_NewArray(ctx);
+        for (std::size_t k = 0; k < in.slots->size(); ++k) {
+            JS_SetPropertyUint32(ctx, list, static_cast<uint32_t>(k), JS_NewInt32(ctx, (*in.slots)[k]));
+        }
+        JS_SetPropertyStr(ctx, arg, "slots", list);
+        num("selectedSlot", in.selected_slot);
+        num("carrying", in.carrying);
+        num("page", in.page);
+        num("pageColumns", in.page_columns);
+        num("pageRows", in.page_rows);
+    }
     JS_SetPropertyStr(ctx, arg, "gpu", JS_NewBool(ctx, in.gpu));
     // (a frame's budget: a script that takes longer is stopped)
     impl->deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(40);
@@ -831,6 +1138,19 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
             item.icon = r.Str("art") == "icon";
             item.gloss = static_cast<float>(r.Num("gloss", 0));
             item.outline = r.Bool("outline", false);
+            item.radius = static_cast<float>(r.Num("radius", 0.024));
+            item.empty = r.Bool("empty", false);
+            if (JSValue plate = r.Get("plate"); JS_IsObject(plate)) {
+                const Reader pr{ctx, plate};
+                item.plate_pad = static_cast<float>(pr.Num("padX", pr.Num("pad", 6)));
+                item.plate_pad_y = static_cast<float>(pr.Num("padY", pr.Num("pad", 6)));
+                item.plate_radius = static_cast<float>(pr.Num("radius", 0));
+                item.plate_top = pr.Color("top", 0x60FFFFFFu);
+                item.plate_bottom = pr.Color("bottom", item.plate_top);
+                JS_FreeValue(ctx, plate);
+            } else {
+                JS_FreeValue(ctx, plate);
+            }
             if (JSValue lab = r.Get("label"); JS_IsObject(lab)) {
                 const Reader lr{ctx, lab};
                 item.label = true;
@@ -840,11 +1160,30 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
                 item.label_align = lr.Str("align", "center");
                 item.label_sub = lr.Bool("sub", false);
                 item.label_alpha = static_cast<float>(lr.Num("alpha", 1));
+                item.label_accent = lr.Bool("accent", false);
+                item.label_title = lr.Bool("title", true);
+                item.line_size = std::clamp(static_cast<int>(lr.Num("lineSize", 15)), 8, 48);
+                item.label_width = static_cast<float>(lr.Num("width", 560));
+                if (JSValue f = lr.Get("fields"); JS_IsArray(f)) {
+                    int64_t n = 0;
+                    JS_GetLength(ctx, f, &n);
+                    for (int64_t k = 0; k < n && k < 12; ++k) {
+                        JSValue e = JS_GetPropertyUint32(ctx, f, static_cast<uint32_t>(k));
+                        if (const char* str = JS_IsString(e) ? JS_ToCString(ctx, e) : nullptr) {
+                            item.fields.push_back(str);
+                            JS_FreeCString(ctx, str);
+                        }
+                        JS_FreeValue(ctx, e);
+                    }
+                    JS_FreeValue(ctx, f);
+                } else {
+                    JS_FreeValue(ctx, f);
+                }
                 JS_FreeValue(ctx, lab);
             } else {
                 JS_FreeValue(ctx, lab);
             }
-            if (item.h > 1.0f && std::isfinite(item.x) && std::isfinite(item.y)) {
+            if (item.h > 0.0f && std::isfinite(item.x) && std::isfinite(item.y)) {
                 out.push_back(item);
             }
         }

@@ -28,6 +28,7 @@ struct Input {
     bool a{}, b{}, x{}, y{};
     bool l{}, r{}, zl{}, zr{};
     bool plus{}, minus{};
+    bool hold_a{}; // A is held down (not only pressed this frame)
     bool up{}, down{}, left{}, right{};
 };
 
@@ -190,6 +191,20 @@ private:
     int style_good{-1};          // (the last style whose layout ran: gone back to when one fails)
     std::vector<LayoutItem> layout_items;
     int styles_cursor{};
+    // An arranged style (style.json's "arrange"): the games in places of pages of a grid, some places empty, moved by hand.
+    std::vector<int> slots;   // (each place's game, -1 empty)
+    std::string slots_for;    // (the style and the games they were made for)
+    int slot_sel{};           // (the place selected)
+    float page_pos{};         // (the page shown, eased)
+    int carry{-1};            // (the place a game is being moved from, -1 none)
+    float a_hold{};           // (how long A has been held, while it may still pick a game up)
+    bool a_armed{};
+    float last_dt{};
+    bool Arranged() const;
+    void MakeSlots();
+    void SaveArrangement();
+    /// Up, down, left, right and A on an arranged style. A started game is returned.
+    Request UpdateArranged(const Input& in);
     void LoadAllStyles();
     Style& CurStyle() { return styles[style]; }
     void UseStyle(int index);
@@ -203,6 +218,10 @@ private:
     void DrawStyles(SwitchFrontend::Ui::Canvas& c);
     /// The games on the shelf as the style's layout.js places them. False when it failed (then another style is used).
     void StyleFailed(const std::string& error);
+    /// A fact of a game a style's label shows: title, publisher, version, size, kind, id, slot, start, line, note, error.
+    std::string GameFact(const Game& game, const std::string& field) const;
+    /// A style's text with {time}, {date}, {battery}, {count}, {index}, {style} and the selected game's facts filled in.
+    std::string StyleWords(const std::string& text) const;
     bool DrawStyleShelf(SwitchFrontend::Ui::Canvas& c, const SwitchFrontend::Ui::ShelfView& shelf,
                         const std::function<SwitchFrontend::Ui::ShelfItem(int)>& get);
     bool covers_shown{true};

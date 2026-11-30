@@ -1,0 +1,80 @@
+{
+  "name": "Pixel List",
+  "author": "nx2-flow",
+  "description": "A list in big white letters on blue, as a game's own menu of 1987 was: the home menu an 8-bit console might have had.",
+  "endless": false,
+  "navigation": {
+    "type": "vertical"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#0828A8",
+    "text": "#FCFCFC",
+    "textDim": "#A4B4FC",
+    "accent": "#FCE4A0",
+    "onAccent": "#0828A8",
+    "surface": "#0C34C8",
+    "surfaceHi": "#1844E0",
+    "badge": "#2050F0",
+    "line": "#3C5CF0",
+    "hintBar": "#0828A8"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#0828A8",
+      "bottom": "#0828A8",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "scanlines",
+      "color": "#00000040",
+      "size": [
+        3,
+        3
+      ]
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#FCE4A0",
+    "pixelate": 8
+  },
+  "text": {
+    "font": "pixel",
+    "pixel": 3,
+    "header": false,
+    "host": false,
+    "counter": true,
+    "title": false,
+    "subtitle": false,
+    "texts": [
+      {
+        "text": "- GAME SELECT -",
+        "y": 70,
+        "size": 30,
+        "color": "#FCE4A0"
+      }
+    ]
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "START"
+      },
+      {
+        "action": "options",
+        "label": "OPTIONS"
+      },
+      {
+        "action": "shelf",
+        "label": "STYLE"
+      }
+    ],
+    "corners": false
+  }
+}

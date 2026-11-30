@@ -441,9 +441,9 @@ function layout(ctx) {
   "author": "nx2-flow",
   "description": "A white grid of rounded channels, a clock under them: in the manner of a well-known home console's menu of 2006.",
   "endless": false,
-  "navigation": {
-    "type": "grid",
-    "columns": 4
+  "arrange": {
+    "columns": 4,
+    "rows": 3
   },
   "theme": "light",
   "colors": {
@@ -537,29 +537,51 @@ function layout(ctx) {
 )NX2STYLE",
      R"NX2STYLE(// Channels (nx2-flow's own style): A white grid of rounded channels, a clock under them: in the manner of a well-known home console's menu of 2006.
 
-// The row a grid shows first: the selected game's row kept in sight, the rows moving smoothly as it changes.
-function firstRow(ctx, rows) {
-  var lastRow = Math.floor((ctx.count - 1) / ctx.columns);
-  var row = ctx.position / ctx.columns;
-  return Math.max(0, Math.min(row - Math.floor(rows / 2), Math.max(0, lastRow - rows + 1)));
+// An arranged style's places (style.json's "arrange"): pages side by side, each a grid; a place's middle on the screen.
+function placeOf(ctx, i, cellW, cellH, top) {
+  var cols = ctx.pageColumns, pp = cols * ctx.pageRows;
+  var page = Math.floor(i / pp), k = i % pp, r = Math.floor(k / cols), c = k % cols;
+  var x = (ctx.screenWidth - cols * cellW) / 2 + cellW / 2 + c * cellW + (page - ctx.page) * ctx.screenWidth;
+  return { x: x, y: top + cellH / 2 + r * cellH, page: page };
+}
+// A dot for each page under the grid, the page shown brighter.
+function pageDots(ctx, out, y, color, colorOn) {
+  var pp = ctx.pageColumns * ctx.pageRows, pages = Math.ceil(ctx.slots.length / pp), cur = Math.round(ctx.page);
+  for (var p = 0; p < pages; p++) {
+    var c = p === cur ? colorOn : color;
+    out.push({ empty: true, place: -1, x: ctx.screenWidth / 2 + (p - (pages - 1) / 2) * 24, y: y, h: 8, aspect: 1,
+               plate: { pad: 3, radius: 7, top: c, bottom: c }, z: 50 });
+  }
 }
 
-// Channels: four across, three rows in sight; each game a rounded tile with its icon.
+// Channels: pages of four by three places, each a wide white frame round a game's icon; empty places stay as frames.
+// Hold A on a game to move it to another place (another page too: left and right past the edge).
 function layout(ctx) {
-  var cols = ctx.columns, rows = 3, out = [];
-  var th = 132, gx = 54, gy = 30;
-  var gridW = cols * th * 1.3 + (cols - 1) * gx;
-  var x0 = (ctx.screenWidth - gridW) / 2 + th * 1.3 / 2, y0 = 96 + th / 2;
-  var first = firstRow(ctx, rows);
-  for (var i = 0; i < ctx.count; i++) {
-    var row = Math.floor(i / cols), col = i % cols;
-    var y = y0 + (row - first) * (th + gy);
-    if (y < -th || y > ctx.screenHeight * 0.78) continue;
-    var sel = i === ctx.selected;
-    var grow = sel ? 1.06 + 0.02 * Math.sin(ctx.time * 3) : 1;
-    out.push({ place: i, x: x0 + col * (th * 1.3 + gx), y: y, h: th * grow, aspect: 1.3, depth: 0.03, plain: true,
-               art: 'icon', reflect: false, gloss: 0.35, outline: sel, z: sel ? 10 : 0 });
+  var out = [];
+  if (!ctx.slots) return out;
+  var cellW = 272, cellH = 142, th = 96, top = 74;
+  for (var i = 0; i < ctx.slots.length; i++) {
+    var p = placeOf(ctx, i, cellW, cellH, top);
+    if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
+    var g = ctx.slots[i], sel = i === ctx.selectedSlot;
+    if (g < 0) {
+      out.push({ empty: true, place: -1, x: p.x, y: p.y, h: th, aspect: 1,
+                 plate: { padX: 78, padY: 16, radius: 24, top: '#FFFFFF8C', bottom: '#E3E8EC8C' }, outline: sel && ctx.carrying < 0, z: 0 });
+      continue;
+    }
+    var grow = sel ? 1.05 + 0.02 * Math.sin(ctx.time * 3) : 1;
+    out.push({ place: g, x: p.x, y: p.y, h: th * grow, aspect: 1, depth: 0.02, plain: true, radius: 0.12, art: 'icon',
+               reflect: false, gloss: 0.25, outline: sel && ctx.carrying < 0,
+               plate: { padX: 78 * grow, padY: 16 * grow, radius: 24, top: '#FFFFFF', bottom: '#E6EAEE' }, z: sel ? 10 : 0 });
   }
+  if (ctx.carrying >= 0) {
+    // the game being moved, held above the place it would go to
+    var q = placeOf(ctx, ctx.selectedSlot, cellW, cellH, top);
+    out.push({ place: ctx.carrying, x: q.x, y: q.y - 10 + 4 * Math.sin(ctx.time * 5), h: th * 1.15, aspect: 1, depth: 0.02,
+               plain: true, radius: 0.12, art: 'icon', reflect: false, outline: true,
+               plate: { padX: 90, padY: 20, radius: 26, top: '#FFFFFF', bottom: '#DCE3E8' }, z: 100 });
+  }
+  pageDots(ctx, out, 540, '#B9C2CA', '#33B7EA');
   return out;
 }
 )NX2STYLE"},
@@ -592,6 +614,13 @@ function layout(ctx) {
       "bottom": "#1C58B8",
       "from": 0,
       "to": 1
+    },
+    {
+      "type": "selected",
+      "alpha": 0.45,
+      "fit": "cover",
+      "images": "/nx2-flow/backgrounds",
+      "fallback": "none"
     },
     {
       "type": "waves",
@@ -706,8 +735,11 @@ function layout(ctx) {
     },
     {
       "type": "selected",
-      "alpha": 0.3,
-      "y": 0.4
+      "alpha": 0.35,
+      "y": 0.4,
+      "fit": "cover",
+      "images": "/nx2-flow/backgrounds",
+      "fallback": "cover"
     },
     {
       "type": "gradient",
@@ -715,6 +747,16 @@ function layout(ctx) {
       "bottom": "#0C1A33",
       "from": 0.45,
       "to": 1
+    },
+    {
+      "type": "waves",
+      "color": "#7FB2FF30",
+      "count": 3,
+      "y": 0.72,
+      "amplitude": 26,
+      "wavelength": 700,
+      "speed": 0.3,
+      "thickness": 60
     },
     {
       "type": "glow",
@@ -797,9 +839,9 @@ function layout(ctx) {
   "author": "nx2-flow",
   "description": "Glossy tiles over floating bubbles: in the manner of a well-known console's menu of 2012.",
   "endless": false,
-  "navigation": {
-    "type": "grid",
-    "columns": 5
+  "arrange": {
+    "columns": 5,
+    "rows": 3
   },
   "theme": "light",
   "colors": {
@@ -894,28 +936,354 @@ function layout(ctx) {
 )NX2STYLE",
      R"NX2STYLE(// Glass (nx2-flow's own style): Glossy tiles over floating bubbles: in the manner of a well-known console's menu of 2012.
 
-// The row a grid shows first: the selected game's row kept in sight, the rows moving smoothly as it changes.
-function firstRow(ctx, rows) {
-  var lastRow = Math.floor((ctx.count - 1) / ctx.columns);
-  var row = ctx.position / ctx.columns;
-  return Math.max(0, Math.min(row - Math.floor(rows / 2), Math.max(0, lastRow - rows + 1)));
+// An arranged style's places (style.json's "arrange"): pages side by side, each a grid; a place's middle on the screen.
+function placeOf(ctx, i, cellW, cellH, top) {
+  var cols = ctx.pageColumns, pp = cols * ctx.pageRows;
+  var page = Math.floor(i / pp), k = i % pp, r = Math.floor(k / cols), c = k % cols;
+  var x = (ctx.screenWidth - cols * cellW) / 2 + cellW / 2 + c * cellW + (page - ctx.page) * ctx.screenWidth;
+  return { x: x, y: top + cellH / 2 + r * cellH, page: page };
+}
+// A dot for each page under the grid, the page shown brighter.
+function pageDots(ctx, out, y, color, colorOn) {
+  var pp = ctx.pageColumns * ctx.pageRows, pages = Math.ceil(ctx.slots.length / pp), cur = Math.round(ctx.page);
+  for (var p = 0; p < pages; p++) {
+    var c = p === cur ? colorOn : color;
+    out.push({ empty: true, place: -1, x: ctx.screenWidth / 2 + (p - (pages - 1) / 2) * 24, y: y, h: 8, aspect: 1,
+               plate: { pad: 3, radius: 7, top: c, bottom: c }, z: 50 });
+  }
 }
 
-// Glass: five across, three rows in sight; glossy rounded tiles that bob gently, the selected one ringed.
+// Glass: pages of five by three places; glossy tiles in frames of glass that bob gently; empty places stay as glass.
+// Hold A on a game to move it to another place (another page too: left and right past the edge).
 function layout(ctx) {
-  var cols = ctx.columns, rows = 3, out = [];
-  var th = 118, gx = 34, gy = 28;
-  var gridW = cols * th + (cols - 1) * gx;
-  var x0 = (ctx.screenWidth - gridW) / 2 + th / 2, y0 = 112 + th / 2;
-  var first = firstRow(ctx, rows);
-  for (var i = 0; i < ctx.count; i++) {
-    var row = Math.floor(i / cols), col = i % cols;
-    var y = y0 + (row - first) * (th + gy);
-    if (y < -th || y > ctx.screenHeight * 0.76) continue;
-    var sel = i === ctx.selected;
+  var out = [];
+  if (!ctx.slots) return out;
+  var cellW = 172, cellH = 148, th = 108, top = 86;
+  var glass = { pad: 9, radius: 30, top: '#FFFFFFC8', bottom: '#FFFFFF50' };
+  for (var i = 0; i < ctx.slots.length; i++) {
+    var p = placeOf(ctx, i, cellW, cellH, top);
+    if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
+    var g = ctx.slots[i], sel = i === ctx.selectedSlot;
     var bobY = Math.sin(ctx.time * 1.4 + i * 1.3) * 3;
-    out.push({ place: i, x: x0 + col * (th + gx), y: y + bobY, h: th * (sel ? 1.10 : 1), aspect: 1, depth: 0.05, plain: true,
-               art: 'icon', reflect: false, gloss: 0.9, outline: sel, z: sel ? 10 : 0 });
+    if (g < 0) {
+      out.push({ empty: true, place: -1, x: p.x, y: p.y + bobY, h: th, aspect: 1,
+                 plate: { pad: 9, radius: 30, top: '#FFFFFF60', bottom: '#FFFFFF20' }, outline: sel && ctx.carrying < 0, z: 0 });
+      continue;
+    }
+    out.push({ place: g, x: p.x, y: p.y + bobY, h: th * (sel ? 1.08 : 1), aspect: 1, depth: 0.04, plain: true, radius: 0.18,
+               art: 'icon', reflect: false, gloss: 0.85, outline: sel && ctx.carrying < 0, plate: glass, z: sel ? 10 : 0 });
+  }
+  if (ctx.carrying >= 0) {
+    var q = placeOf(ctx, ctx.selectedSlot, cellW, cellH, top);
+    out.push({ place: ctx.carrying, x: q.x, y: q.y - 12 + 4 * Math.sin(ctx.time * 5), h: th * 1.18, aspect: 1, depth: 0.04,
+               plain: true, radius: 0.18, art: 'icon', reflect: false, gloss: 0.85, outline: true, plate: glass, z: 100 });
+  }
+  pageDots(ctx, out, 560, '#9CC3DD', '#1FA3E0');
+  return out;
+}
+)NX2STYLE"},
+    {"pastel",
+     R"NX2STYLE({
+  "name": "Pastel",
+  "author": "nx2-flow",
+  "description": "Light tiles in white frames on pages, soft shapes drifting behind, the buttons down both sides and the time and battery in boxes of their own: a style that places its own buttons and boxes (style.json's panels and buttons.items).",
+  "endless": false,
+  "arrange": {
+    "columns": 5,
+    "rows": 3
+  },
+  "theme": "light",
+  "colors": {
+    "background": "#ECEEF8",
+    "text": "#2F3340",
+    "textDim": "#6D7286",
+    "accent": "#2F7BF6",
+    "surface": "#FFFFFF",
+    "surfaceHi": "#FFFFFF",
+    "badge": "#DADDEE",
+    "line": "#CDD1E6",
+    "hintBar": "#ECEEF8"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#F1F2FA",
+      "bottom": "#E2E5F4",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "shapes",
+      "color": "#FFFFFF",
+      "count": 22,
+      "size": [
+        40,
+        120
+      ],
+      "speed": 6,
+      "alpha": 0.55
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#2F7BF6"
+  },
+  "text": {
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": false,
+    "subtitle": false,
+    "texts": [
+      {
+        "text": "{time}",
+        "x": 99,
+        "y": 47,
+        "size": 26,
+        "align": "center"
+      },
+      {
+        "text": "{date}",
+        "x": 99,
+        "y": 67,
+        "size": 13,
+        "align": "center",
+        "color": "#6D7286"
+      },
+      {
+        "text": "{battery}",
+        "x": 1181,
+        "y": 66,
+        "size": 15,
+        "align": "center"
+      },
+      {
+        "text": "{title}",
+        "y": 662,
+        "size": 24
+      }
+    ]
+  },
+  "panels": [
+    {
+      "x": 24,
+      "y": 14,
+      "w": 150,
+      "h": 62,
+      "radius": 16,
+      "top": "#FFFFFFD8",
+      "bottom": "#F4F5FBD8",
+      "shadow": true
+    },
+    {
+      "type": "battery",
+      "x": 1106,
+      "y": 14,
+      "w": 150,
+      "h": 62,
+      "radius": 16,
+      "top": "#FFFFFFD8",
+      "bottom": "#F4F5FBD8",
+      "shadow": true
+    },
+    {
+      "x": 410,
+      "y": 630,
+      "w": 460,
+      "h": 46,
+      "radius": 23,
+      "top": "#FFFFFFE0",
+      "bottom": "#F4F5FBE0",
+      "shadow": true
+    }
+  ],
+  "buttons": {
+    "pills": false,
+    "corners": false,
+    "items": [
+      {
+        "action": "style",
+        "icon": "shelf",
+        "x": 48,
+        "y": 272,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#2F7BF6"
+      },
+      {
+        "action": "options",
+        "icon": "info",
+        "x": 48,
+        "y": 358,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#5A6072"
+      },
+      {
+        "action": "settings",
+        "icon": "gear",
+        "x": 48,
+        "y": 446,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#5A6072"
+      },
+      {
+        "action": "transfer",
+        "icon": "link",
+        "x": 1232,
+        "y": 272,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#E04A4A"
+      },
+      {
+        "action": "exit",
+        "icon": "power",
+        "x": 1232,
+        "y": 358,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#5A6072"
+      },
+      {
+        "action": "start_settings",
+        "icon": "check",
+        "x": 1232,
+        "y": 446,
+        "size": 66,
+        "shape": "rounded",
+        "color": "#2FA84F"
+      }
+    ]
+  },
+  "cursor": {
+    "shape": "hand",
+    "size": 64,
+    "player": true,
+    "playerText": "P1",
+    "playerColor": "#2F7BF6"
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Pastel (nx2-flow's own style): Light tiles in white frames on pages, soft shapes drifting behind, the buttons down both sides and the time and battery in boxes of their own: a style that places its own buttons and boxes (style.json's panels and buttons.items).
+
+// An arranged style's places (style.json's "arrange"): pages side by side, each a grid; a place's middle on the screen.
+function placeOf(ctx, i, cellW, cellH, top) {
+  var cols = ctx.pageColumns, pp = cols * ctx.pageRows;
+  var page = Math.floor(i / pp), k = i % pp, r = Math.floor(k / cols), c = k % cols;
+  var x = (ctx.screenWidth - cols * cellW) / 2 + cellW / 2 + c * cellW + (page - ctx.page) * ctx.screenWidth;
+  return { x: x, y: top + cellH / 2 + r * cellH, page: page };
+}
+// A dot for each page under the grid, the page shown brighter.
+function pageDots(ctx, out, y, color, colorOn) {
+  var pp = ctx.pageColumns * ctx.pageRows, pages = Math.ceil(ctx.slots.length / pp), cur = Math.round(ctx.page);
+  for (var p = 0; p < pages; p++) {
+    var c = p === cur ? colorOn : color;
+    out.push({ empty: true, place: -1, x: ctx.screenWidth / 2 + (p - (pages - 1) / 2) * 24, y: y, h: 8, aspect: 1,
+               plate: { pad: 3, radius: 7, top: c, bottom: c }, z: 50 });
+  }
+}
+
+// Pastel: pages of five by three tiles in white frames; empty places stay as faint frames; dots for the pages.
+function layout(ctx) {
+  var out = [];
+  if (!ctx.slots) return out;
+  var cellW = 170, cellH = 166, th = 134, top = 112;
+  var frame = { pad: 8, radius: 28, top: '#FFFFFF', bottom: '#F2F3FA' };
+  for (var i = 0; i < ctx.slots.length; i++) {
+    var p = placeOf(ctx, i, cellW, cellH, top);
+    if (p.x < -cellW || p.x > ctx.screenWidth + cellW) continue;
+    var g = ctx.slots[i], sel = i === ctx.selectedSlot;
+    if (g < 0) {
+      out.push({ empty: true, place: -1, x: p.x, y: p.y, h: th, aspect: 1,
+                 plate: { pad: 8, radius: 28, top: '#FFFFFF70', bottom: '#FFFFFF40' }, outline: sel && ctx.carrying < 0, z: 0 });
+      continue;
+    }
+    out.push({ place: g, x: p.x, y: p.y, h: th, aspect: 1, depth: 0, plain: true, radius: 0.16, art: 'icon', reflect: false,
+               outline: sel && ctx.carrying < 0, plate: frame, z: sel ? 10 : 0 });
+  }
+  if (ctx.carrying >= 0) {
+    var q = placeOf(ctx, ctx.selectedSlot, cellW, cellH, top);
+    out.push({ place: ctx.carrying, x: q.x, y: q.y - 10 + 4 * Math.sin(ctx.time * 5), h: th * 1.12, aspect: 1, depth: 0,
+               plain: true, radius: 0.16, art: 'icon', reflect: false, outline: true, plate: frame, z: 100 });
+  }
+  pageDots(ctx, out, 698, '#C3C7DD', '#2FA84F');
+  return out;
+}
+)NX2STYLE"},
+    {"home",
+     R"NX2STYLE({
+  "name": "Home",
+  "author": "nx2-flow",
+  "description": "A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and the battery at the top: in the manner of this console's own HOME menu.",
+  "endless": false,
+  "navigation": {
+    "type": "line"
+  },
+  "colors": {
+    "accent": "#00C3E3"
+  },
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#00C3E3"
+  },
+  "text": {
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": false,
+    "subtitle": false,
+    "clock": {
+      "show": true,
+      "x": 1040,
+      "y": 48,
+      "size": 24
+    },
+    "battery": {
+      "show": true,
+      "x": 1124,
+      "y": 47,
+      "size": 20
+    }
+  },
+  "buttons": {
+    "pills": false,
+    "corners": false,
+    "startHint": true,
+    "row": {
+      "y": 560,
+      "gap": 104,
+      "items": [
+        "options",
+        "transfer",
+        "style",
+        "start_settings",
+        "settings",
+        "exit"
+      ]
+    }
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Home (nx2-flow's own style): A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and the battery at the top: in the manner of this console's own HOME menu.
+
+// Home: one row of square tiles from the left, the row moving on once the chosen one is near its right end; the chosen one
+// ringed, its name over it in the accent's colour.
+function layout(ctx) {
+  var out = [], tile = 176, gap = 12, left = 92, y = 318, shown = 6;
+  var scroll = Math.max(0, Math.min(ctx.position - (shown - 2), ctx.count - shown));
+  for (var i = 0; i < ctx.count; i++) {
+    var x = left + tile / 2 + (i - scroll) * (tile + gap);
+    if (x < -tile || x > ctx.screenWidth + tile) continue;
+    var sel = i === ctx.selected;
+    out.push({ place: i, x: x, y: y, h: tile, aspect: 1, depth: 0.01, plain: true, radius: 0.0, art: 'icon', reflect: false,
+               outline: sel, z: sel ? 1 : 0,
+               label: sel ? { dx: -tile / 2, dy: -tile / 2 - 22, size: 24, align: 'left', accent: true } : undefined });
   }
   return out;
 }
@@ -1015,6 +1383,582 @@ function layout(ctx) {
     var sel = i === ctx.selected;
     out.push({ place: i, x: x0 + col * (cw + gx), y: y, h: ch * (sel ? 1.06 : 1), yaw: sel ? 0.12 * Math.sin(ctx.time * 1.5) : 0,
                reflect: false, outline: sel, shade: sel ? 0 : 0.12, z: sel ? 10 : 0 });
+  }
+  return out;
+}
+)NX2STYLE"},
+    {"cards",
+     R"NX2STYLE({
+  "name": "Cards",
+  "author": "nx2-flow",
+  "description": "A grid of cards, three across: each game's icon, its name, maker, version, size, what it is and its saved data.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 3
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#16181D",
+    "text": "#F2F4F8",
+    "textDim": "#9AA3B2",
+    "accent": "#4FD1C5",
+    "onAccent": "#10221F",
+    "surface": "#22262E",
+    "surfaceHi": "#2C313B",
+    "badge": "#3A404C",
+    "line": "#343A45",
+    "hintBar": "#16181D"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#1B1E25",
+      "bottom": "#111317",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "glow",
+      "color": "#4FD1C5",
+      "x": 0.1,
+      "y": 0.0,
+      "radius": 520,
+      "alpha": 0.1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#4FD1C5"
+  },
+  "text": {
+    "header": true,
+    "host": false,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Cards (nx2-flow's own style): A grid of cards, three across: each game's icon, its name, maker, version, size, what it is and its saved data.
+
+// The row a grid shows first: the selected game's row kept in sight, the rows moving smoothly as it changes.
+function firstRow(ctx, rows) {
+  var lastRow = Math.floor((ctx.count - 1) / ctx.columns);
+  var row = ctx.position / ctx.columns;
+  return Math.max(0, Math.min(row - Math.floor(rows / 2), Math.max(0, lastRow - rows + 1)));
+}
+
+// Cards: three across, three rows in sight; a card a game: its icon on the left, its facts beside it.
+function layout(ctx) {
+  var cols = ctx.columns, rows = 3, out = [];
+  var cw = 376, chh = 150, gx = 22, gy = 20, icon = 112, top = 82;
+  var x0 = (ctx.screenWidth - (cols * cw + (cols - 1) * gx)) / 2 + cw / 2;
+  var first = firstRow(ctx, rows);
+  for (var i = 0; i < ctx.count; i++) {
+    var row = Math.floor(i / cols), col = i % cols;
+    var x = x0 + col * (cw + gx), y = top + chh / 2 + (row - first) * (chh + gy);
+    if (y < -chh || y > 600) continue;
+    var sel = i === ctx.selected;
+    var panel = sel ? { pad: 1, radius: 18, top: '#323844', bottom: '#2A2F39' } : { pad: 1, radius: 18, top: '#252A33', bottom: '#1F232B' };
+    out.push({ empty: true, place: i, x: x, y: y, h: chh, aspect: cw / chh, plate: panel, outline: sel, z: sel ? 10 : 0,
+               label: { dx: -cw / 2 + icon + 40, dy: -chh / 2 + 42, size: 21, align: 'left', width: cw - icon - 60,
+                        fields: ['line', 'kind', 'slot'], lineSize: 15 } });
+    out.push({ place: i, x: x - cw / 2 + 18 + icon / 2, y: y, h: icon, aspect: 1, depth: 0, plain: true, radius: 0.12,
+               art: 'icon', reflect: false, z: sel ? 11 : 1 });
+  }
+  return out;
+}
+)NX2STYLE"},
+    {"details",
+     R"NX2STYLE({
+  "name": "Details",
+  "author": "nx2-flow",
+  "description": "A list of wide rows: each game's icon, name and maker on the left, what it is, its size and saved data on the right.",
+  "endless": false,
+  "navigation": {
+    "type": "vertical"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#16181D",
+    "text": "#F2F4F8",
+    "textDim": "#9AA3B2",
+    "accent": "#4FD1C5",
+    "onAccent": "#10221F",
+    "surface": "#22262E",
+    "surfaceHi": "#2C313B",
+    "badge": "#3A404C",
+    "line": "#343A45",
+    "hintBar": "#16181D"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#1B1E25",
+      "bottom": "#111317",
+      "from": 0,
+      "to": 1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#4FD1C5"
+  },
+  "text": {
+    "header": true,
+    "host": true,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Details (nx2-flow's own style): A list of wide rows: each game's icon, name and maker on the left, what it is, its size and saved data on the right.
+
+// Details: a row a game across the screen, six in sight, the chosen one lit and ringed.
+function layout(ctx) {
+  var out = [], rw = 1120, rh = 74, step = 84, icon = 58, top = 96;
+  var first = Math.max(0, Math.min(ctx.position - 2.5, ctx.count - 6));
+  var cx = ctx.screenWidth / 2;
+  for (var i = 0; i < ctx.count; i++) {
+    var y = top + rh / 2 + (i - first) * step;
+    if (y < 60 || y > 600) continue;
+    var sel = i === ctx.selected;
+    var panel = sel ? { pad: 1, radius: 14, top: '#323844', bottom: '#2A2F39' } : { pad: 1, radius: 14, top: '#20242C', bottom: '#1C2027' };
+    out.push({ empty: true, place: i, x: cx, y: y, h: rh, aspect: rw / rh, plate: panel, outline: sel, z: sel ? 10 : 0,
+               label: { dx: -rw / 2 + icon + 44, dy: -4, size: 21, align: 'left', width: 560, fields: ['publisher'], lineSize: 15 } });
+    out.push({ place: i, x: cx - rw / 2 + 16 + icon / 2, y: y, h: icon, aspect: 1, depth: 0, plain: true, radius: 0.12,
+               art: 'icon', reflect: false, z: sel ? 11 : 1 });
+    // (the facts on the right, a column of their own)
+    out.push({ empty: true, place: i, x: cx + rw / 2 - 26, y: y, h: 1, aspect: 1, z: 12,
+               label: { dx: 0, dy: -14, size: 15, align: 'right', title: false, width: 420, fields: ['kind', 'line', 'slot'],
+                        lineSize: 14 } });
+  }
+  return out;
+}
+)NX2STYLE"},
+    {"showcase",
+     R"NX2STYLE({
+  "name": "Showcase",
+  "author": "nx2-flow",
+  "description": "The chosen game large on the left, everything known of it on the right, the rest in a strip below.",
+  "endless": false,
+  "navigation": {
+    "type": "line"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#16181D",
+    "text": "#F2F4F8",
+    "textDim": "#9AA3B2",
+    "accent": "#4FD1C5",
+    "onAccent": "#10221F",
+    "surface": "#22262E",
+    "surfaceHi": "#2C313B",
+    "badge": "#3A404C",
+    "line": "#343A45",
+    "hintBar": "#16181D"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#1B1E25",
+      "bottom": "#0E1014",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "selected",
+      "alpha": 0.22,
+      "fit": "cover",
+      "images": "/nx2-flow/backgrounds",
+      "fallback": "cover"
+    },
+    {
+      "type": "gradient",
+      "top": "#16181DB0",
+      "bottom": "#16181D",
+      "from": 0,
+      "to": 1
+    }
+  ],
+  "cover": {
+    "reflection": true,
+    "float": true,
+    "case": true,
+    "outline": "#4FD1C5"
+  },
+  "text": {
+    "header": true,
+    "host": false,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Showcase (nx2-flow's own style): The chosen game large on the left, everything known of it on the right, the rest in a strip below.
+
+// Showcase: the chosen game as a case, turning a little, its facts beside it; a strip of every game's icon below.
+function layout(ctx) {
+  var out = [], sel = ctx.selected;
+  if (sel >= 0 && sel < ctx.count) {
+    out.push({ place: sel, x: 300, y: 300, h: 360, yaw: 0.22 * Math.sin(ctx.time * 0.6), z: 10, reflect: false });
+    out.push({ empty: true, place: sel, x: 560, y: 150, h: 1, aspect: 1, z: 11,
+               label: { dx: 0, dy: 0, size: 34, align: 'left', width: 640,
+                        fields: ['publisher', 'version', 'size', 'kind', 'id', 'slot', 'start', 'error'], lineSize: 19 } });
+  }
+  var strip = 64, gap = 12, y = 560;
+  var first = Math.max(0, Math.min(ctx.position - 7, ctx.count - 16));
+  for (var i = 0; i < ctx.count; i++) {
+    var x = 64 + strip / 2 + (i - first) * (strip + gap);
+    if (x < -strip || x > ctx.screenWidth + strip) continue;
+    var on = i === sel;
+    out.push({ place: i, x: x, y: y - (on ? 6 : 0), h: on ? strip * 1.15 : strip, aspect: 1, depth: 0, plain: true, radius: 0.14,
+               art: 'icon', reflect: false, shade: on ? 0 : 0.35, outline: on, z: on ? 21 : 20 });
+  }
+  return out;
+}
+)NX2STYLE"},
+    {"cartridges",
+     R"NX2STYLE({
+  "name": "Cartridges",
+  "author": "nx2-flow",
+  "description": "Grey cartridges on black, a blinking PUSH START and big pixels: the home menu an 8-bit console of 1985 might have had.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 5
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#000000",
+    "text": "#FCFCFC",
+    "textDim": "#BCBCBC",
+    "accent": "#E40058",
+    "onAccent": "#FCFCFC",
+    "surface": "#1C1C1C",
+    "surfaceHi": "#2C2C2C",
+    "badge": "#3C3C3C",
+    "line": "#3C3C3C",
+    "hintBar": "#000000"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#000000",
+      "bottom": "#0C0C24",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "particles",
+      "color": "#FCFCFC",
+      "count": 30,
+      "size": [
+        1,
+        2
+      ],
+      "speed": 0,
+      "alpha": 0.5
+    },
+    {
+      "type": "scanlines",
+      "color": "#00000060",
+      "size": [
+        3,
+        3
+      ]
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#E40058",
+    "pixelate": 6
+  },
+  "text": {
+    "font": "pixel",
+    "pixel": 3,
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": {
+      "show": true,
+      "y": -118,
+      "size": 30
+    },
+    "subtitle": false,
+    "texts": [
+      {
+        "text": "SELECT A GAME",
+        "y": 66,
+        "size": 30,
+        "color": "#FCFCFC"
+      },
+      {
+        "text": "PUSH START",
+        "y": 640,
+        "size": 24,
+        "color": "#E40058",
+        "blink": 1.2
+      }
+    ]
+  },
+  "buttons": {
+    "pills": false,
+    "corners": true
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Cartridges (nx2-flow's own style): Grey cartridges on black, a blinking PUSH START and big pixels: the home menu an 8-bit console of 1985 might have had.
+
+// The row a grid shows first: the selected game's row kept in sight, the rows moving smoothly as it changes.
+function firstRow(ctx, rows) {
+  var lastRow = Math.floor((ctx.count - 1) / ctx.columns);
+  var row = ctx.position / ctx.columns;
+  return Math.max(0, Math.min(row - Math.floor(rows / 2), Math.max(0, lastRow - rows + 1)));
+}
+
+// Cartridges: five across, three rows; each game a grey cartridge with its picture on the label, the chosen one lifted.
+function layout(ctx) {
+  var cols = ctx.columns, rows = 3, out = [];
+  var cw = 200, ch = 138, label = 74, top = 104;
+  var x0 = (ctx.screenWidth - cols * cw) / 2 + cw / 2;
+  var first = firstRow(ctx, rows);
+  var cart = { padX: 26, padY: 34, radius: 4, top: '#A8A8A8', bottom: '#686868' };
+  for (var i = 0; i < ctx.count; i++) {
+    var row = Math.floor(i / cols), col = i % cols;
+    var y = top + ch / 2 + (row - first) * ch;
+    if (y < -ch || y > ctx.screenHeight * 0.80) continue;
+    var sel = i === ctx.selected;
+    var hop = sel ? Math.abs(Math.sin(ctx.time * 6)) * 6 : 0;
+    out.push({ place: i, x: x0 + col * cw, y: y - 8 - hop, h: label, aspect: 1, depth: 0, plain: true, radius: 0, art: 'icon',
+               reflect: false, outline: sel, plate: cart, z: sel ? 10 : 0 });
+  }
+  return out;
+}
+)NX2STYLE"},
+    {"pixel-list",
+     R"NX2STYLE({
+  "name": "Pixel List",
+  "author": "nx2-flow",
+  "description": "A list in big white letters on blue, as a game's own menu of 1987 was: the home menu an 8-bit console might have had.",
+  "endless": false,
+  "navigation": {
+    "type": "vertical"
+  },
+  "theme": "dark",
+  "colors": {
+    "background": "#0828A8",
+    "text": "#FCFCFC",
+    "textDim": "#A4B4FC",
+    "accent": "#FCE4A0",
+    "onAccent": "#0828A8",
+    "surface": "#0C34C8",
+    "surfaceHi": "#1844E0",
+    "badge": "#2050F0",
+    "line": "#3C5CF0",
+    "hintBar": "#0828A8"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#0828A8",
+      "bottom": "#0828A8",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "scanlines",
+      "color": "#00000040",
+      "size": [
+        3,
+        3
+      ]
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#FCE4A0",
+    "pixelate": 8
+  },
+  "text": {
+    "font": "pixel",
+    "pixel": 3,
+    "header": false,
+    "host": false,
+    "counter": true,
+    "title": false,
+    "subtitle": false,
+    "texts": [
+      {
+        "text": "- GAME SELECT -",
+        "y": 70,
+        "size": 30,
+        "color": "#FCE4A0"
+      }
+    ]
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "START"
+      },
+      {
+        "action": "options",
+        "label": "OPTIONS"
+      },
+      {
+        "action": "shelf",
+        "label": "STYLE"
+      }
+    ],
+    "corners": false
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Pixel List (nx2-flow's own style): A list in big white letters on blue, as a game's own menu of 1987 was: the home menu an 8-bit console might have had.
+
+// Pixel List: a line a game, the chosen one in the accent's colour and ringed, six lines in sight.
+function layout(ctx) {
+  var out = [], x = 300, h = 48, step = 66, mid = 320;
+  var first = Math.max(0, Math.min(ctx.position - 2.5, ctx.count - 6));
+  for (var i = 0; i < ctx.count; i++) {
+    var y = mid - 2.5 * step + (i - first) * step;
+    if (y < 100 || y > 600) continue;
+    var sel = i === ctx.selected;
+    out.push({ place: i, x: x, y: y, h: h, aspect: 1, depth: 0, plain: true, radius: 0, art: 'icon', reflect: false,
+               outline: sel, z: sel ? 1 : 0,
+               label: { dx: h / 2 + 28, dy: 12, size: 27, align: 'left', accent: sel } });
+  }
+  return out;
+}
+)NX2STYLE"},
+    {"super",
+     R"NX2STYLE({
+  "name": "Super",
+  "author": "nx2-flow",
+  "description": "Wide grey cartridges in a row over a moving lavender check, purple words in pixels: the home menu a 16-bit console of 1990 might have had.",
+  "endless": true,
+  "navigation": {
+    "type": "line"
+  },
+  "theme": "light",
+  "colors": {
+    "background": "#E8E4F4",
+    "text": "#3A2470",
+    "textDim": "#6E5AA8",
+    "accent": "#7B4FD0",
+    "onAccent": "#FFFFFF",
+    "surface": "#F4F2FA",
+    "surfaceHi": "#FFFFFF",
+    "badge": "#D4CCEC",
+    "line": "#C4BAE4",
+    "hintBar": "#E8E4F4"
+  },
+  "background": [
+    {
+      "type": "checker",
+      "color": "#CFC8EC",
+      "top": "#DCD6F2",
+      "size": [
+        40,
+        40
+      ],
+      "scroll": [
+        18,
+        12
+      ]
+    },
+    {
+      "type": "gradient",
+      "top": "#FFFFFF00",
+      "bottom": "#B8AEE0",
+      "from": 0.55,
+      "to": 1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#7B4FD0",
+    "pixelate": 4
+  },
+  "text": {
+    "font": "pixel",
+    "pixel": 2,
+    "header": false,
+    "host": false,
+    "counter": false,
+    "title": {
+      "show": true,
+      "y": -124,
+      "size": 30
+    },
+    "subtitle": {
+      "show": true,
+      "y": -94,
+      "size": 20
+    },
+    "texts": [
+      {
+        "text": "SUPER  SELECT",
+        "y": 74,
+        "size": 40,
+        "color": "#5A34B0"
+      }
+    ]
+  },
+  "buttons": {
+    "pills": [
+      {
+        "action": "play",
+        "label": "START"
+      },
+      {
+        "action": "options",
+        "label": "OPTIONS"
+      },
+      {
+        "action": "flip",
+        "label": "FLIP"
+      },
+      {
+        "action": "shelf",
+        "label": "STYLE"
+      }
+    ],
+    "corners": true
+  }
+}
+)NX2STYLE",
+     R"NX2STYLE(// Super (nx2-flow's own style): Wide grey cartridges in a row over a moving lavender check, purple words in pixels: the home menu a 16-bit console of 1990 might have had.
+
+// Super: wide cartridges in a row, the chosen one in the middle, larger and lifted, the others smaller to the sides.
+function layout(ctx) {
+  var out = [], c = Math.round(ctx.position);
+  for (var k = -5; k <= 5; k++) {
+    var place = c + k;
+    if (!ctx.loop && (place < 0 || place >= ctx.count)) continue;
+    var d = place - ctx.position, ad = Math.abs(d), t = Math.min(ad, 1);
+    var label = 110 - 34 * t;
+    var x = ctx.centerX + d * 230 - (d < 0 ? -1 : 1) * 0;
+    if (x < -200 || x > ctx.screenWidth + 200) continue;
+    var y = 330 - 26 * (1 - t) + 4 * Math.sin(ctx.time * 2 + place);
+    out.push({ place: place, x: x, y: y, h: label, aspect: 1, depth: 0, plain: true, radius: 0, art: 'icon', reflect: false,
+               shade: Math.min(0.35, 0.12 * ad), outline: ad < 0.5,
+               plate: { padX: label * 0.62, padY: label * 0.30, radius: 10, top: '#C8C8D0', bottom: '#8C8C98' }, z: -ad });
   }
   return out;
 }
