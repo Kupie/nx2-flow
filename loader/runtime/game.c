@@ -24,6 +24,7 @@
 #include "ips.h"       // (ExeFS .ips / .ips32 binary patches applied to unpacked NSO modules by Build ID)
 #include "fs_raw.h"
 #include "spinlock.h"
+#include "lz4b.h"      // (streaming 64 KiB block-compressed LZ4, NUP codec 2)
 #include "nupparts.h"  // (a NUP file kept in parts, for a card that takes no file of 4 GB)
 #include "nup_title.h"
 void nx2_log(const char *fmt, ...);
@@ -90,12 +91,17 @@ static u32 nup_lock;
 static u32 nup_read(u64 at, void *to, u64 size) {
     return nx2_fs_read_parts(nup.parts, nup.nparts, &nup_lock, at, to, size);
 }
+static Nx2Lz4bCache lz4b_cache;
+static u32 lz4b_nup_read(void *ctx, u64 at, void *to, u64 size) {
+    (void)ctx;
+    return nup_read(at, to, size);
+}
 
 typedef struct {
     const u8 *name;
     u32 name_len;
     u64 size, at, kept;
-    u8 codec;  // 0: its bytes as they are; 1: one zstd frame
+    u8 codec;  // 0: its bytes as they are; 1: one zstd frame; 2: chunked LZ4B blocks
 } NupFile;
 static NupFile nup_file(u64 k) {
     const u8 *f = nup.files + 0x50 * k;
@@ -244,28 +250,7 @@ static int nup_open(const char *path) {
 // ---------------------------------------------------------------- the program: an NSO's three parts, unpacked
 // LZ4, one block (an NSO's parts are single blocks): 0 if what came out is as long as it was said to be
 static int lz4_block(const u8 *src, u64 n, u8 *out, u64 out_size) {
-    u64 i = 0, o = 0;
-    while (i < n) {
-        const u8 token = src[i++];
-        u64 lit = token >> 4;
-        if (lit == 15)
-            for (u8 b = 255; b == 255 && i < n;) b = src[i++], lit += b;
-        if (i + lit > n || o + lit > out_size) return -1;
-        memcpy(out + o, src + i, lit);
-        i += lit, o += lit;
-        if (i >= n) break;
-        if (i + 2 > n) return -1;
-        const u64 off = src[i] | (u64)src[i + 1] << 8;
-        i += 2;
-        u64 len = token & 15;
-        if (len == 15)
-            for (u8 b = 255; b == 255 && i < n;) b = src[i++], len += b;
-        len += 4;
-        if (!off || off > o || o + len > out_size) return -1;
-        for (u64 k = 0; k < len; k++) out[o + k] = out[o - off + k];  // (it may overlap: the pattern repeats)
-        o += len;
-    }
-    return o == out_size ? 0 : -1;
+    return nx2_lz4_decompress_safe(src, (size_t)n, out, (size_t)out_size);
 }
 
 // ---------------------------------------------------------------- the loader's own large pieces of memory
@@ -402,6 +387,10 @@ static int module_load(unsigned k, const char *name, u64 file, const char *patch
         u8 *packed = nx2_big_alloc(f.kept, 0);
         if (packed && !nup_read(f.at, packed, f.kept)) read = ZSTD_decompress(nso, f.size, packed, f.kept) == f.size ? 0 : -1;
         nx2_big_free(packed);
+    } else if (nso && f.codec == 2) {  // (chunked LZ4B blocks)
+        u8 *scratch = nx2_big_alloc(NX2_LZ4B_MAX_BLOCK, 0);
+        if (scratch) read = nx2_lz4b_read_whole(lz4b_nup_read, NULL, f.at, f.kept, nso, f.size, scratch) ? -1 : 0;
+        nx2_big_free(scratch);
     } else if (nso && !f.codec) {
         read = nup_read(f.at, nso, f.size) ? -1 : 0;
     }
@@ -523,7 +512,7 @@ typedef struct {
 typedef struct {
     const u8 *name;
     u32 name_len, dir, next, meta;
-    u8 kind;        // 0: bytes of the NUP file as they are; 1: a zstd frame there; 2: a file of the card (a mod)
+    u8 kind;        // 0: bytes of the NUP file as they are; 1: a zstd frame there; 2: a file of the card (a mod); 3: chunked LZ4B (codec 2)
     u64 size, at;   // (at: where in the NUP file, or which of the card's files, in loose[])
     u64 at2;        // (a packed file: how many bytes it is kept as)
     u64 data;       // where its bytes are in the image's data
@@ -675,12 +664,13 @@ static int lay_nup(Rom *r, u32 from, u32 to, int depth) {
             if (mine == NONE || lay_nup(r, node, mine, depth + 1)) return -1;
         } else {
             const NupFile f = nup_file(node - nup.ndirs);
-            if (f.codec > 1) {
+            if (f.codec > 2) {
                 static u32 said;
                 if (said++ < 4) nx2_log("[game] a file of the NUP file is kept in a way this doesn't read (%u): left out\n", (u64)f.codec);
                 continue;
             }
-            if (file_put(r, to, f.name, f.name_len, f.codec, f.size, f.at, f.kept)) return -1;
+            const u8 kind = f.codec == 2 ? 3 : f.codec;
+            if (file_put(r, to, f.name, f.name_len, kind, f.size, f.at, f.kept)) return -1;
         }
     }
     return 0;
@@ -1098,6 +1088,8 @@ static u32 rom_image_read(u32 which, u64 offset, u8 *to, u64 size, u64 *got) {
                         nx2_log("[rom] a read of %u KB, %u MB into the NUP file, took %u ms\n", take >> 10, (e->at + (in - e->data)) >> 20, ms);
                 } else if (e->kind == 2) {
                     rc = loose_read(e->at, in - e->data, to, take);
+                } else if (e->kind == 3) {
+                    rc = nx2_lz4b_read(&lz4b_cache, e->at, e->at2, e->size, in - e->data, to, take);
                 } else {
                     rc = packed_read(which, r->order[lo - 1], in - e->data, to, take);
                 }
@@ -1141,6 +1133,7 @@ static u8 *rom_whole(const Ent *e) {
     u32 rc = out ? 0 : 1;
     if (!rc && e->kind == 0) rc = nup_read(e->at, out, e->size);
     else if (!rc && e->kind == 2) rc = loose_read(e->at, 0, out, e->size);
+    else if (!rc && e->kind == 3) rc = nx2_lz4b_read(&lz4b_cache, e->at, e->at2, e->size, 0, out, e->size);
     else if (!rc) {
         u8 *packed = nx2_big_alloc(e->at2, 0);
         rc = !packed || nup_read(e->at, packed, e->at2) || ZSTD_decompress(out, e->size, packed, e->at2) != e->size;
@@ -1525,6 +1518,13 @@ int nx2_game_open(const char *path) {
                     if (!base_title && !update_title) npdm_pid = nx2_npdm_program_id(raw, (size_t)f.size);
                 }
                 nx2_big_free(raw), nx2_big_free(packed);
+            } else if (f.codec == 2 && f.size >= sizeof head && f.size <= (1u << 20) && f.kept && f.kept <= (2u << 20)) {
+                u8 *scratch = nx2_big_alloc(NX2_LZ4B_MAX_BLOCK, 0), *raw = nx2_big_alloc(f.size, 0);
+                if (scratch && raw && !nx2_lz4b_read_whole(lz4b_nup_read, NULL, f.at, f.kept, raw, f.size, scratch)) {
+                    memcpy(head, raw, sizeof head), got_head = 1;
+                    if (!base_title && !update_title) npdm_pid = nx2_npdm_program_id(raw, (size_t)f.size);
+                }
+                nx2_big_free(raw), nx2_big_free(scratch);
             }
         }
         if (got_head && !memcmp(head, "META", 4)) {
@@ -1735,14 +1735,27 @@ int nx2_game_open(const char *path) {
         k = end;
     }
 
-    {  // (files kept packed: the thread that unpacks them as they are read, across the game and its add-ons)
-        u32 packed = 0;
+    {  // (files kept packed: zstd unpacker thread and streaming LZ4B block cache, across the game and its add-ons)
+        u32 packed = 0, lz4b_files = 0;
         for (u32 i = 0; i < rom_count; i++)
-            for (u32 k = 0; k < roms[i].nfiles; k++) packed += roms[i].files[k].kind == 1;
+            for (u32 k = 0; k < roms[i].nfiles; k++) {
+                if (roms[i].files[k].kind == 1) packed++;
+                else if (roms[i].files[k].kind == 3) lz4b_files++;
+            }
         for (int k = 0; k < UNPACKED; k++) unpacked[k].rom = 0, unpacked[k].file = NONE;
         if (packed && R_SUCCEEDED(threadCreate(&unpacker, unpacker_main, NULL, NULL, 0x40000, 0x2C, -2)) && R_SUCCEEDED(threadStart(&unpacker))) unpacker_up = 1;
         if (packed) nx2_log("[game] %u of them are kept packed in the NUP file: each is unpacked whole when it is first read%s\n", (u64)packed,
                             unpacker_up ? "" : " (the thread for it couldn't be started: they can't be read)");
+        if (lz4b_files) {
+            const u64 pool_sz = nx2_lz4b_pool_size();
+            u8 *pool = nx2_big_alloc(pool_sz, 1);
+            if (!pool) {
+                nx2_log("[game] %u LZ4B block-compressed files in NUP, but no memory for %u KB streaming cache\n", (u64)lz4b_files, pool_sz >> 10);
+                return -1;
+            }
+            nx2_lz4b_init(&lz4b_cache, pool, lz4b_nup_read, NULL);
+            nx2_log("[game] %u of them are kept block-compressed (LZ4B): streaming with %u KB cache\n", (u64)lz4b_files, pool_sz >> 10);
+        }
     }
     heaps_read();
     for (u32 i = 0; i < rom_count; i++) rom_trim(&roms[i]);
