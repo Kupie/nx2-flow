@@ -135,8 +135,27 @@ Use the receiver: the signal button on the shelf, or **Settings > Receive files 
 
 ### How do I put a game in a folder?
 
-See [Views and folders](Views-and-folders#putting-things-in-a-view-or-a-folder). For games, this is done in
-`/nx2-flow/views.txt` for now.
+Select the game, open its **Options**, and press **A** on **Views and folders**. In the arranged styles (Channels, Glass,
+Pastel), you can also pick the game up (hold **A**) and put it down on a folder, and press **A** on an empty place to make
+a new folder. See [Views and folders](Views-and-folders#putting-things-in-a-view-or-a-folder).
+
+### How do I give a folder a picture?
+
+Put a square PNG or JPEG, best 256 × 256, at `/nx2-flow/folders/<folder name>.png` (or `.jpg`). See
+[Views and folders](Views-and-folders#a-folders-picture).
+
+### The menu makes no sound, or a style's music doesn't play.
+
+- Check **Settings > Sounds** and **Settings > Music**: Off is silent. If the console's audio output can't be used, the
+  help of these rows says why.
+- No built-in style has music: only a style on the card that names a WAV file has.
+- A WAV file the menu can't read is skipped, and the reason is in `/nx2-flow/style-log.txt`. See
+  [Style files guide](Style-files-guide#sounds-and-music) for the formats it reads.
+
+### How do I make my own style?
+
+Start with the [Style files guide](Style-files-guide): it lists the formats and sizes of every file a style can have,
+and walks through making one from a copy of a built-in.
 
 ## Reports
 

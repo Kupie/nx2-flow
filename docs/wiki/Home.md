@@ -18,6 +18,8 @@ WiiFlow, and starts them.
 ## What it does
 
 - Shows your games as covers or icons, in many styles (a shelf of cases, a grid, a list, and more). L and R change the style.
+- Plays sounds as you use it; a style of your own can bring its own sounds and music.
+- Keeps games in folders: in the arranged grid styles, make a folder in an empty place and drop games on it.
 - Starts a game through **kaiHEN's LayeredFS**: the game runs in place of a title installed on the console, with its own code
   and graphics. This is the default way.
 - Can still start a NUP file with its own **game loader** (`nx2-game.nro`), the earlier way.
@@ -58,7 +60,10 @@ WiiFlow, and starts them.
 | [Views and folders](Views-and-folders) | What the shelf shows (games, homebrew, both) and folders of games. |
 | [Game card backup](Game-card-backup) | Backing up the card in the slot. |
 | [Companion app](Companion-app) | The program on the computer. |
-| [Styles](Styles) | The styles of the shelf, and making your own. |
+| [Styles](Styles) | The styles of the shelf, and every key of a style's `style.json`. |
+| [Style files guide](Style-files-guide) | Making your own style: file formats, picture and sound sizes, limits, a step-by-step tutorial and common mistakes. |
+| [Style layout.js](Style-layout-js) | The JavaScript that places the games in a style. |
+| [Style models](Style-models) | 3D models (boxes or OBJ files) in place of cases. |
 | [Compatibility and LayeredFS](Compatibility-and-LayeredFS) | How a game runs in place of another title, and what can go wrong. |
 | [FAQ](FAQ) | Common questions and problems. |
 

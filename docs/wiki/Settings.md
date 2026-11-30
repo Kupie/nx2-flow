@@ -38,6 +38,12 @@ The settings are kept in `/nx2-flow/menu.cfg`.
 | Endless shelf | On, Off | On: after the last game the first comes again, and the shelf goes round. Not in styles where that makes no sense (a pile). |
 | Views and folders | A | Opens the views screen. See [Views and folders](Views-and-folders). |
 | Back up a game card | A | Backs up the game card in the slot. See [Game card backup](Game-card-backup). |
+| Sounds | Off, Low, Medium, High | The menu's sounds as you use it: moving, choosing, going back. A style may bring its own. Default: Medium. |
+| Music | Off, Low, Medium, High | The music of the styles that have one (no built-in style has music). Default: Medium. |
+
+On Sounds and Music, left and right change the level (**A** also steps through them). If the console's audio
+output can't be used, the menu stays silent and the help of these rows says why. Styles' sounds and music are described
+in [Styles](Styles#sounds-and-music).
 
 ![The lower rows of Settings](images/settings-more.png)
 
@@ -96,7 +102,8 @@ that already has a cover is skipped. Only the games of the view in use are looke
 
 ## menu.cfg
 
-Most settings are written for you. A few can only be set by hand in `/nx2-flow/menu.cfg`:
+Most settings are written for you: for example `sounds=` and `music=` (`off`, `low`, `medium` or `high`). A few can only
+be set by hand in `/nx2-flow/menu.cfg`:
 
 | Key | What it does |
 |---|---|

@@ -1,7 +1,8 @@
 # Styles
 
 A **style** decides how the menu's library looks and moves: the background, the colours, which texts and buttons are on
-screen, and where every game stands each frame. nx2-flow ships 23 built-in styles, and you can add your own.
+screen, its sounds and music, and where every game stands each frame. nx2-flow ships 24 built-in styles, and you can add
+your own.
 
 A style is a folder with two files:
 
@@ -10,17 +11,23 @@ A style is a folder with two files:
 | `style.json` | the look: colours, background layers, texts, buttons, cursor, 3D models, rules (all optional) |
 | `layout.js` | a JavaScript function, `layout(ctx)`, called every frame, that says where each game is drawn. See [Style layout.js](Style-layout-js) |
 
-Pictures the style uses (a background, a logo, button pictures, a cursor) and OBJ models go in the same folder.
+Pictures the style uses (a background, a logo, button pictures, a cursor), OBJ models and WAV sounds go in the same
+folder.
 
-Related pages: [Style layout.js](Style-layout-js) (the layout API) and [Style models](Style-models) (3D models made of
-boxes or OBJ files).
+Related pages: [Style files guide](Style-files-guide) (formats, sizes, and a step-by-step tutorial: start there to make
+your first style), [Style layout.js](Style-layout-js) (the layout API) and [Style models](Style-models) (3D models made
+of boxes or OBJ files).
 
 | | |
 |---|---|
-| ![Cards](images/style-cards.png) | ![Pastel](images/style-pastel.png) |
-| Cards: a grid with labels beside each icon | Pastel: its own panels, buttons and texts |
-| ![Cartridges](images/style-cartridges.png) | ![Waves](images/style-waves.png) |
-| Cartridges: a 3D model per game, pixel font | Waves: a vertical list over animated layers |
+| ![Channels](images/style-channels.png) | ![Glass](images/style-glass.png) |
+| Channels: wide framed channels on pages, a curved bar with the clock and date | Glass: tiles on a grid background, a white top bar, a row of round buttons |
+| ![Boxes](images/style-boxes.png) | ![Cards](images/style-cards.png) |
+| Boxes: near-square boxes five across, scrolling down | Cards: a grid with labels beside each icon |
+| ![Pastel](images/style-pastel.png) | ![Cartridges](images/style-cartridges.png) |
+| Pastel: its own panels, buttons and texts | Cartridges: a 3D model per game, pixel font |
+| ![Waves](images/style-waves.png) | |
+| Waves: a vertical list over animated layers | |
 
 ## Where styles live
 
@@ -85,7 +92,9 @@ A style can't be used when:
 - `style.json` isn't valid JSON;
 - its layout file is missing, or `"builtin:<id>"` names a style that doesn't exist;
 - `layout.js` throws an error while loading, takes longer than 500 ms to load, or defines no global `layout` function;
-- `layout(ctx)` throws, returns something that isn't an array, or takes longer than **40 ms** in one frame.
+- `layout(ctx)` throws, or returns something that isn't an array;
+- `layout(ctx)` takes longer than **40 ms** 4 frames in a row. A single slow frame is forgiven: the previous frame's
+  items are drawn again, up to 3 times in a row.
 
 The first two are found when the list is read: the style shows "can't be used" on the Styles screen with the reason.
 The others are found when the style is first drawn, or while it runs: the menu writes a line to **`/nx2-flow/style-log.txt`**
@@ -98,7 +107,13 @@ Common mistakes:
 - `console.log(...)`: there is no `console` in the layout's JavaScript; it throws `ReferenceError`.
 - A trailing comma or a comment in `style.json` (JSON allows neither).
 - A colour with a typo inside `"colors"` becomes black. Anywhere else, a bad colour falls back to the default.
-- Forgetting `"endless": false` in a grid or list style (`endless` is `true` by default).
+- Forgetting `"endless": false` in a vertical list (`endless` is `true` by default, except in grids: see
+  [Layout and navigation](#layout-and-navigation)).
+
+Problems with sound files (a WAV the menu can't read) are written to the same `style-log.txt`, but they don't stop the
+style: that sound is simply left out.
+
+The [Style files guide](Style-files-guide#common-mistakes) has a longer checklist.
 
 ## Software and GPU drawing
 
@@ -134,7 +149,7 @@ range are clamped.
 
 | key | type | default | description |
 |---|---|---|---|
-| `endless` | bool | `true` | left and right wrap round from the last game to the first. Only when Settings > Endless shelf is on and there are 2+ games |
+| `endless` | bool | `true`; `false` in grids | left and right wrap round from the last game to the first. Only when Settings > Endless shelf is on and there are 2+ games. When the key is left out, a style with `"navigation": {"type": "grid"}` or `"arrange"` gets `false` |
 | `navigation.type` | string | `"line"` | `"line"`: left and right move one game. `"grid"`: up and down move a row, left and right one game. `"vertical"`: up, down, left and right all move one game |
 | `navigation.columns` | number | `1` | games per row for `"grid"` (min 1); passed to the layout as `ctx.columns` |
 | `arrange` | object | none | when present, the games sit on pages of places that the user arranges by hand (below). Replaces `navigation` |
@@ -178,26 +193,41 @@ Keys every layer has:
 
 | key | type | default | description |
 |---|---|---|---|
-| `type` | string | `"gradient"` | `gradient`, `image`, `selected`, `waves`, `bubbles`, `particles`, `shapes`, `checker`, `scanlines`, `glow` |
+| `type` | string | `"gradient"` | `gradient`, `image`, `selected`, `waves`, `bubbles`, `particles`, `shapes`, `checker`, `scanlines`, `grid`, `bar`, `glow` |
 | `alpha` | number | `1` | opacity, 0..1 |
 | `pulse` | [min, max, seconds] | none | the opacity goes between `min` and `max` times `alpha`, over a period (all three numbers needed) |
 
 | type | keys (default) | what it draws |
 |---|---|---|
 | `gradient` | `top`, `bottom` (the current wall and horizon colours, see note), `from` (0), `to` (1) | a vertical gradient across the screen. `from` / `to` are shares of the screen's height (0 = top, 1 = bottom) or `"floor"` (the shelf's floor line) |
-| `image` | `file`, `fit` (`"cover"`), `x`, `y` (0.5), `scroll` ([0, 0]) | a PNG, JPEG or GIF of the style's folder. Animated GIFs play. `fit`: `cover` (fills the screen, edges cut), `contain` (whole picture, bands left), `center` (its own size), `tile` (repeated), anything else stretches. `x`, `y` (0..1) place a picture that doesn't fill the screen. `scroll`: pixels per second; it repeats seamlessly only with `tile` |
+| `image` | `file`, `fit` (`"cover"`), `x`, `y` (0.5), `scroll` ([0, 0]) | a PNG, JPEG or GIF of the style's folder. Animated GIFs play. `fit`: `cover` (fills the screen, edges cut), `contain` (whole picture, bands left), `center` (its own size), `tile` (repeated), anything else stretches. `x`, `y` (0..1) place a picture that doesn't fill the screen. `scroll`: [x, y] pixels per second. With `tile` the pattern moves; with any other `fit` the picture moves and wraps round the screen (what leaves one edge comes back at the other) |
 | `selected` | `images` (`"/nx2-flow/backgrounds"`), `fallback` (`"cover"`), `fit` (`"cover"`), `x`, `y` (0.5), `speed` (1) | the selected game's own picture (below), faded in over 0.4 s when the selection changes. `fallback`: `"cover"` shows the game's cover when it has no picture, `"none"` shows nothing. `speed` above 0 makes the picture drift slowly sideways |
 | `waves` | `color` (white), `count` (3), `y` (0.5), `amplitude` (30), `wavelength` (400, min 20), `speed` (1), `thickness` (80) | `count` soft sine ribbons across the screen around height `y` (share of the screen) |
 | `bubbles` | `color`, `count` (3), `size` ([20, 60]), `speed` (1), `seed` (1) | soft discs rising from the bottom. `size` is [min, max] radius in pixels; `speed` roughly pixels per second |
 | `particles` | `color`, `count` (3), `size` ([20, 60]), `speed` (1), `seed` (1) | twinkling soft dots drifting to the right |
 | `shapes` | `color`, `count` (3), `size` ([20, 60]), `speed` (1), `seed` (1) | squares, diamonds and circles drifting and turning slowly (discs only in software) |
-| `checker` | `color`, `top` (the current wall colour), `size` ([20, ...]: the first number is the square's side, min 4), `scroll` ([0, 0]) | a moving checkerboard of `color` and `top` |
-| `scanlines` | `color`, `size` ([20, ...]: the first number is the gap, min 2) | a 1-pixel line every few pixels, over the layers under it |
+| `checker` | `color`, `top` (the current wall colour), `size` (20: the square's side, min 4), `scroll` ([0, 0]) | a moving checkerboard of `color` and `top` |
+| `scanlines` | `color`, `size` (20: the gap, min 2) | a 1-pixel line every few pixels, over the layers under it |
+| `grid` | `color`, `size` (20: the gap between lines, min 6), `line` (1: the lines' width in pixels, 0..40), `scroll` ([0, 0]) | thin lines across and down, like squared paper, moving with `scroll` |
+| `bar` | `from` (0: where its edge is, a share of the screen's height), `amplitude` (30), `flat` (0.6), `top`, `bottom`, `color` (white), `line` (1) | a band across the screen whose edge is level in the middle and curves near the sides (below) |
 | `glow` | `color`, `x`, `y` (0.5), `radius` (300) | a soft disc fading out to its edge, at (`x`, `y`) as shares of the screen |
 
-`count` is limited to 0..400. `seed` changes the random placement. `size` and `scroll` must be arrays of two numbers.
+`count` is limited to 0..400. `seed` changes the random placement. `scroll` is an array of two numbers. `size` is either
+`[min, max]` or a single number (the same as `[n, n]`); for `checker`, `scanlines` and `grid` only the first number is
+used.
 
-**Note on defaults:** when a gradient or checker layer leaves out `top` / `bottom`, it takes the wall and horizon colours
+**The bar layer.** Its edge sits at `from` × 720 in the middle part of the screen (`flat`, a share of the width, 0..1),
+then curves smoothly by `amplitude` pixels towards the left and right edges: up for a bar at the bottom (a negative
+`amplitude` curves down). It is filled with a gradient from `top` (at its edge) to `bottom` (at the screen's edge), and
+its edge is drawn as a line of `color`, `line` pixels thick (0: no line). It rises from the bottom of the screen, unless
+both `y` and `from` are below 0.5: then it hangs from the top, and the sides curve down. The Channels built-in uses one:
+
+```json
+{ "type": "bar", "from": 0.815, "amplitude": 44, "flat": 0.58,
+  "top": "#F7F8F9", "bottom": "#D3D6DA", "color": "#3CB9E8", "line": 3 }
+```
+
+**Note on defaults:** when a gradient, checker or bar layer leaves out `top` / `bottom`, it takes the wall and horizon colours
 that were active when the styles were read (the dark theme's at start-up), not your style's `colors`. Always give both.
 
 **The selected game's pictures.** For a `selected` layer, the menu looks in the `images` folder (a card path when it starts
@@ -237,7 +267,7 @@ How games are drawn. `"cover"` is an object:
 | `text.title` | bool or object | shown, `y` -126, `size` 28 | the selected game's name, centred. Object: `show` (true), `y` (a negative `y` counts up from the bottom), `size` (10..64) |
 | `text.subtitle` | bool or object | shown, `y` -100, `size` 17 | the line under it: publisher, version, saved-data slot (or why the game can't start). Same keys as `title` |
 | `text.clock` | bool or object | hidden | the time (HH:MM). Object: `show` (true), `x` (-1 = centred), `y` (40), `size` (20, 10..96) |
-| `text.battery` | object | hidden | a battery icon with its percentage. Keys: `show` (true), `x` (1180), `y` (40), `size` (18, 10..64). Only the object form works (`true` alone is ignored) |
+| `text.battery` | bool or object | hidden | a battery icon with its percentage. `true` shows it where it is by default. Object: `show` (true), `x` (1180), `y` (40), `size` (18, 10..64) |
 | `text.font` | string | the menu's font | `"pixel"`: a pixel font for the shelf's text (titles, labels, your texts, pills). Not for the menu's screens |
 | `text.pixel` | number | `3` | with `"font": "pixel"`, how many screen pixels wide each font pixel is (2..8) |
 | `text.texts` | array | none | your own texts (at most 16), below |
@@ -258,8 +288,14 @@ Placeholders filled in every frame:
 
 | placeholder | becomes |
 |---|---|
-| `{time}` | the time, `HH:MM` |
-| `{date}` | the date, `DD/MM/YYYY` |
+| `{time}` | the time, 24-hour, `14:05` |
+| `{time12}` | the time, 12-hour, `2:05` (no leading zero) |
+| `{ampm}` | `AM` or `PM` |
+| `{date}` | the date, `30/11/2026` (day/month/year) |
+| `{shortdate}` | day and month, `30/11` |
+| `{weekday}` | the day's short name, `Mon` |
+| `{day}`, `{month}`, `{year}` | `30`, `11`, `2026` (day and month with two digits) |
+| `{monthname}` | the month's short name, `Nov` |
 | `{battery}` | the battery, `76%` (empty when unknown) |
 | `{count}` | how many items the view shows |
 | `{index}` | the selected item's number, from 1 |
@@ -274,7 +310,8 @@ Placeholders filled in every frame:
 | `{line}` | publisher, version and size on one line |
 | `{note}`, `{error}` | the game's note; why it can't be started |
 
-An unknown placeholder becomes empty text. Your texts are drawn under the games.
+An unknown placeholder becomes empty text. Day and month names are in English. Your texts are drawn under the games.
+Placeholders also work in the `text` of placed buttons (below).
 
 ### Panels
 
@@ -300,7 +337,7 @@ the same thing as its pad button. `"buttons"` is an object:
 | key | type | default | description |
 |---|---|---|---|
 | `buttons.corners` | bool | `true` | the round Settings and Receive buttons at the bottom left and Exit at the bottom right. When `false`, small Exit, Settings and Options buttons are added at the top right for any of the three the style doesn't place itself |
-| `buttons.pills` | `false` or array | the menu's set | the row of pill buttons at the bottom. `false` hides it. An array (at most 12) of `{ "action": ..., "label": ... }` sets which pills are shown and their words (`label` empty: the menu's word). An empty array shows the menu's set |
+| `buttons.pills` | bool or array | the menu's set | the row of pill buttons at the bottom. `false` (or an empty array `[]`) hides it. An array (at most 12) of `{ "action": ..., "label": ... }` sets which pills are shown and their words (`label` empty: the menu's word) |
 | `buttons.startHint` | bool | `false` | a "Start" pill at the bottom right |
 | `buttons.row` | object | none | a centred row of round icon buttons: `y` (560), `gap` (100, between their middles), `items` (an array of action names, at most 10) |
 | `buttons.items` | array | none | buttons placed anywhere (at most 16), below |
@@ -309,21 +346,22 @@ The actions:
 
 | action | pad button | does | pills | row | items |
 |---|---|---|---|---|---|
-| `play` | A | start the selected game | yes | | yes |
+| `play` | A | start the selected game | yes | yes | yes |
 | `flip` | X | turn the selected case round | yes | yes | yes |
-| `options` | Y | the game's options (a folder or homebrew: its views and folders) | yes | yes | yes |
+| `options` | Y | the game's options (a homebrew program: its views and folders) | yes | yes | yes |
 | `start_settings` | ZR | the screen before a start through LayeredFS | yes | yes | yes |
-| `shelf` | L R | the next style in the cycle | yes | | yes |
-| `style` | L R | the same as `shelf` | | yes | yes |
+| `shelf` | L R | the next style in the cycle | yes | yes | yes |
+| `style` | L R | the same as `shelf` | yes | yes | yes |
 | `settings` | - | Settings | yes | yes | yes |
 | `transfer` | ZL | receive files from a computer | yes | yes | yes |
 | `exit` | + | leave the menu | yes | yes | yes |
-| `views` | V | the next view | yes | | yes |
-| `dump` | D | back up a game card | yes | | yes |
+| `views` | V | the next view | yes | yes | yes |
+| `dump` | D | back up a game card | yes | yes | yes |
+| `page_prev`, `page_next` | ZL / ZR on the games | a page back or on: in an arranged style a page, elsewhere a jump of several games, as ZL / ZR | | | yes |
+| `prev`, `next` | | one game back or on (in an arranged style: a page, as `page_prev` / `page_next`) | | | yes |
 
-Note the names: pills take `shelf`, the row takes `style`, and placed items take either.
-
-The menu's default pills are Play, Flip, Options, Start settings, Style, Views. The row's icons and size are the menu's.
+An action a pill or the row doesn't know is left out. The menu's default pills are Play, Flip, Options, Start settings,
+Style, Views. The row's icons and size are the menu's.
 
 Each entry of `buttons.items`:
 
@@ -335,10 +373,22 @@ Each entry of `buttons.items`:
 | `shape` | string | `"circle"` | `circle`, `rounded`, `square` |
 | `background` | colour | `#FFFFFF` | its fill |
 | `color` | colour | `#505050` | its icon's colour |
-| `icon` | string | none | one of the menu's icons: `gear`, `power`, `link`, `info`, `shelf`, `flip`, `check`, `search`, `refresh`, `back` |
+| `icon` | string | none | one of the menu's icons: `gear`, `power`, `link`, `info`, `shelf`, `flip`, `check`, `search`, `refresh`, `back`, `left`, `right`, `mail`, `play`, `user`, `warning` |
 | `file` | string | none | a picture of the style's folder, used instead of `icon` (inset 14% from the edge) |
+| `ring` | colour | none | a ring round it, of this colour |
+| `ringWidth` | number | `3` | the ring's width in pixels (0..20) |
+| `text` | string | none | words on it, in `color`: under the icon (or picture) when it has one, else in its middle. Placeholders work (`{time}`...) |
+| `textSize` | number | `16` | the words' size (8..64) |
 | `shadow` | bool | `true` | a soft shadow under it |
 | `hint` | bool | `true` | read but currently not drawn |
+
+A transparent `background` (`"#FFFFFF00"`) and `"shadow": false` give a bare icon, as the page arrows of Channels and
+Glass:
+
+```json
+{ "action": "page_next", "x": 1250, "y": 278, "size": 52, "background": "#FFFFFF00",
+  "color": "#3CB9E8", "icon": "right", "shadow": false }
+```
 
 All buttons respond to the pointer and to the pad: pressing the d-pad past the last game moves the focus onto the
 buttons drawn that way, and A presses the focused one.
@@ -371,18 +421,72 @@ A model is made of boxes (`parts`) or read from an OBJ file. See [Style models](
 | `models.<name>.materials` | object | none | OBJ material name to `"#RRGGBB"` or `"label"` |
 | `models.<name>.labelColor` | colour | `#E0E0E0` | the label's colour when the game has no picture |
 
+### Sounds and music
+
+A style on the card can bring its own sound effects and music, as WAV files in its folder. Built-in styles have neither:
+the menu's own effects are made by the menu itself (synthesized tones), and there is no default music.
+
+```json
+"sounds": { "move": "sfx/move.wav", "select": "sfx/select.wav", "back": "sfx/back.wav", "volume": 0.8 },
+"music": { "file": "music/theme.wav", "volume": 0.6, "loop": true }
+```
+
+| key | type | default | description |
+|---|---|---|---|
+| `sounds.<name>` | string | the menu's own | a WAV file of the style's folder, played in place of the menu's effect of that name (names below) |
+| `sounds.volume` | number | `1` | the style's effects' volume, 0..1 |
+| `music` | string or object | none | a WAV file of the style's folder, played while the style is in use. A string is the file; an object has the keys below |
+| `music.file` | string | none | the WAV file |
+| `music.volume` | number | `0.7` | 0..1 |
+| `music.loop` | bool | `true` | start again from the beginning at the end |
+
+| effect name | played when |
+|---|---|
+| `move` | the selection moves to another game or place, or to another row of a screen |
+| `focus` | the focus moves onto the on-screen buttons, or between them |
+| `select` | a question is answered (not with B) |
+| `start` | reserved: read, but not played by this version |
+| `back` | a screen closes back to the shelf |
+| `open` | a screen opens over the shelf (Settings, options...), or another screen opens from it |
+| `close` | a question is closed with B |
+| `page` | an arranged style's page turns, the view changes, or a folder opens or closes |
+| `style` | the style changes |
+| `carry` | a game is picked up to be moved (A held) |
+| `drop` | a carried game is put down |
+| `error` | an error notice, or a question that warns |
+| `ask` | a question is asked |
+| `toggle` | left / right on a screen's row |
+
+One sound at a time per change: when several things change at once, the first that fits in this order is played: `ask` /
+`error`, `open` / `back`, `select` / `close`, `style`, `page`, `carry` / `drop`, `move`, `focus`, `toggle`. An effect the
+style doesn't name keeps the menu's own sound.
+
+- **Format:** WAV only. 16-bit or 8-bit PCM, or IMA ADPCM (the Microsoft format, code 0x11). Mono or stereo. 8000 to
+  192000 Hz; 48000 Hz plays as it is, other rates are resampled.
+- **Effects** are read whole into memory, at most 10 seconds each (a longer file is cut).
+- **Music** is streamed from the card while it plays, so its length doesn't matter. It starts when the style is put in
+  use and stops when another style (without that music) is.
+- A file that can't be read is left out, and the reason is written to `/nx2-flow/style-log.txt`.
+- The user's **Settings > Sounds** and **Settings > Music** levels (Off, Low, Medium, High) are applied on top of the
+  style's `volume`. Music is off when Settings > Music is Off.
+
+See the [Style files guide](Style-files-guide#sounds-and-music) for sizes and how to convert files.
+
 ### Folders, arranged pages and endless shelves
 
 - **`endless`** wraps the shelf round. It needs the user's Settings > Endless shelf on, and only applies to left and
-  right. Set `"endless": false` for grids and lists.
+  right. It is off by default in grid and arranged styles; set `"endless": false` for vertical lists too.
 - **`folders`**: the views' folders (Settings > Views and folders) appear as items only in styles with `"folders": true`
   **and** either `"navigation": {"type": "grid"}` or `"arrange"`. Elsewhere, games in folders are listed normally.
-  A folder item's `{kind}` is `Folder: N things`; A opens it, B goes back out.
+  A folder item's `{kind}` is `Folder: N things`; A opens it, B goes back out. Its picture is
+  `/nx2-flow/folders/<name>.png` or `.jpg` when there is one (see [Views and folders](Views-and-folders#a-folders-picture)).
 - **`arrange`**: the games sit on pages of `columns` × `rows` places, with empty places, and an empty page always at the
   end. Hold **A** half a second on a game to pick it up, move, then **A** to put it down (swapping with the game there)
   or **B** to cancel. ZL / ZR change page. The places are saved in `/nx2-flow/arrange/<style id>@<view>.txt`, one line
   per game: `<place>\t<game's path>`. Games not listed fill the first empty places. The layout gets `ctx.slots` and
   the related fields (see [Style layout.js](Style-layout-js#arranged-styles)).
+- **`arrange` with `"folders": true`**: **A** on an empty place makes a new folder there (its name is asked at once),
+  and a carried game put down on a folder goes into it.
 
 ### What is drawn, in order
 
@@ -432,10 +536,10 @@ A model is made of boxes (`parts`) or read from an OBJ file. See [Style models](
 | `spotlight` | one large case, the rest small along the floor | native in software |
 | `bookshelf` | a row of spines; the selected game lifted out and turned | native in software |
 | `pile` | cases lying in a pile; the selected one stood up beside it | native in software |
-| `channels` | a white grid of rounded frames on pages, a clock under them | arranged, folders |
+| `channels` | wide framed "channels", four by three on pages, page arrows at the sides; a curved bar below with the clock and date, two big round buttons (Settings, Receive) and small ones. Inspired by a well-known home console's menu of 2006 | arranged, folders |
 | `waves` | a vertical list over a waving ribbon of light | vertical |
 | `tiles` | square tiles in a row over the selected game's picture | line |
-| `glass` | glossy tiles in glass frames over bubbles | arranged, folders |
+| `glass` | tiles with white glassy edges, five by three, on a faint moving grid; a white top bar with the selected game's name, the time and the battery, and a row of 8 round buttons below. Inspired by a well-known console's menu of 2012 | arranged, folders |
 | `pastel` | tiles in white frames, its own panels and side buttons | arranged, folders |
 | `home` | a row of square tiles, round buttons under them, time and battery at the top | line |
 | `list` | one game a line: icon, name, publisher and version | vertical |
@@ -446,6 +550,7 @@ A model is made of boxes (`parts`) or read from an OBJ file. See [Style models](
 | `cartridges` | 8-bit cartridges (a box model) in a grid, pixel font, blinking text | grid |
 | `pixel-list` | a pixel-font list in white on blue, with scanlines | vertical |
 | `super` | wide 16-bit cartridges (a box model) over a moving checkerboard | line |
+| `boxes` | near-square boxes five across, scrolling down with no pages: in each, the picture, then the name, publisher, version and kind | grid, folders |
 
 The sources are in the repository under `menu/styles/<id>/`, and any of them can be copied to the card with **X**.
 
@@ -461,8 +566,11 @@ The sources are in the repository under `menu/styles/<id>/`, and any of them can
 | cursor picture | longer side at most 256 px |
 | picture formats | PNG, JPEG, GIF |
 | background layers / panels / texts / placed buttons / row buttons / pills | 32 / 32 / 16 / 16 / 10 / 12 |
+| particles, bubbles, shapes (`count`) | 400 per layer |
 | models / boxes per model / OBJ faces | 32 / 200 / 20000 |
-| `layout(ctx)` | 40 ms per frame, 400 items, 32 MB of JavaScript memory |
+| `layout(ctx)` | 40 ms per frame (3 slow frames in a row forgiven), 400 items, 12 label fields an item, 32 MB of JavaScript memory |
+| `layout.js` loading | 500 ms |
+| sounds | WAV (PCM 16/8-bit or IMA ADPCM), mono or stereo, 8000..192000 Hz; an effect at most 10 s; music streamed, any length |
 
 Decoded pictures take 4 bytes per pixel in memory (a 1920 × 1080 background is about 8 MB, and every GIF frame counts),
 so prefer a few modest pictures.

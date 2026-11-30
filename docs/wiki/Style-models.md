@@ -33,7 +33,7 @@ See [[Styles]] for style.json and [Style layout.js](Style-layout-js) for the lay
 |---|---|---|---|
 | `parts` | array | none | boxes, at most 200 per model (below) |
 | `file` | string | none | an OBJ file in the style's folder (below). Only for styles on the card, not built-ins |
-| `materials` | object | none | for `file`: OBJ material name to a colour `"#RRGGBB"` or `"label"` |
+| `materials` | object | none | for `file`: OBJ material name to a colour (any style.json colour form) or `"label"` |
 | `labelColor` | colour | `#E0E0E0` | the label's colour when the game has no picture to show |
 
 A style can have up to 32 models. `parts` and `file` can be combined in one model: the boxes are added first.
@@ -63,7 +63,7 @@ Each part is a box:
 
 | key | type | default | description |
 |---|---|---|---|
-| `box` | [x, y, z, w, h, d] | [0, 0, 0, 0.1, 0.1, 0.1] | the box's middle (x, y, z) and its size (w, h, d). Give all six numbers |
+| `box` | [x, y, z, w, h, d] | [0, 0, 0, 0.1, 0.1, 0.1] | the box's middle (x, y, z) and its size (w, h, d). A shorter array keeps the default for the numbers left out (`[0.2, 0, 0]` is a 0.1 cube at x 0.2) |
 | `color` | colour | `#B4B4B4` | its colour (any style.json colour form) |
 | `label` | string | none | the face that shows the game's picture: `front`, `back`, `left`, `right`, `top` or `bottom` |
 
@@ -209,8 +209,9 @@ Normals, `mtllib`, `.mtl` files, groups and smoothing are ignored: colours come 
   axes.
 - **Faces:** counter-clockwise as seen from outside (the usual OBJ order). Faces seen from behind are skipped, so flipped
   normals in the 3D program make holes.
-- **Colours:** `materials` maps a material name to `"#RRGGBB"` (only this form here) or `"label"`. A material called
-  `label` is a label without being listed. Other faces are grey (`#B4B4B4`).
+- **Colours:** `materials` maps a material name to a colour (`"#RRGGBB"`, `"#RGB"`, `"#RRGGBBAA"` or
+  `[r, g, b]`; alpha is ignored, models are opaque) or `"label"`. A material called `label` is a label without being
+  listed. Other faces are grey (`#B4B4B4`).
 - **Labels:** label faces show the game's picture by their `vt` coordinates (0,0 the picture's bottom-left, as in OBJ).
   A label face without `vt` shows a single pixel of the picture.
 - **Order:** OBJ triangles are sorted one by one (farthest first), with no depth buffer: keep the model simple and

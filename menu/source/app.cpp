@@ -2841,10 +2841,7 @@ void App::ChangeSetting(int row, int dir, bool press) {
     case kSetSounds:
     case kSetMusic: {
         int& level = row == kSetSounds ? sound_level : music_level;
-        level = std::clamp(level + (dir < 0 ? -1 : 1), 0, 3);
-        if (press && level == 3 && dir > 0) {
-            level = 0; // (A goes round)
-        }
+        level = press ? (level + 1) % 4 : std::clamp(level + (dir < 0 ? -1 : 1), 0, 3); // (A goes round)
         ApplySound();
         break;
     }
@@ -4155,7 +4152,8 @@ Request App::UpdateArranged(const Input& in) {
             carry = -1;
             a_armed = false;
             for (ViewDef::Folder& fo : views[view].folders) {
-                if (fo.name == folder && std::find(fo.members.begin(), fo.members.end(), path) == fo.members.end()) {
+                fo.members.erase(std::remove(fo.members.begin(), fo.members.end(), path), fo.members.end()); // (in one folder only)
+                if (fo.name == folder) {
                     fo.members.push_back(path);
                 }
             }
@@ -4211,7 +4209,7 @@ Request App::UpdateArranged(const Input& in) {
             }
             SaveArrangement();
             Notice("Folder made: hold A on a game, then let it go on the folder to put it in. Its picture: " +
-                   std::string{kFolderIcons} + "/" + FolderIconName(name) + ".png");
+                   std::string{kFolderIcons} + "/" + FolderIconName(name) + ".png or .jpg");
         }
         return {};
     }

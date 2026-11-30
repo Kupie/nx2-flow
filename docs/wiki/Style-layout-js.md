@@ -13,15 +13,16 @@ There is no DOM, no `console`, no file or network access, and no timers: the fun
   `layout`. Top-level variables keep their values between frames until the style is changed or the styles are read
   again (Y on the Styles screen), so you can keep your own state there.
 - `layout(ctx)` then runs each frame the shelf is drawn, with a budget of **40 ms**. A call that takes longer is stopped
-  (this also stops endless loops).
+  (this also stops endless loops). One slow frame is forgiven: the menu draws the previous frame's items again, up to 3
+  frames in a row. The 4th stopped call in a row counts as a failure (below).
 - The JavaScript memory limit is 32 MB and the stack 256 KB.
 - Built-in styles with a `"native"` key are drawn by the menu's own code in software mode, without running their
   `layout.js`. Your own styles always run it (see [Styles](Styles#software-and-gpu-drawing)).
 
 ### What happens on an error
 
-If loading fails, `layout` is missing, the call throws, the result isn't an array, or the 40 ms budget is exceeded, the
-menu:
+If loading fails, `layout` is missing, the call throws, the result isn't an array, or the 40 ms budget is exceeded 4
+frames in a row (or on the very first frame, when there is no earlier frame to reuse), the menu:
 
 1. appends `<name> (<id>): <error>` to `/nx2-flow/style-log.txt` (with the JavaScript stack, so the line is usually
    given);
@@ -83,6 +84,7 @@ outside `0..count-1` is dropped.
 | `plain` | bool | `false` | a plain card: no case rim, hinge or seams. Always plain when `cover.case` is false |
 | `radius` | number | `0.024` | corner roundness, as a share of the height (0..0.5) |
 | `art` | string | cover | `"icon"`: the face shows the game's icon (and its first letter when it has none) instead of its cover |
+| `crop` | bool | `false` | the picture keeps its own shape and fills the face: its middle is shown, the edges that don't fit are cut off (front face only; not for a whole-wrap cover). Without it, the picture is stretched to the face |
 | `gloss` | number | `0` | 0..1: a glassy shine over the top half of the face |
 | `outline` | bool | `false` | a pulsing ring round it (round its plate when it has one), in `cover.outline`'s colour |
 | `reflect` | bool | `true` | its reflection on the floor (when `cover.reflection` is on). Reflections mirror about `ctx.floor` |

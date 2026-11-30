@@ -58,7 +58,7 @@ top right). It stays on your computer, in the companion's own settings file.
 - **Install a style** from a `.zip` or a folder: it is copied to `/nx2-flow/styles/<id>/`. Remove the ones you installed.
 - A `preview.png` in a style's folder is the picture shown for it.
 
-How to make a style: [Styles](Styles).
+How to make a style: [Style files guide](Style-files-guide) and [Styles](Styles).
 
 ## Views and menu settings
 

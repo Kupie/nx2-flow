@@ -93,6 +93,10 @@ A cover is a picture named by the game's title id (16 hex digits):
 /nx2-flow/games/                   your games (another folder can be picked in Settings)
 /nx2-flow/covers/                  covers (covers/full/ for whole wraps, covers/ids.txt for GameTDB codes)
 /nx2-flow/styles/                  your own styles
+/nx2-flow/style-log.txt            why a style (or one of its sound files) failed
+/nx2-flow/folders/                 folders' pictures (<folder name>.png or .jpg, square)
+/nx2-flow/backgrounds/             games' own background pictures, for the styles that show them
+/nx2-flow/arrange/                 where games were placed by hand in the arranged styles
 /nx2-flow/cache/                   the menu's own: what it read of each file, and icons
 /nx2-flow/transfer.log             figures of large files received from a computer
 /nx2-flow/<title id>/              one folder per game: saved data, logs, mods, settings (game.cfg)

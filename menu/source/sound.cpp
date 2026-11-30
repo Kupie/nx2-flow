@@ -84,7 +84,7 @@ bool ReadHeader(std::FILE* f, Wav& w, std::string& why) {
     const bool pcm = w.format == 1 && (w.bits == 16 || w.bits == 8);
     const bool adpcm = w.format == 0x11 && w.bits == 4 && w.block > 0 && w.per_block > 1;
     if (!pcm && !adpcm) {
-        why = "a WAV file of a kind this doesn't play (16-bit PCM or IMA ADPCM only)";
+        why = "a WAV file of a kind this doesn't play (16- or 8-bit PCM, or IMA ADPCM, only)";
         return false;
     }
     if (w.channels < 1 || w.channels > 2 || w.rate < 8000 || w.rate > 192000) {

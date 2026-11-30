@@ -39,6 +39,14 @@ Some grid styles keep the games in places on pages, with empty places between th
 
 A short press of **A** starts the game. **ZL** and **ZR** go a page back or forward.
 
+In the arranged styles that show folders (Channels, Glass, Pastel):
+
+- **A** on an empty place makes a new folder there. Type its name at once.
+- Pick a game up (hold **A**), move onto a folder and press **A**: the game goes into the folder.
+
+See [Views and folders](Views-and-folders#making-a-folder-on-the-shelf), and for a folder's picture,
+[A folder's picture](Views-and-folders#a-folders-picture).
+
 ### The buttons on the screen
 
 Settings, Options, Start settings, Exit and the others have no button of the pad of their own. You reach them with the
@@ -84,8 +92,7 @@ The shelf says **No games here yet**, and where it looks for them. Put games in 
 | Swipe left or right | Moves the games with the finger. In an arranged style: a page. | Left or right. |
 | Swipe up or down | In a list or a grid: moves through the games. | Moves through the rows. |
 
-> [!CAUTION]
-> On a question, a tap anywhere is **A**, which is usually the yes. Read the question before you tap.
+On a question, only a tap on one of its buttons answers it. A tap anywhere else does nothing.
 
 ## Joy-Con 2 as a mouse
 
@@ -100,6 +107,7 @@ Slide a Joy-Con 2 on a table, as a mouse. A cursor shows on the screen.
 | Right click | Close the folder that is open, or stop moving a game. | Same as **B**. |
 | Wheel | Move through the games. | Up and down. |
 
+- On a question, a left click answers only on one of its buttons; a right click is **B**.
 - The cursor hides after 8 seconds without moving, or when you use the D-pad or A.
 - While the Joy-Con 2 is a mouse, its L, ZL, R and ZR are its clicks, not the pad's buttons.
 - The style decides the cursor: an arrow, or a hand.
@@ -200,11 +208,12 @@ Focus **Options** and press **A**.
 | Whole RomFS | *As the menu says*, *On* or *Off*. |
 | Advanced | Opens the advanced options, after a warning. |
 | View crash log / View last log | Shows `crash.txt` or `log.txt` on the console. Shown when the game has one. |
+| Views and folders | **A** opens the list of your views and of the folders of the view in use: **A** puts the game in or takes it out. See [Views and folders](Views-and-folders#putting-things-in-a-view-or-a-folder). |
 
 | Button | What it does |
 |---|---|
 | Left / Right | Change the row. |
-| **A** | Open (Saved data, Advanced, the log). |
+| **A** | Open (Saved data, Advanced, the log, Views and folders). |
 | **X** | Check file: checks the NUP file, that it is all there and what it holds. |
 | **B** | Back. |
 
