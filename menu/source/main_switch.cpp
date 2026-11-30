@@ -633,7 +633,11 @@ int main(int, char**) {
     int gpu_frames = 0;
     float fps = 60.0f;
 
-    hidInitializeTouchScreen();
+    // (the touch screen, when the system lets this program have it: libnx's own call ends the program when it doesn't)
+    const bool touch_ready = [] {
+        const u64 aruid = appletGetAppletResourceUserId();
+        return R_SUCCEEDED(serviceDispatchIn(hidGetServiceSession(), 11, aruid, .in_send_pid = true)); // (ActivateTouchScreen)
+    }();
     // (a Joy-Con 2 slid on a table: the menu's pointer)
     PadPointer pointer{};
     const bool pointer_ready = R_SUCCEEDED(padPointerInitialize(&pointer, kPanelW, kPanelH));
@@ -666,7 +670,7 @@ int main(int, char**) {
         in.hold_a = held & HidNpadButton_A;
         in.lstick = pressed & HidNpadButton_StickL;
         HidTouchScreenState touch{};
-        if (hidGetTouchScreenStates(&touch, 1) && touch.count > 0) {
+        if (touch_ready && hidGetTouchScreenStates(&touch, 1) && touch.count > 0) {
             in.touch = true;
             in.tx = static_cast<int>(touch.touches[0].x);
             in.ty = static_cast<int>(touch.touches[0].y);

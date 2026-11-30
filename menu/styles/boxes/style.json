@@ -1,0 +1,51 @@
+{
+  "folders": true,
+  "name": "Boxes",
+  "author": "nx2-flow",
+  "description": "A grid of near-square boxes, five across, going down without pages: in each, the game's picture and under it its name, maker, version and what it is.",
+  "endless": false,
+  "navigation": {
+    "type": "grid",
+    "columns": 5
+  },
+  "theme": "light",
+  "colors": {
+    "background": "#EEF0F3",
+    "text": "#2C3138",
+    "textDim": "#6E7680",
+    "accent": "#3D7BFA",
+    "surface": "#FFFFFF",
+    "surfaceHi": "#FFFFFF",
+    "badge": "#DDE2E8",
+    "line": "#D0D6DD",
+    "hintBar": "#E3E7EC"
+  },
+  "background": [
+    {
+      "type": "gradient",
+      "top": "#F6F7F9",
+      "bottom": "#E3E7EC",
+      "from": 0,
+      "to": 1
+    },
+    {
+      "type": "grid",
+      "color": "#E6E9ED",
+      "size": 48,
+      "line": 1
+    }
+  ],
+  "cover": {
+    "reflection": false,
+    "float": false,
+    "case": false,
+    "outline": "#3D7BFA"
+  },
+  "text": {
+    "header": true,
+    "host": false,
+    "counter": true,
+    "title": false,
+    "subtitle": false
+  }
+}
