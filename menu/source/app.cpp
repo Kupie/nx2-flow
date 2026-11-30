@@ -114,7 +114,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
-                  kSetRenderer, kSetFps };
+                  kSetRenderer, kSetFps, kSetEndless };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -288,6 +288,7 @@ void App::LoadSettings() {
         renderer = "auto";
     }
     show_fps = Value(cfg, "fps") == "on";
+    endless = Value(cfg, "endless") != "off";
     covers_shown = Value(cfg, "covers") != "hidden";
     cases = Value(cfg, "cases") != "off";
     light = Value(cfg, "theme") == "light";
@@ -306,6 +307,7 @@ void App::SaveSettings() {
     cfg["whole"] = whole_romfs ? "on" : "off";
     cfg["renderer"] = renderer;
     cfg["fps"] = show_fps ? "on" : "off";
+    cfg["endless"] = endless ? "on" : "off";
     cfg["style"] = ShelfStyleName(static_cast<ShelfStyle>(style));
     cfg["covers"] = covers_shown ? "shown" : "hidden";
     cfg["cases"] = cases ? "on" : "off";
@@ -344,8 +346,14 @@ void App::Rescan() {
         }
     }
     position = static_cast<float>(selected);
+    lap = 0;
     flipped = false;
     flip = 0.0f;
+}
+
+bool App::ShelfLoops() const {
+    // (endless where the games run from side to side; not a pile, whose games go under the floor)
+    return endless && games.size() > 1 && static_cast<ShelfStyle>(style) != ShelfStyle::Pile;
 }
 
 void App::Notice(std::string text, bool error) {
@@ -382,7 +390,13 @@ void App::SetRenderer(bool on_gpu, const std::string& why_not) {
 Request App::Update(const Input& in, float dt) {
     time += dt;
     const float ease = std::min(1.0f, dt * 11.0f);
-    position += (static_cast<float>(selected) - position) * ease;
+    if (!ShelfLoops() && lap != 0) {
+        // (no longer endless: back to the games' own places, at once)
+        lap = 0;
+        position = static_cast<float>(selected);
+    }
+    const float target = static_cast<float>(selected + lap * static_cast<int>(games.size()));
+    position += (target - position) * ease;
     flip += ((flipped ? 1.0f : 0.0f) - flip) * std::min(1.0f, dt * 9.0f);
     if (notice_left > 0.0f) {
         notice_left -= dt;
@@ -491,9 +505,17 @@ Request App::UpdateShelf(const Input& in) {
     if (in.left && selected > 0) {
         --selected;
         flipped = false;
+    } else if (in.left && ShelfLoops()) {
+        selected = count - 1; // (endless: the last game comes next, on the left)
+        --lap;
+        flipped = false;
     }
     if (in.right && selected < count - 1) {
         ++selected;
+        flipped = false;
+    } else if (in.right && ShelfLoops()) {
+        selected = 0;
+        ++lap;
         flipped = false;
     }
     if (in.l || in.r) {
@@ -877,6 +899,7 @@ void App::FinishUnpack(const Extract::Progress& p) {
         if (games[k].path == made) {
             selected = static_cast<int>(k);
             position = static_cast<float>(selected);
+            lap = 0;
         }
     }
     Notice(removed ? "Unpacked. A starts it through LayeredFS." : "Unpacked; the file couldn't all be deleted: delete it by hand.", !removed);
@@ -2022,6 +2045,10 @@ std::vector<App::Row> App::SettingsRows() {
     renderer_help += gpu_now ? "the GPU." : "software" + (gpu_why_not.empty() ? std::string{"."} : " (" + gpu_why_not + ").");
     rows.push_back({"Renderer", renderer_name + (gpu_now ? "  (GPU now)" : "  (software now)"), renderer_help, true});
     rows.push_back({"Show frame rate", show_fps ? "On" : "Off", "How many frames a second the menu draws, in a corner.", true});
+    rows.push_back({"Endless shelf", endless ? "On" : "Off",
+                    "On: past the last game the first comes again, and the shelf goes round without end. Not in the styles "
+                    "where that makes no sense (a pile).",
+                    true});
     return rows;
 }
 
@@ -2099,6 +2126,9 @@ void App::ChangeSetting(int row, int dir, bool press) {
     }
     case kSetFps:
         show_fps = !show_fps;
+        break;
+    case kSetEndless:
+        endless = !endless;
         break;
     case kSetRescan:
         if (press) {
@@ -2333,6 +2363,7 @@ void App::DrawShelfScreen(Canvas& c) {
     shelf.h = H - 58 - 164;
     shelf.style = static_cast<ShelfStyle>(style);
     shelf.position = position;
+    shelf.loop = ShelfLoops();
     shelf.count = count;
     shelf.flip = flip;
     shelf.time = time;

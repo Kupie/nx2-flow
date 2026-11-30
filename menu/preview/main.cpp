@@ -242,6 +242,12 @@ int main(int argc, char** argv) {
     run.Press(Key('Z'), 30);
     run.Shot("01b-start-settings");
     run.Press(Key('b'), 30);
+    // the endless shelf: left past the first game, the last ones come on that side; then back
+    run.Press(Key('L'), 4, 30);
+    run.Press({}, 60);
+    run.Shot("01c-endless-left");
+    run.Press(Key('R'), 4, 30);
+    run.Press({}, 60);
     run.Press(Key('x'));
     run.Shot("02-flipped");
     run.Press(Key('x'));

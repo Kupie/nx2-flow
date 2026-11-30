@@ -171,6 +171,9 @@ private:
     bool gpu_now{};
     std::string gpu_why_not;
     bool show_fps{};
+    bool endless{true}; // menu.cfg's "endless": the shelf goes round
+    int lap{};          // (an endless shelf: how many times it went round, either way; position is then past the games' own places)
+    bool ShelfLoops() const;
     float frame_rate{};
     std::string games_folder{kDefaultGames};
     int style{};

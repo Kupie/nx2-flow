@@ -906,7 +906,13 @@ struct ShelfView {
     float spin_pitch{};
     float look_scale{1.0f};     // Forward: nearer or farther (ZL / ZR).
     float look_x{}, look_y{};   // Forward: the view moved sideways and up or down, pixels.
+    bool loop{}; // Endless: past the last game the first comes again (position then runs on past count, either way).
 };
+
+/// The game a place on an endless shelf shows (a place's index runs on past either end).
+inline int ShelfIndex(const ShelfView& v, int place) {
+    return v.loop && v.count > 0 ? ((place % v.count) + v.count) % v.count : place;
+}
 
 inline float ShelfCaseHeight(const ShelfView& v) {
     return std::min(v.h * 0.58f, v.w * 0.40f / kCaseAspect * 1.6f);
@@ -1062,7 +1068,7 @@ inline void DrawShelfCases(Canvas& c, Font& font, const ShelfView& v,
     const bool gpu = GpuFor(c) != nullptr;
     const int reach = v.style == ShelfStyle::Bookshelf ? 26 : pile ? (gpu ? 14 : 9) : (gpu ? 7 : 3);
     const auto draw = [&](int index, bool mirror) {
-        if (index < 0 || index >= v.count) {
+        if (!v.loop && (index < 0 || index >= v.count)) {
             return;
         }
         const bool selected = index == centre;
@@ -1076,7 +1082,7 @@ inline void DrawShelfCases(Canvas& c, Font& font, const ShelfView& v,
         if (p.cx < v.x - p.h || p.cx > v.x + v.w + p.h) {
             return;
         }
-        const ShelfItem item = get(index);
+        const ShelfItem item = get(ShelfIndex(v, index));
         if (mirror) {
             DrawCase3D(c, font, item, p, shade_to, false, floor);
         } else {
@@ -1145,7 +1151,7 @@ inline void DrawShelf(Canvas& c, Font& font, const ShelfView& v,
         const float gap = p.lift + bob;
         const bool left_side = d < 0;
 
-        const ShelfItem item = get(index);
+        const ShelfItem item = get(ShelfIndex(v, index));
         const bool selected = index == centre;
         const float turn = selected ? v.flip : 0.0f;
         const bool show_back = turn > 0.5f;
@@ -1295,15 +1301,15 @@ inline void DrawShelf(Canvas& c, Font& font, const ShelfView& v,
 
     // Far to near, so nearer covers overlap the ones behind; the selected one goes last.
     for (int k = reach; k >= 1; --k) {
-        if (centre - k >= 0) {
+        if (v.loop || centre - k >= 0) {
             draw_one(centre - k);
         }
-        if (centre + k < v.count) {
+        if (v.loop || centre + k < v.count) {
             draw_one(centre + k);
         }
     }
     DimShelf(c, v, shade_to);
-    if (centre >= 0 && centre < v.count) {
+    if (v.loop || (centre >= 0 && centre < v.count)) {
         draw_one(centre);
     }
 }
