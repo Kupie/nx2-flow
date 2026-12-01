@@ -44,6 +44,7 @@ extern u32 nx2_game_cfg_mb;
 // What the game was told of at this start and why (0 the loader's own figure, 1 game.cfg, 2 learned, 3 <folder>/told): written
 // to <folder>/told-last for the menu. Learned: <folder>/told-learned, written by the watcher when a game stands still at its start.
 extern u32 nx2_told_mb, nx2_told_from;
+extern u32 nx2_told_learn;  // game.cfg's memory_learn=on: what a start that stood still learned is used (off by default)
 extern u32 nx2_shown;  // pictures the game has shown (nvnwatch.c)
 void nx2_told_ran_short(u32 rc);  // a mapping refused for lack of memory (svc.c)
 extern u32 nx2_game_mb, nx2_game_room_mb, nx2_game_apart_mb, nx2_game_fixed_mb, nx2_game_auto_heaps, nx2_game_remote_mb, nx2_game_sysres_kb;

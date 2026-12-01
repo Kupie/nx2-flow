@@ -667,11 +667,16 @@ void __libnx_exception_handler(ThreadExceptionDump *ctx) {
 // Where the game's main thread is, said every few seconds for its first minutes: a game that shows nothing and makes no system call
 // leaves no other trace (A game, a black screen and a log that ends at its initializers; 2026-11-22). The main
 // thread is stopped for the look, as the kernel asks.
-u32 nx2_told_mb, nx2_told_from, nx2_shown;
+u32 nx2_told_mb, nx2_told_from, nx2_shown, nx2_told_learn;
 // A game that checks at its start for more memory than it is told of stands still there, in a loop of its own, with no picture
 // shown (one Switch 2 Edition: at the same place for minutes, 2026-11-30). Seen so, the next start is told of more: 8992, the
 // console's own figure, then 9600. Only for a figure the loader chose: one set by hand is left as it is.
 static void still_learned(const char *m, u64 o) {
+    if (!nx2_told_learn) {
+        nx2_log("[watch] the main thread stands still at %s+%x with no picture shown, told of %u MB (a game's Advanced options > Learn the "
+                "memory would tell it more at the next start)\n", m, o, (u64)nx2_told_mb);
+        return;
+    }
     if (nx2_told_from == 1 || nx2_told_from == 3) {
         nx2_log("[watch] the main thread stands still at %s+%x with no picture shown; the memory told (%u MB) was set by hand: left so\n", m, o, (u64)nx2_told_mb);
         return;

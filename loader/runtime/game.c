@@ -1790,7 +1790,12 @@ int nx2_game_open(const char *path) {
             nx2_log("[game] main.npdm asks for 0 MB system resource: giving the game all free heap (slack 64 MB)\n");
         }
     }
-    if (!nx2_game_cfg_mb) {  // (<folder>/told-learned: what an earlier start, which stood still with less, left for this one)
+    {  // game.cfg's "memory_learn": on, a start that stands still with no picture leaves more for the next (loader.c)
+        char learn[8];
+        setting("memory_learn", learn, sizeof learn);
+        nx2_told_learn = !strcmp(learn, "on");
+    }
+    if (!nx2_game_cfg_mb && nx2_told_learn) {  // (<folder>/told-learned: what an earlier start, which stood still with less, left for this one)
         FILE *l = fopen(NX2_F("told-learned"), "rb");
         unsigned mb = 0;
         if (l) {

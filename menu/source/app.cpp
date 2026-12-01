@@ -116,7 +116,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
     return game.Folder() + (set.empty() ? "/mods" : "/modsets/" + set);
 }
 
-enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
+enum AdvancedRow { kAdvancedMemory, kAdvancedRoom, kAdvancedLearn };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
                   kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels };
 
@@ -2454,8 +2454,8 @@ std::vector<App::Row> App::AdvancedRows() {
     rows.push_back({"Memory the game is told of", shown,
                     "How much memory the game believes the console has, from " + std::to_string(kMemoryLow) + " to " +
                         std::to_string(kMemoryHigh) + " MB, told as set even past what the console has (some games only check it at their start). "
-                        "Automatic: the loader decides, and a game that stands still at its start with less is told of 8992 MB the next time "
-                        "(\"learned\"). \"Ran short\": the last start ran out of the memory there really is; a lower figure may help. "
+                        "Automatic: the loader decides (and, with Learn the memory on, a game that stands still at its start with less is told "
+                        "of 8992 MB the next time: \"learned\"). \"Ran short\": the last start ran out of the memory there really is; a lower figure may help. "
                         "X puts it back to automatic and forgets what was learned.",
                     true});
     const std::string room = Value(game_cfg, "room");
@@ -2463,10 +2463,27 @@ std::vector<App::Row> App::AdvancedRows() {
                     "Memory kept out of the game's reach for the loader's own work, from " + std::to_string(kRoomLow) + " to " +
                         std::to_string(kRoomHigh) + " MB. X puts it back to automatic.",
                     true});
+    rows.push_back({"Learn the memory", Value(game_cfg, "memory_learn") == "on" ? "On" : "Off",
+                    "On: a start that stands still with nothing on screen is told of more memory the next time (8992 MB, then 9600), for "
+                    "a game that checks it at its start. Off (the default): Automatic is the loader's figure only. Turned off, what was "
+                    "learned is forgotten.",
+                    true});
     return rows;
 }
 
 void App::ChangeAdvanced(int row, int dir) {
+    if (row == kAdvancedLearn) {
+        // (off by default: on, a start that stands still with no picture is told of more memory the next time)
+        const bool on = Value(game_cfg, "memory_learn") == "on";
+        game_cfg["memory_learn"] = on ? "" : "on";
+        if (on) {
+            if (const Game* game = Selected()) {
+                std::remove(OnCard(game->Folder() + "/told-learned").c_str());
+            }
+        }
+        WriteGameCfg();
+        return;
+    }
     const char* key = row == kAdvancedMemory ? "memory" : "room";
     const std::string now = Value(game_cfg, key);
     if (dir == 0) {
@@ -2511,7 +2528,7 @@ void App::UpdateAdvanced(const Input& in) {
     if (in.up && advanced_cursor > 0) {
         --advanced_cursor;
     }
-    if (in.down && advanced_cursor < 1) {
+    if (in.down && advanced_cursor < 2) {
         ++advanced_cursor;
     }
     if (in.left) {
