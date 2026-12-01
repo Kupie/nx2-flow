@@ -23,6 +23,7 @@
 
 #include <switch.h>
 
+#include "lz4b.h"
 #include "zstd.h"
 
 namespace Extract {
@@ -539,6 +540,68 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
         ZSTD_freeDStream(z);
         if (!ok) {
             return false;
+        }
+    } else if (f.codec == 2) {
+        if (f.size > 0) {
+            u8 hdr[16];
+            if (!r.ReadAt(f.at, hdr, sizeof hdr)) {
+                error = name + " can't be read from the container";
+                return false;
+            }
+            u32 shift = 0, num_blocks = 0;
+            if (nx2_lz4b_parse_header(hdr, f.kept, f.size, &shift, &num_blocks) != 0) {
+                error = name + " can't be unpacked: damaged LZ4B header";
+                return false;
+            }
+            const u64 bsize = u64{1} << shift;
+            const u64 table_end = 16ull + (static_cast<u64>(num_blocks) + 1ull) * 8ull;
+            std::vector<u8> raw_offs(257 * 8);
+            for (u32 base = 0; base < num_blocks; base += 256u) {
+                const u32 batch = std::min<u32>(256u, num_blocks - base);
+                if (!r.ReadAt(f.at + 16ull + static_cast<u64>(base) * 8ull, raw_offs.data(), (static_cast<u64>(batch) + 1ull) * 8ull)) {
+                    error = name + " can't be read from the container";
+                    return false;
+                }
+                for (u32 j = 0; j < batch; ++j) {
+                    if (g_cancel) {
+                        error = "stopped";
+                        return false;
+                    }
+                    const u64 blk_off = Rd64(raw_offs.data() + static_cast<std::size_t>(j) * 8u);
+                    const u64 blk_end = Rd64(raw_offs.data() + static_cast<std::size_t>(j + 1u) * 8u);
+                    const u64 raw_len = std::min<u64>(bsize, f.size - got);
+                    if (blk_off < table_end || blk_end < blk_off || blk_end > f.kept) {
+                        error = name + " can't be unpacked: damaged LZ4B table";
+                        return false;
+                    }
+                    const u64 blk_len = blk_end - blk_off;
+                    if (blk_len == 0 || blk_len > raw_len) {
+                        error = name + " can't be unpacked: invalid LZ4B block size";
+                        return false;
+                    }
+                    if (blk_len == raw_len) {
+                        if (!r.ReadAt(f.at + blk_off, plain.data(), static_cast<std::size_t>(raw_len))) {
+                            error = name + " can't be read from the container";
+                            return false;
+                        }
+                    } else {
+                        if (!r.ReadAt(f.at + blk_off, in.data(), static_cast<std::size_t>(blk_len))) {
+                            error = name + " can't be read from the container";
+                            return false;
+                        }
+                        if (nx2_lz4_decompress_safe(in.data(), static_cast<std::size_t>(blk_len), plain.data(), static_cast<std::size_t>(raw_len)) != 0) {
+                            error = name + " can't be unpacked: damaged LZ4B block";
+                            return false;
+                        }
+                    }
+                    sha256ContextUpdate(&sha, plain.data(), static_cast<std::size_t>(raw_len));
+                    if (!out.Write(plain.data(), static_cast<std::size_t>(raw_len))) {
+                        error = name + " couldn't be written (is the card full?)";
+                        return false;
+                    }
+                    got += raw_len;
+                }
+            }
         }
     } else {
         error = name + " is kept in a way this doesn't read";

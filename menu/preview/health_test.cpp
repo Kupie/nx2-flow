@@ -55,7 +55,7 @@ struct FakeFile {
     std::uint64_t unpacked_size{};
     std::uint64_t at{};
     std::uint64_t kept_size{};
-    std::uint8_t codec{}; // 0=raw, 1=zstd
+    std::uint8_t codec{}; // 0=raw, 1=zstd, 2=lz4b
 };
 
 /// Builds a synthetic NUP v1 image in memory matching loader/runtime/game.c's exact binary layout.
@@ -399,10 +399,22 @@ void TestOversizedZstdAndBoundary(const std::filesystem::path& dir) {
 }
 
 void TestCodecsAndPackages(const std::filesystem::path& dir) {
-    // 1. Unknown codec (codec == 2) -> Error.
+    // 1. Streaming LZ4B codec (codec == 2) -> Ok even for multi-GB files (no oversized zstd warning).
+    {
+        const auto p = dir / "lz4b_ok.nup";
+        WriteBytes(p, BuildNup({FakePkg{}}, {{"big_bundle.dat", 4ull << 30, 4096, 1024, 2}}));
+        const Nup::HealthReport r = Nup::CheckHealth(p.string());
+        Check(r.status == Nup::HealthStatus::Ok, "large LZ4B codec == 2 is Ok");
+        Check(r.lz4b_files == 1, "lz4b_files count is 1");
+        Check(r.lz4b_packed_bytes == 1024, "lz4b_packed_bytes tracked");
+        Check(r.lz4b_unpacked_bytes == (4ull << 30), "lz4b_unpacked_bytes tracked");
+        Check(r.oversized_zstd_files == 0, "LZ4B does not trigger oversized zstd warning");
+        Check(r.unknown_codec_files == 0, "LZ4B is not unknown codec");
+    }
+    // 2. Unknown codec (codec == 3) -> Error.
     {
         const auto p = dir / "bad_codec.nup";
-        WriteBytes(p, BuildNup({FakePkg{}}, {{"mystery.dat", 1024, 4096, 512, 2}}));
+        WriteBytes(p, BuildNup({FakePkg{}}, {{"mystery.dat", 1024, 4096, 512, 3}}));
         const Nup::HealthReport r = Nup::CheckHealth(p.string());
         Check(r.status == Nup::HealthStatus::Error, "unknown codec is Error");
         Check(r.unknown_codec_files == 1, "unknown codec count is 1");

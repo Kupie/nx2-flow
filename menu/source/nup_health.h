@@ -48,9 +48,12 @@ struct HealthReport {
     // Compression and memory footprint diagnostics.
     std::uint64_t raw_files{};
     std::uint64_t zstd_files{};
+    std::uint64_t lz4b_files{};
     std::uint64_t unknown_codec_files{};
     std::uint64_t zstd_packed_bytes{};
     std::uint64_t zstd_unpacked_bytes{};
+    std::uint64_t lz4b_packed_bytes{};
+    std::uint64_t lz4b_unpacked_bytes{};
     std::uint64_t oversized_zstd_files{}; // codec == 1 && unpacked size > zstd_warn_bytes.
     std::uint64_t largest_zstd_unpacked{};
     std::uint64_t largest_zstd_packed{};
