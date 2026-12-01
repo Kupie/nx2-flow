@@ -315,14 +315,31 @@ int main(int argc, char **argv) {
                 if (fit < most) most = fit;
             }
 #endif
+#ifdef NX2_LOADER
+            if (nx2_game_cfg_mb && most < ((u64)nx2_game_cfg_mb << 20)) {  // (game.cfg's "memory", or the menu's: what was asked)
+                nx2_log("[nx2] game.cfg's %u MB told as they are, though %u MB are there to give\n", (u64)nx2_game_cfg_mb, most >> 20);
+                most = (u64)nx2_game_cfg_mb << 20;
+            }
+#endif
             {  // (<folder>/told: the game is told of this many MB, whatever there is. A try, for a game that sizes itself by it.)
                 FILE *t = fopen(NX2_F("told"), "rb");
                 if (t) {
                     unsigned long long mb = 0;
-                    if (fscanf(t, "%llu", &mb) == 1 && mb >= 512) most = mb << 20;
+                    if (fscanf(t, "%llu", &mb) == 1 && mb >= 512) most = mb << 20, nx2_told_from = 3;
                     fclose(t);
                 }
             }
+            nx2_told_mb = (u32)(most >> 20);
+#ifdef NX2_LOADER
+            {  // (<folder>/told-last: what this start told the game, and why; the menu shows it)
+                static const char *const why[] = {"automatic", "game.cfg", "learned", "told"};
+                FILE *l = fopen(NX2_F("told-last"), "wb");
+                if (l) {
+                    fprintf(l, "mb=%u\nfrom=%s\n", nx2_told_mb, why[nx2_told_from & 3]);
+                    fclose(l);
+                }
+            }
+#endif
             nx2_heap_live(heap_at, heap_host, most);
             nx2_log("[nx2] the game is told of %u MB (%u MB of them address space it keeps apart from its heap): its heap, when it asks for one, is the kernel's own, after the host's part\n",
                     most >> 20, apart >> 20);
