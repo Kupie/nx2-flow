@@ -1,4 +1,4 @@
-// From nx2-layered (MIT; layered/lfs_core.h of its development, 00da69e), shared with it: changes made here go there too, and
+// From nx2-layered (MIT; layered/lfs_core.h of its development, f8adf81), shared with it: changes made here go there too, and
 // back. nx2-flow's one change: swap_out_dir, swap_out with the slot's folder given whole (nx2-flow keeps a game's saves in its
 // own folder).
 //
@@ -259,21 +259,73 @@ static int mods_out(const char *home, const char *at) {
 }
 // Whether kaiHEN's HEN on the card is the nx2 fork's that reads nx2.ini (sdmc:/kaihen/contents/<id>/nx2.ini: where the title's
 // RomFS image and mod folders are, so that they needn't be moved in): its file has that name in it. Read once.
+// One block of LZ4 (an NSO's segment), into out; how many bytes it made, 0 when it isn't one that fits.
+static size_t lz4_block(const unsigned char *in, size_t in_size, unsigned char *out, size_t out_size) {
+    size_t i = 0, o = 0;
+    while (i < in_size) {
+        const unsigned token = in[i++];
+        size_t n = token >> 4;
+        if (n == 15) {
+            unsigned char more;
+            do {
+                if (i >= in_size) return 0;
+                more = in[i++], n += more;
+            } while (more == 255);
+        }
+        if (n > in_size - i || n > out_size - o) return 0;
+        memcpy(out + o, in + i, n), i += n, o += n;
+        if (i >= in_size) break;  // (the last literals: no match follows them)
+        if (in_size - i < 2) return 0;
+        const size_t back = (size_t)in[i] | (size_t)in[i + 1] << 8;
+        i += 2;
+        size_t m = token & 15;
+        if (m == 15) {
+            unsigned char more;
+            do {
+                if (i >= in_size) return 0;
+                more = in[i++], m += more;
+            } while (more == 255);
+        }
+        m += 4;
+        if (!back || back > o || m > out_size - o) return 0;
+        for (size_t k = 0; k < m; k++, o++) out[o] = out[o - back];  // (byte by byte: a match may run into itself)
+    }
+    return o;
+}
+// Whether kaiHEN's HEN on the card has a text in it. Its file is an NSO: a header of 0x100 bytes, then its code, read-only data
+// and data, each compressed (LZ4) when its flag says so; a text is looked for in each, decompressed.
 static int hen_has(const char *text) {
     FILE *f = fopen("sdmc:/kaihen/bin/hen/main", "rb");
     if (!f) return 0;
-    static char buf[0x4000 + 32];
-    const size_t want = strlen(text);
-    size_t keep = 0, got;
-    int known = 0;
-    while (!known && (got = fread(buf + keep, 1, sizeof buf - keep, f)) > 0) {
-        const size_t len = keep + got;
-        for (size_t k = 0; k + want <= len && !known; k++)
-            if (!memcmp(buf + k, text, want)) known = 1;
-        keep = len >= want - 1 ? want - 1 : len;
-        memmove(buf, buf + len - keep, keep);
-    }
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *d = size > 0x100 && size < (8 << 20) ? malloc((size_t)size) : NULL;
+    const int whole = d && fread(d, 1, (size_t)size, f) == (size_t)size;
     fclose(f);
+    int known = 0;
+    const size_t want = strlen(text);
+    if (whole && !memcmp(d, "NSO0", 4)) {
+        u32 flags;
+        memcpy(&flags, d + 0x0C, 4);
+        for (int k = 0; k < 3 && !known; k++) {
+            u32 at, plain, kept;
+            memcpy(&at, d + 0x10 + 0x10 * k, 4), memcpy(&plain, d + 0x18 + 0x10 * k, 4), memcpy(&kept, d + 0x60 + 4 * k, 4);
+            if (at > (u32)size || kept > (u32)size - at || !plain || plain > (16u << 20)) continue;
+            const unsigned char *seg = d + at;
+            size_t n = kept;
+            unsigned char *out = NULL;
+            if (flags >> k & 1) {
+                out = malloc(plain);
+                n = out ? lz4_block(d + at, kept, out, plain) : 0;
+                seg = out;
+            }
+            for (size_t j = 0; seg && j + want <= n && !known; j++)
+                if (seg[j] == (unsigned char)text[0] && !memcmp(seg + j, text, want)) known = 1;
+            free(out);
+        }
+    }
+    free(d);
     return known;
 }
 static int hen_reads_nx2ini(void) {
@@ -285,7 +337,7 @@ static int hen_reads_nx2ini(void) {
 // permissions are the title's (and came with romfs.replace, whose name its HEN has in it). Read once.
 static int hen_serves_npdm(void) {
     static int known = -1;
-    if (known < 0) known = hen_has(".replace");
+    if (known < 0) known = hen_has(".replace") || hen_has("romfs.replace");
     return known;
 }
 typedef struct {
