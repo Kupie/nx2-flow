@@ -146,6 +146,8 @@ Written by the menu, read by the loader. A key that is absent or empty means the
 |---|---|---|
 | `mods` | `off`: nothing of the mod set is used, neither its files nor its code | on |
 | `modset` | the folder under `modsets/` to lay over the game | `mods/` |
+| `modson` | through LayeredFS: the folders of `modsets/` checked, a `\|` between their names; they are used together, in place of `modset` | none |
+| `standin` | through LayeredFS: `off` leaves a service the title doesn't allow refused, as the console does | on |
 | `hooks` | `off`: the mod set's code (`Code/*.nxh`, below) is not loaded; its files still are | on |
 | `save` | the slot of saved data to use: the name of a folder under `saves/` | `save/` (the slot "default") |
 | `memory` | MB the game is told of (2048 to 8992). **Advanced** | decided by the loader |

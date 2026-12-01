@@ -81,6 +81,7 @@ It is published on its own; [Companion app](docs/wiki/Companion-app.md) has its 
 |---|---|---|---|
 | `menu/` | `nx2-flow.nro` (Switch 2) | The shelf: lists the games of a folder (NUP and NSP files, game card dumps, game folders) with their covers or icons, starts them through LayeredFS (unpacking a file once for it), each game's options (how it starts, the title it runs in place of, mod set, slot of saved data, advanced settings), receives files from a computer. | GPL-2.0-or-later |
 | `loader/` | `nx2-game.nro` (Switch 2) | The game loader: runs one NUP file. Started by the menu. | MIT (Zstandard's decoder in `third_party/`: BSD) |
+| `menu/standin.nso` | `standin.nso` (a module put in a game's code) | The service stand-in: answers a service the title doesn't allow with nothing, so that the game isn't closed for it. Built from the kaiHEN fork's [`standin/`](https://github.com/Olmectron/kaihen/tree/nx2-20261201/standin). | GPL-2.0-only |
 
 The menu is built from the interface of [toronja](https://github.com/Olmectron/toronja), hence its license.
 The loader is the runtime of [nx2-relink](https://github.com/Olmectron/nx2-relink) with no game built into it.
@@ -106,8 +107,12 @@ Open the homebrew menu over a game (hold R while starting it), start **nx2-flow*
 ## Through LayeredFS: the new way to start a game
 
 > [!IMPORTANT]
-> Needs **kaiHEN 20261128.1 or later** (its LayeredFS). The menu asks kaiHEN when it opens; with an older kaiHEN, or with
-> LayeredFS turned off, a NUP file starts with the game loader as before, and the menu says so.
+> Needs **kaiHEN 20261201 or later with the modified HEN** attached to each release (a fork of kaiHEN's HEN: one file,
+> `sd:/kaihen/bin/hen/main`, in a build for the official 20261201 and one for Civ-Autoloader's 20261201.2). This version's
+> compatibility comes from both: 20261201 serves the title's `main.npdm` with the game's own header, and the modified HEN reads
+> the game's files and mods where they are. An earlier kaiHEN (20261128.1 at least) still starts games the earlier way, with
+> fewer of them running. The menu asks kaiHEN when it opens; with an older kaiHEN, or with LayeredFS turned off, a NUP file
+> starts with the game loader as before, and the menu says so.
 
 kaiHEN's LayeredFS serves a game's code and files from the card in place of a title installed on the console. A game started
 this way runs with its own code, graphics driver and shaders: nothing of it is relinked or translated. It is how games start by
@@ -248,7 +253,9 @@ The menu's Transfer screen takes the file from a computer; `menu/README.md` has 
 - **Updates and add-on content.** A NUP file that holds the game with its update and its add-on content is read as one: the
   update is laid over the game, and the add-on content is given to the game as the console would give it.
 - **Mods.** A file put in the game's folder under `mods/`, at the path it has inside the game, is what the game gets in place of
-  its own. More sets go in `modsets/<name>/`; the menu picks which is in use.
+  its own. More sets go in `modsets/<name>/`; the menu picks which is in use. For a start through LayeredFS, each folder of
+  `modsets/` is also a row of the game's options and of the screen before its start (**Mod: <name>**): check several, and they
+  are laid over the game's files together, in the order of their names (a file two have is taken from the later one).
 - **Slots of saved data.** Each slot is a folder of the game's own saved data; the menu makes, copies and picks them.
 - **Patches of the program.** IPS and IPS32 patches go in the game's folder under `exefs_patches/`, each named by the build
   id of the module it is for; the game's log has every module's build id.

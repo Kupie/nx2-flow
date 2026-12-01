@@ -572,14 +572,36 @@ static int swap_in(u64 donor, const char *slot) {
 // With the nx2 fork's HEN (it reads nx2.ini) the game's files needn't be moved in: kaiHEN's folder gets nx2.ini, which names
 // them where they are: romfs.bin (as the whole RomFS with Whole RomFS), romfs.layer.bin, the game's romfs/ and its mods (their
 // romfs/, or the set itself, as copy_tree would take it). Only the code still moves (renames). 0: not so; moved as before.
+// The mods turned on: G->mods is one folder, or several with a newline between them (the game's options: each mod checked), in
+// the order they are laid over the game's files, a later one over an earlier. Those that are there, into mod_list.
+#define MODS_MOST 8
+static char mod_list[MODS_MOST][300];
+static int mod_n;
+static void mods_listed(void) {
+    mod_n = 0;
+    for (const char *c = G->mods ? G->mods : ""; *c && mod_n < MODS_MOST;) {
+        const size_t n = strcspn(c, "\n");
+        if (n && n < sizeof mod_list[0]) {
+            memcpy(mod_list[mod_n], c, n), mod_list[mod_n][n] = 0;
+            if (is_dir(mod_list[mod_n])) mod_n++;
+        }
+        c += n + (c[n] == '\n');
+    }
+}
 static int paths_in(const char *at, int image, int loose) {
     if (!hen_reads_nx2ini()) return 0;
-    char dirs[3][400], p[400];
+    static char dirs[6][400];
+    char p[400];
     int n = 0;
     if (loose) snprintf(dirs[n++], sizeof dirs[0], "%s/romfs", G->home);
-    if (G->mods && is_dir(G->mods)) {
-        snprintf(p, sizeof p, "%s/romfs", G->mods);
-        snprintf(dirs[n++], sizeof dirs[0], "%s", is_dir(p) ? p : G->mods);
+    mods_listed();
+    if (n + mod_n > 5) {  // (kaiHEN's nx2.ini names five folders at most)
+        say("nx2.ini: more than five folders of files, so they are copied in instead\n");
+        return 0;
+    }
+    for (int k = 0; k < mod_n; k++) {
+        snprintf(p, sizeof p, "%s/romfs", mod_list[k]);
+        snprintf(dirs[n++], sizeof dirs[0], "%s", is_dir(p) ? p : mod_list[k]);
     }
     for (int k = 0; k <= n; k++)
         if (strpbrk(k < n ? dirs[k] : G->home, ";#=")) {
@@ -736,23 +758,25 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     // RomFS's files (nx2-flow's mods/ as the game loader reads it), less its Code/ (the game loader's hooks). Its exefs/, if it has
     // one, isn't taken: it would be written over the game's own program. The copy is deleted when everything is put back; the
     // set itself is never touched. Not for a game whose own files are loose: they would be mixed.
-    if (G->mods && is_dir(G->mods) && by_path) {
-        say("the mods (%s): named by nx2.ini where they are, over the game's files\n", G->mods);
-    } else if (G->mods && is_dir(G->mods)) {
+    mods_listed();
+    if (mod_n && by_path) {
+        say("the mods (%d, the first %s): named by nx2.ini where they are, over the game's files\n", mod_n, mod_list[0]);
+    } else for (int mk = 0; mk < mod_n; mk++) {
+        const char *mod = mod_list[mk];
         if (loose) {
-            say("the mods (%s) are not used: the game's own files are a romfs/ folder, which they would be mixed into\n", G->mods);
+            say("the mods (%s) are not used: the game's own files are a romfs/ folder, which they would be mixed into\n", mod);
         } else {
             char src[300];
-            snprintf(src, sizeof src, "%s/romfs", G->mods);
+            snprintf(src, sizeof src, "%s/romfs", mod);
             const int atmosphere = is_dir(src);
-            if (!atmosphere) snprintf(src, sizeof src, "%s", G->mods);
-            snprintf(from, sizeof from, "%s/exefs", G->mods);
+            if (!atmosphere) snprintf(src, sizeof src, "%s", mod);
+            snprintf(from, sizeof from, "%s/exefs", mod);
             if (is_dir(from)) say("the mods' exefs/ is not used: it would be written over the game's own program\n");
             snprintf(to, sizeof to, "%s/romfs", at);
-            snprintf(s->mods, sizeof s->mods, "%s", G->mods);
+            snprintf(s->mods, sizeof s->mods, "%s", mod);
             mods_errors = mods_files = 0;
-            if (flow_state_write(s) || mkdir(to, 0777)) {
-                say("the mods (%s) couldn't be copied in: the game starts without them\n", G->mods);
+            if (flow_state_write(s) || (mkdir(to, 0777) && !is_dir(to))) {  // (there already: an earlier mod's copy)
+                say("the mods (%s) couldn't be copied in: the game starts without them\n", mod);
                 s->mods[0] = 0;
                 flow_state_write(s);
             } else {

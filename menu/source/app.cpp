@@ -116,6 +116,25 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
     return game.Folder() + (set.empty() ? "/mods" : "/modsets/" + set);
 }
 
+// The mods checked for a start through LayeredFS (game.cfg's modson: names of folders of modsets/, a | between them).
+constexpr int kSheetModItem = 200;  // (a row for each mod set: kSheetModItem + its place in mod_sets)
+static std::vector<std::string> mods_checked(const std::string& said) {
+    std::vector<std::string> names;
+    std::size_t at = 0;
+    while (at <= said.size()) {
+        const std::size_t bar = said.find('|', at);
+        const std::string name = said.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
+        if (!name.empty()) {
+            names.push_back(name);
+        }
+        if (bar == std::string::npos) {
+            break;
+        }
+        at = bar + 1;
+    }
+    return names;
+}
+
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom, kAdvancedLearn };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
                   kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels, kSetProgress };
@@ -1321,6 +1340,20 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     if (Value(cfg, "mods") != "off") {
         const std::string set = Value(cfg, "modset");
         s.mods = OnCard(game.Folder() + (set.empty() ? "/mods" : "/modsets/" + set));
+        // (mods checked one by one: those, each a folder of modsets/, in the order of their names; a later one's file is the one
+        // used when two have it. lfs_run.c takes them with a newline between them)
+        const std::vector<std::string> checked = mods_checked(Value(cfg, "modson"));
+        if (!checked.empty()) {
+            std::string all;
+            for (const std::string& name : ModSets(game)) {
+                if (std::find(checked.begin(), checked.end(), name) != checked.end()) {
+                    all += (all.empty() ? "" : "\n") + OnCard(game.Folder() + "/modsets/" + name);
+                }
+            }
+            if (!all.empty()) {
+                s.mods = all;
+            }
+        }
     }
     s.name = game.title;
     s.title = game.title_id;
@@ -2086,6 +2119,28 @@ std::vector<App::Row> App::SheetRows() {
     for (std::size_t k = 0; k < rows.size(); ++k) {
         rows[k].id = static_cast<int>(k); // (pushed in SheetRow's order)
     }
+    // (a row for each mod set, to check several at once for a start through LayeredFS)
+    std::vector<Row> mod_rows;
+    {
+        const std::vector<std::string> checked = mods_checked(Value(game_cfg, "modson"));
+        const bool mods_are_on = Value(game_cfg, "mods") != "off";
+        for (std::size_t k = 0; k < mod_sets.size(); ++k) {
+            const bool on = std::find(checked.begin(), checked.end(), mod_sets[k]) != checked.end();
+            Row mod{"Mod: " + mod_sets[k], !mods_are_on ? "Off (mods are off)" : on ? "On" : "Off",
+                    "Checked (A, or Left/Right): this mod is laid over the game's files when it starts through LayeredFS, together with "
+                    "the others checked, in this order: a file two of them have is taken from the lower one. With none checked, the "
+                    "one mod set chosen above is used. The game loader uses the mod set above alone.",
+                    true};
+            mod.check = on && mods_are_on;
+            mod.id = kSheetModItem + static_cast<int>(k);
+            mod_rows.push_back(std::move(mod));
+        }
+    }
+    if (!sheet_layered) {
+        for (const Row& mod : mod_rows) {
+            rows.push_back(mod);
+        }
+    }
     if (!sheet_layered) {
         Row place{"Views and folders", "A", "The views of your own and the folders this game is in: A to choose them."};
         place.id = kSheetPlace;
@@ -2120,6 +2175,9 @@ std::vector<App::Row> App::SheetRows() {
                            "/). Left/Right: another slot; A opens the slots, to make or copy one. An empty slot starts the game anew.";
             }
         }
+        for (const Row& mod : mod_rows) {
+            only.push_back(mod);
+        }
         const bool shown = Value(game_cfg, "prestart") != "off";
         Row ask_row{"Don't show this again", shown ? "No" : "Yes",
                     "Yes: A on this game starts it at once with these settings. The Start settings button on the shelf opens this screen "
@@ -2151,6 +2209,31 @@ std::vector<App::Row> App::SheetRows() {
 void App::ChangeSheet(int row, int dir, bool press) {
     Game* game = Selected();
     if (!game) {
+        return;
+    }
+    if (row >= kSheetModItem && row < kSheetModItem + static_cast<int>(mod_sets.size())) {
+        // a mod checked or not: the names kept in the folder's order
+        const std::string& name = mod_sets[static_cast<std::size_t>(row - kSheetModItem)];
+        std::vector<std::string> checked = mods_checked(Value(game_cfg, "modson"));
+        const auto found = std::find(checked.begin(), checked.end(), name);
+        if (found != checked.end()) {
+            checked.erase(found);
+        } else {
+            checked.push_back(name);
+        }
+        std::string said;
+        for (const std::string& set : mod_sets) {
+            if (std::find(checked.begin(), checked.end(), set) != checked.end()) {
+                said += (said.empty() ? "" : "|") + set;
+            }
+        }
+        if (said.empty()) {
+            game_cfg.erase("modson");
+        } else {
+            game_cfg["modson"] = said;
+            game_cfg.erase("mods");  // (checking one turns the mods on)
+        }
+        WriteGameCfg();
         return;
     }
     const std::string folder = game->Folder();
