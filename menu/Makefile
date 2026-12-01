@@ -74,7 +74,7 @@ $(OUT)/zstd/%.o: $(ZSTD)/%.c
 HOSTCXX  ?= g++
 PYTHON   ?= python
 
-.PHONY: all clean preview nettest partstest nacptest copytest diagtest healthtest lz4btest font
+.PHONY: all clean preview nettest partstest nacptest copytest diagtest healthtest lz4btest initest font
 all: $(OUT)/$(TARGET).nro
 
 $(OUT):
@@ -147,6 +147,12 @@ healthtest:
 lz4btest:
 	mkdir -p $(OUT)/preview
 	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Wextra -pthread -I$(PARTS) preview/lz4b_test.cpp -o $(OUT)/preview/lz4b_test$(EXE)
+
+# Host unit tests for kaiHEN's config (kaihen.ini [layeredfs] enabled + the layeredfs/disabled marker fall-back).
+initest:
+	mkdir -p $(OUT)/preview
+	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Wextra -Isource preview/kaihen_ini_test.cpp -o $(OUT)/preview/kaihen_ini_test$(EXE)
+	$(OUT)/preview/kaihen_ini_test$(EXE)
 
 font:
 	$(PYTHON) tools/bake_font.py
