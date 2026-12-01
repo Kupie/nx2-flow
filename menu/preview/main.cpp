@@ -218,6 +218,12 @@ struct Run {
         app.Draw(canvas);
         Save(canvas, out, name);
     }
+    /// The screen of a long piece of work, as the console shows it while a start is put in place.
+    void ProgressShot(const char* name) {
+        app.DrawProgress(canvas, "Putting the game in place, with its mods and saves",
+                         "the saves: copying sdmc:/nx2-flow/0100aabb00001000/save-lfs to the title's, user 1 of 2", 214, 1.3f);
+        Save(canvas, out, name);
+    }
 };
 
 Flow::Input Key(char which) {
@@ -645,6 +651,7 @@ int main(int argc, char** argv) {
     scripts.Press(Key('D'), 30);
     scripts.Press(Key('R'), 30);
     scripts.Shot("57-focus-buttons");
+    scripts.ProgressShot("64-progress");
     // right held past the last game: still on the games (the buttons are only up and down); then the way out, asked first
     scripts.Press(Key('b'), 30);
     scripts.Press(Key('R'), 40, 4);

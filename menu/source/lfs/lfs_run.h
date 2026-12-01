@@ -84,6 +84,9 @@ int lfs_enlarge(char* msg, size_t size);
 /// What an earlier start moved, put back (nx2-flow's, and nx2-layered's own). 0: done, or there was nothing; -1: not all
 /// could be: `msg` says what. Its log is sdmc:/nx2-flow/layered-restore.txt.
 int lfs_put_back(char* msg, size_t size);
+
+/// What the work says as it goes (each line of its log) and each file it moves or copies: for a screen of its progress. NULL: none.
+void lfs_hooks(void (*said)(const char* line), void (*copied)(const char* path));
 /// Whether a start's moves are still in place (the menu then puts them back before anything else).
 int lfs_in_place(void);
 

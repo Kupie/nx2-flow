@@ -240,6 +240,11 @@ static int flow_put_back(void) {
     return bad ? -1 : 0;
 }
 
+void lfs_hooks(void (*said)(const char *line), void (*copied)(const char *path)) {
+    lfs_said = said;
+    lfs_copied = copied;
+}
+
 int lfs_in_place(void) { return exists(FLOW_STATE) || state_left(); }
 
 // Whether nx2-flow's own state and nx2-layered's name the same title's place: then one of them is old (a start made after it by

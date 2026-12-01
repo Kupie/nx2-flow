@@ -1,4 +1,4 @@
-// From nx2-layered (MIT; layered/lfs_core.h of its development, 8a54960), shared with it: changes made here go there too, and
+// From nx2-layered (MIT; layered/lfs_core.h of its development, 4b5498b), shared with it: changes made here go there too, and
 // back. nx2-flow's one change: swap_out_dir, swap_out with the slot's folder given whole (nx2-flow keeps a game's saves in its
 // own folder).
 //
@@ -223,7 +223,10 @@ static int mods_out(const char *home, const char *at) {
         if (!listed_in_path(mv[k].dst)) continue;  // (not there: gone back already)
         mkdirs_for(mv[k].src);
         if (rename(mv[k].dst, mv[k].src)) say("  a mod's file, %s, not moved back to %s\n", mv[k].dst, mv[k].src), bad = 1;
-        else back++;
+        else {
+            back++;
+            if (lfs_copied) lfs_copied(mv[k].src);  // (for the progress on screen)
+        }
     }
     for (int k = n - 1; k >= 0; k--) {  // (the game's own files that were set aside)
         if (mv[k].kind != 'A') continue;
@@ -281,6 +284,7 @@ static void mod_file_in(const char *rel, void *ctx) {
         return;
     }
     fprintf(m->log, "M\t%s\t%s\n", dst, src), fflush(m->log);
+    if (lfs_copied) lfs_copied(dst);  // (for the progress on screen)
     if (m->n == m->cap) {
         m->cap = m->cap ? m->cap * 2 : 256;
         m->dst = realloc(m->dst, sizeof *m->dst * m->cap), m->src = realloc(m->src, sizeof *m->src * m->cap);

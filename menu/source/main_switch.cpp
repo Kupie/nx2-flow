@@ -335,9 +335,50 @@ LayeredSupport LayeredFs() {
     return out;
 }
 
+// ---- What a put back or a start is doing, on screen while it works (lfs_hooks): its title, the last line its log said, the files
+// moved or copied so far, at most 30 frames a second. Off in the settings, or before the renderer is up: nothing drawn.
+static Flow::App* g_progress_app;
+static SwitchFrontend::Ui::Canvas* g_progress_canvas;
+static Framebuffer* g_progress_fb;
+static std::string g_progress_title, g_progress_line;
+static int g_progress_files;
+static u64 g_progress_start, g_progress_last;
+static bool g_progress_on;
+static void ProgressDraw(bool force);
+static void ProgressSaid(const char* line) {
+    g_progress_line = line;
+    while (!g_progress_line.empty() && (g_progress_line.back() == '\n' || g_progress_line.back() == '\r')) {
+        g_progress_line.pop_back();
+    }
+    ProgressDraw(false);
+}
+static void ProgressCopied(const char*) {
+    ++g_progress_files;
+    ProgressDraw(false);
+}
+static void ProgressBegin(const char* title) {
+    if (!g_progress_app || !g_progress_canvas || !g_progress_app->ProgressScreens()) {
+        return;
+    }
+    g_progress_on = true;
+    g_progress_title = title;
+    g_progress_line.clear();
+    g_progress_files = 0;
+    g_progress_start = armTicksToNs(armGetSystemTick()) / 1000000;
+    g_progress_last = 0;
+    lfs_hooks(ProgressSaid, ProgressCopied);
+    ProgressDraw(true);
+}
+static void ProgressEnd() {
+    lfs_hooks(nullptr, nullptr);
+    g_progress_on = false;
+}
+
 bool PutBackLayered(std::string& message) {
     char msg[600];
+    ProgressBegin("Putting back what the last start moved");
     const bool ok = lfs_put_back(msg, sizeof msg) == 0;
+    ProgressEnd();
     message = msg;
     return ok;
 }
@@ -370,7 +411,9 @@ static LfsGame GameOf(const LayeredStart& start) {
 int StartLayered(const LayeredStart& start, std::string& message) {
     const LfsGame g = GameOf(start);
     static char msg[1400];
+    ProgressBegin("Putting the game in place, with its mods and saves");
     const int rc = lfs_launch(&g, msg, sizeof msg);
+    ProgressEnd();
     message = msg;
     return rc;
 }
@@ -533,6 +576,7 @@ void Present(Framebuffer& fb, Canvas& canvas) {
     }
 }
 
+
 /// A sentence on an otherwise empty screen, until a button: for what can't go on.
 void Say(Framebuffer& fb, Canvas& canvas, PadState& pad, const std::string& text) {
     Font font;
@@ -556,6 +600,24 @@ void Say(Framebuffer& fb, Canvas& canvas, PadState& pad, const std::string& text
 }
 
 } // namespace
+
+namespace Platform {
+static void ProgressDraw(bool force) {
+    if (!g_progress_on) {
+        return;
+    }
+    const u64 now = armTicksToNs(armGetSystemTick()) / 1000000;
+    if (!force && now - g_progress_last < 33) {
+        return;
+    }
+    g_progress_last = now;
+    appletMainLoop(); // (the system's messages answered; the work goes on either way)
+    BeginFrame(*g_progress_canvas);
+    g_progress_app->DrawProgress(*g_progress_canvas, g_progress_title, g_progress_line, g_progress_files,
+                                 static_cast<float>(now - g_progress_start) / 1000.0f);
+    Present(*g_progress_fb, *g_progress_canvas);
+}
+} // namespace Platform
 
 namespace {
 Framebuffer* g_fb;
@@ -598,7 +660,7 @@ int main(int, char**) {
     Flow::SetCardRoot("sdmc:");
     auto canvas = std::make_unique<Canvas>();
     auto app = std::make_unique<Flow::App>();
-    app->Start();
+    app->PreStart(); // (the settings: the renderer is one of them. Start, which may put back a start's work, once it can be shown)
 
     // The GPU, unless the settings say software, or "Automatic" and it failed before. Anything wrong: software, as before.
     const std::string choice = app->RendererSetting(); // "auto", "gpu" or "software"
@@ -632,6 +694,10 @@ int main(int, char**) {
         g_fb = &fb;
     }
     app->SetRenderer(g_use_gpu, not_gpu);
+    Platform::g_progress_app = app.get();
+    Platform::g_progress_canvas = canvas.get();
+    Platform::g_progress_fb = &fb;
+    app->Start();
     int gpu_frames = 0;
     float fps = 60.0f;
 

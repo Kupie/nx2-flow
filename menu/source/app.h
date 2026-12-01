@@ -50,7 +50,13 @@ struct Request {
 
 class App {
 public:
+    /// The settings and the font, before the renderer is chosen (it is one of them); Start does the rest.
+    void PreStart();
     void Start();
+    /// A screen of what a long piece of work is doing: its title, the last line it said, how many files so far.
+    void DrawProgress(SwitchFrontend::Ui::Canvas& c, const std::string& title, const std::string& line, int files, float seconds);
+    /// Settings > Progress screens (on by default).
+    bool ProgressScreens() const { return progress_screens; }
     Request Update(const Input& in, float dt);
     Request UpdateInner(const Input& in, float dt);
     void Draw(SwitchFrontend::Ui::Canvas& c);
@@ -82,7 +88,7 @@ private:
                       Place };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
-                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit };
+                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff };
 
     struct Row {
         std::string label;
@@ -230,6 +236,8 @@ private:
     std::string gpu_why_not;
     bool show_fps{};
     bool show_labels{true}; // (Settings: the pad's buttons named on the menu's)
+    bool progress_screens{true}; // (Settings: what a put back or a start is doing, on screen while it works)
+    bool pre_started{};
     std::string KeyFor(const std::string& action);
     bool Labels();
     bool force_scripts{};

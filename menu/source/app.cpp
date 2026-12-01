@@ -118,7 +118,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom, kAdvancedLearn };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
-                  kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels };
+                  kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels, kSetProgress };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 12288, kMemoryStep = 128, kMemoryConsole = 8992;
@@ -252,8 +252,18 @@ std::vector<Nup::Part> NupPartsOf(const Game& game) {
 // ---------------------------------------------------------------------------------------------
 // Settings and the library
 
-void App::Start() {
+void App::PreStart() {
+    if (pre_started) {
+        return;
+    }
+    pre_started = true;
     font.InitLibrary();
+    LoadSettings();
+    ApplyTheme(light);
+}
+
+void App::Start() {
+    PreStart();
     host = Platform::QueryHost();
     lfs = Platform::LayeredFs();
     // (a game an earlier start put in a title's place, and its saves, put back before anything else: whatever kaiHEN is now)
@@ -297,6 +307,7 @@ void App::LoadSettings() {
     show_fps = Value(cfg, "fps") == "on";
     endless = Value(cfg, "endless") != "off";
     show_labels = Value(cfg, "labels") != "off";
+    progress_screens = Value(cfg, "progress") != "off";
     const auto level = [&](const char* key) {
         const std::string v = Value(cfg, key);
         return v == "off" ? 0 : v == "low" ? 1 : v == "high" ? 3 : 2;
@@ -323,6 +334,7 @@ void App::SaveSettings() {
     cfg["fps"] = show_fps ? "on" : "off";
     cfg["endless"] = endless ? "on" : "off";
     cfg["labels"] = show_labels ? "on" : "off";
+    cfg["progress"] = progress_screens ? "on" : "off";
     static const char* const kLevels[] = {"off", "low", "medium", "high"};
     cfg["sounds"] = kLevels[std::clamp(sound_level, 0, 3)];
     cfg["music"] = kLevels[std::clamp(music_level, 0, 3)];
@@ -1879,6 +1891,10 @@ Request App::UpdateAsk(const Input& in) {
     case Ask::Exit:
         Finish();
         return {Request::Kind::Exit, {}, {}};
+    case Ask::ProgressOff:
+        progress_screens = false;
+        settings_changed = true;
+        break;
     case Ask::SmallSave:
         layered_start.warned = true;
         layered_pending = true;
@@ -2862,6 +2878,10 @@ std::vector<App::Row> App::SettingsRows() {
                     "The music of the styles that have one (a WAV file in the style's folder: none of the menu's own)." + sound_help, true});
     rows.push_back({"Button labels", show_labels ? "On" : "Off",
                     "The pad's button on the menu's buttons that have one (A, X, Y, L R...). A style can turn them off for itself.", true});
+    rows.push_back({"Progress screens (advanced)", progress_screens ? "On" : "Off",
+                    "What nx2-flow is doing while it puts back what a start moved (when it opens after a game) and while it puts a game "
+                    "in place: on screen, instead of a black screen for some seconds. On by default; turning them off asks first.",
+                    true});
     return rows;
 }
 
@@ -2967,6 +2987,17 @@ void App::ChangeSetting(int row, int dir, bool press) {
         return;
     case kSetLabels:
         show_labels = !show_labels;
+        break;
+    case kSetProgress:
+        if (progress_screens) {
+            PutQuestion(Ask::ProgressOff, "Turn the progress screens off?",
+                        "Without them the screen stays black for some seconds when nx2-flow opens after a game (while it puts back what "
+                        "the start moved) and when a game is put in place to start. It can look as if the console had stopped: it "
+                        "hasn't. Turn them off?",
+                        "Turn off", "Back", true);
+            return;
+        }
+        progress_screens = true;
         break;
     case kSetSounds:
     case kSetMusic: {
@@ -4615,6 +4646,41 @@ std::string App::KeyFor(const std::string& action) {
 
 bool App::Labels() {
     return show_labels && (styles.empty() || CurStyle().labels);
+}
+
+void App::DrawProgress(Canvas& c, const std::string& title, const std::string& line, int files, float seconds) {
+    const int W = c.Width(), H = c.Height();
+    FillGradientV(c, 0, 0, W, H, kColBg, kColBg);
+    font.Draw(c, 48, 62, "nx2-flow", 26, kColText);
+    font.Draw(c, 48 + font.Measure("nx2-flow", 26) + 16, 62, "Getting it ready: a few seconds", 18, kColTextDim);
+    c.FillRect(48, 84, W - 96, 1, kColLine);
+    // (the work at hand, a turning mark beside it)
+    const int y = 150;
+    c.FillRoundRect(48, y, W - 96, 64, 14, kColSurface);
+    c.FillRect(48, y + 12, 6, 40, kColAccent);
+    for (int k = 0; k < 8; ++k) {
+        const float a = seconds * 6.0f + k * 0.785398f;
+        const u8 alpha = static_cast<u8>(40 + 215 * k / 7);
+        FillDisc(c, 96 + std::cos(a) * 14.0f, y + 32 + std::sin(a) * 14.0f, 3.2f, WithAlpha(kColAccent, alpha));
+    }
+    font.Draw(c, 132, y + 40, font.Truncate(title, 22, W - 220), 22, kColText);
+    // (what it said last, and how many files so far)
+    const int by = y + 92;
+    c.FillRoundRect(48, by, W - 96, H - by - 96, 14, kColHintBar);
+    int ty = by + 40;
+    if (files > 0) {
+        font.Draw(c, 72, ty, std::to_string(files) + (files == 1 ? " file so far" : " files so far"), 18, kColAccent);
+        ty += 34;
+    }
+    for (const std::string& l : WrapLines(font, line, 17, W - 144)) {
+        if (ty > H - 120) {
+            break;
+        }
+        font.Draw(c, 72, ty, l, 17, kColTextDim);
+        ty += 26;
+    }
+    const std::string foot = "Working: this goes on by itself";
+    font.Draw(c, (W - font.Measure(foot, 16)) / 2, H - 44, foot, 16, kColTextDim);
 }
 
 void App::Pressed(float x0, float y0, float x1, float y1) {
