@@ -715,7 +715,8 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
         }
         // (the module is 64-bit code: a 32-bit game's process can't load it)
         if (G->standin && G->kind != 4) standin_in(at, STANDIN_NSO, title_services(donor));
-        else say("the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
+        else say(G->kind == 4 ? "the service stand-in isn't put in a 32-bit game (it is 64-bit code): a service the title doesn't allow is refused\n"
+                              : "the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
     }
     // (nx2-layered's name filter stand-in: when the game's folder has ngc-sdk.nso (nx2-layered's install makes it: the game's sdk
     // with its ProfanityFilter answering without the ngc:u service) and the game's options allow it, it goes in as the game's sdk,

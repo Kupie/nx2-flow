@@ -339,12 +339,30 @@ static int npdm_flags(u64 id) {
         }
         ncmExit();
     }
+    // (it can't be read now, its game card out: its copy kept when it could be, sdmc:/nx2/.npdm/<title>.npdm. A title's
+    // main.npdm doesn't change but with an update of it)
+    int kept = 0;
+    if (out < 0) {
+        static u8 d[0x10000];
+        char p[96];
+        snprintf(p, sizeof p, "sdmc:/nx2/.npdm/%016llx.npdm", (unsigned long long)id);
+        FILE *f = fopen(p, "rb");
+        const size_t size = f ? fread(d, 1, sizeof d, f) : 0;
+        if (f) fclose(f);
+        if (size >= 0x80 && size < sizeof d && !memcmp(d, "META", 4)) {
+            out = d[0x0C], kept = 1;
+            memcpy(&npdm_srs_last, d + 0x14, 4), memcpy(&npdm_stack_last, d + 0x1C, 4);
+            npdm_prio_last = d[0x0E], npdm_core_last = d[0x0F];
+            npdm_services(d, size);
+        }
+    }
     if (npdm_n < 128) {
         snprintf(npdm_sac[npdm_n], sizeof npdm_sac[0], "%s", out < 0 ? "" : npdm_sac_last);
         npdm_ids[npdm_n] = id, npdm_srs[npdm_n] = out < 0 ? 0 : npdm_srs_last, npdm_val[npdm_n++] = out;
     }
     npdm_sac_last[0] = 0;
-    say("  %016llx: main.npdm %s", (unsigned long long)id, out < 0 ? "can't be read" : (out & 1) ? "64-bit" : "32-bit");
+    say("  %016llx: main.npdm %s%s", (unsigned long long)id, out < 0 ? "can't be read" : (out & 1) ? "64-bit" : "32-bit",
+        kept ? " (its kept copy: it can't be read now)" : "");
     if (out >= 0)
         say(", system resource size %u KB; main thread: stack %u KB, priority %u, core %u", (unsigned)(npdm_srs_last >> 10),
             (unsigned)(npdm_stack_last >> 10), npdm_prio_last, npdm_core_last);
