@@ -307,10 +307,10 @@ static int is_self(u64 d) { return folder_of(d) == folder_of(G->title); }
 // a title known to keep less isn't taken, unless Whole RomFS gives the game its own through the modified kaiHEN) and the
 // services its ACI uses (a title that doesn't allow one is warned of). Not known for a game whose code is an exefs.nsp.
 static u32 game_srs, game_stack;
-static int game_srs_known;
+static int game_srs_known, game_flags = -1;
 static char game_sac[1024];
 static void game_npdm(void) {
-    game_srs = 0, game_stack = 0, game_srs_known = 0, game_sac[0] = 0;
+    game_srs = 0, game_stack = 0, game_srs_known = 0, game_sac[0] = 0, game_flags = -1;
     char p[300];
     snprintf(p, sizeof p, "%s/exefs/main.npdm", G->home);
     FILE *f = fopen(p, "rb");
@@ -320,6 +320,7 @@ static void game_npdm(void) {
     fclose(f);
     if (n < 0x80 || memcmp(d, "META", 4)) return;
     memcpy(&game_srs, d + 0x14, 4), memcpy(&game_stack, d + 0x1C, 4);
+    game_flags = d[0x0C];
     game_srs_known = 1;
     npdm_services(d, n);
     snprintf(game_sac, sizeof game_sac, "%s", npdm_sac_last);
@@ -354,7 +355,7 @@ static u64 a_card(void) {
     return 0;
 }
 static u64 pick(void) {
-    const int passes = G->kind == 3 ? 2 : 1;
+    const int passes = G->kind == 3 || G->kind == 4 ? 2 : 1;
     if (G->mode == MODE_CURRENT || G->mode == MODE_TITLE) {
         const u64 d = G->mode == MODE_CURRENT ? host : G->chosen;
         const char *what = G->mode == MODE_CURRENT ? "The title the homebrew menu was opened over" : "The title chosen in the game's options";
@@ -432,8 +433,9 @@ int lfs_titles(int kind, int aspace, uint64_t game, int self, uint64_t *ids, cha
     titles_read();
     lfs_aspace = aspace;
     lfs_self = game, lfs_by_hand = 1, lfs_srs = 0;  // (this list is for choosing one by hand)
+    lfs_bits_swap = kind == 4 && hen_serves_npdm();
     int n = 0;
-    for (int pass = 0; pass < (kind == 3 ? 2 : 1); pass++)
+    for (int pass = 0; pass < (kind == 3 || kind == 4 ? 2 : 1); pass++)
         for (int k = 0; k < lfs_n && n < max; k++) {
             const u64 d = lfs_ids[k];
             if (!listed(d) || !of_kind(kind, d, pass == 0) || (pass == 1 && of_kind(kind, d, 1))) continue;
@@ -704,7 +706,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     // (kaiHEN 20261201: the title's main.npdm with the game's system resource size and stack, and the service stand-in; for a
     // title other than the game itself. lfs_core.h)
     if (!is_self(donor) && is_dir(ex)) {
-        npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack);
+        npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags : -1);
         // (the module is 64-bit code: a 32-bit game's process can't load it)
         if (G->standin && G->kind != 4) standin_in(at, STANDIN_NSO, title_services(donor));
         else say("the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
@@ -896,6 +898,7 @@ int lfs_preview(const LfsGame *g, LfsPreview *o) {
     lfs_aspace = g->aspace;
     lfs_self = g->title;
     game_npdm();
+    lfs_bits_swap = g->kind == 4 && game_flags >= 0 && hen_serves_npdm();  // (lfs_donor.h)
     lfs_srs = g->whole ? 0 : game_srs;  // (Whole RomFS: the modified kaiHEN gives the game its own size)
     lfs_by_hand = g->mode == MODE_CURRENT || g->mode == MODE_TITLE;
     const u64 donor = pick();
@@ -910,7 +913,7 @@ int lfs_preview(const LfsGame *g, LfsPreview *o) {
     o->self = is_self(donor);
     o->random = g->mode == MODE_RANDOM;
     o->card_out = !usable(donor);
-    o->bits_unknown = g->kind == 4 && !o->self && !is_32bit(donor);
+    o->bits_unknown = g->kind == 4 && !o->self && !is_32bit(donor) && !(lfs_bits_swap && !bits_unknown(donor));
     if (!o->self) {
         const int f = npdm_flags(donor);
         o->bits = f < 0 ? 0 : (f & 1) ? 64 : 32;
@@ -958,6 +961,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     lfs_aspace = g->aspace;
     lfs_self = g->title;
     game_npdm();
+    lfs_bits_swap = g->kind == 4 && game_flags >= 0 && hen_serves_npdm();
     lfs_srs = g->whole ? 0 : game_srs;
     lfs_by_hand = g->mode == MODE_CURRENT || g->mode == MODE_TITLE;  // (kind 4: a title of unknown kind only when chosen so)
     asked_n = 0;
@@ -974,7 +978,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     if (!dname[0]) snprintf(dname, sizeof dname, "the title %016llx", (unsigned long long)donor);
     // a 32-bit game in place of a title whose kind can't be read (chosen by hand): asked twice before (nx2-layered's), since in
     // place of a 64-bit title the console closes the game with an error as it starts
-    if (g->kind == 4 && !is_self(donor) && !is_32bit(donor) && !g->bits_ok) {
+    if (g->kind == 4 && !is_self(donor) && !is_32bit(donor) && !(lfs_bits_swap && !bits_unknown(donor)) && !g->bits_ok) {
         say("the donor's kind can't be read: it may be 64-bit\n");
         snprintf(msg, size, "Careful: whether %s is a 32-bit game can't be read on this console. This game is 32-bit, and runs only in "
                  "place of a 32-bit title: in place of a 64-bit one it won't start (the console closes it with an error; nothing is "

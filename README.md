@@ -175,7 +175,8 @@ knows the game as that title, so:
   system resource size. Stock kaiHEN ignores both. kaiHEN 20261201's own mark, `romfs.replace`, is made too.
 - *kaiHEN 20261201*: the title's own `main.npdm` (its copy in `/nx2/.npdm/`) is put in the game's code with the game's system
   resource size and main thread stack where they are larger, which 20261201 serves since its signed part and permissions are the
-  title's (the game's own `main.npdm` is set aside meanwhile). *Service stand-in* (game.cfg `standin=off` turns it off): the
+  title's (the game's own `main.npdm` is set aside meanwhile). A 32-bit game gets the title's with its own flags (32-bit, its
+  address space), so it may run in place of a 64-bit title too, after the 32-bit ones (not yet tried on a console). *Service stand-in* (game.cfg `standin=off` turns it off): the
   module `/nx2-flow/standin.nso` (the kaiHEN fork's `standin`, `menu/standin.nso` here) goes into a free `subsdk` slot, so that
   a service the title doesn't allow is answered with nothing instead of closing the game; graphics, input, files and sound are
   never stood in for.

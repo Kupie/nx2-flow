@@ -247,22 +247,33 @@ static int mods_out(const char *home, const char *at) {
 }
 // Whether kaiHEN's HEN on the card is the nx2 fork's that reads nx2.ini (sdmc:/kaihen/contents/<id>/nx2.ini: where the title's
 // RomFS image and mod folders are, so that they needn't be moved in): its file has that name in it. Read once.
-static int hen_reads_nx2ini(void) {
-    static int known = -1;
-    if (known >= 0) return known;
-    known = 0;
+static int hen_has(const char *text) {
     FILE *f = fopen("sdmc:/kaihen/bin/hen/main", "rb");
     if (!f) return 0;
-    static char buf[0x4000 + 16];
+    static char buf[0x4000 + 32];
+    const size_t want = strlen(text);
     size_t keep = 0, got;
+    int known = 0;
     while (!known && (got = fread(buf + keep, 1, sizeof buf - keep, f)) > 0) {
         const size_t len = keep + got;
-        for (size_t k = 0; k + 7 <= len && !known; k++)
-            if (!memcmp(buf + k, "nx2.ini", 7)) known = 1;
-        keep = len >= 6 ? 6 : len;
+        for (size_t k = 0; k + want <= len && !known; k++)
+            if (!memcmp(buf + k, text, want)) known = 1;
+        keep = len >= want - 1 ? want - 1 : len;
         memmove(buf, buf + len - keep, keep);
     }
     fclose(f);
+    return known;
+}
+static int hen_reads_nx2ini(void) {
+    static int known = -1;
+    if (known < 0) known = hen_has("nx2.ini");
+    return known;
+}
+// Whether kaiHEN on the card is 20261201 or later, which serves a main.npdm put in a game's code when its signed part and
+// permissions are the title's (and came with romfs.replace, whose name its HEN has in it). Read once.
+static int hen_serves_npdm(void) {
+    static int known = -1;
+    if (known < 0) known = hen_has(".replace");
     return known;
 }
 typedef struct {
@@ -353,7 +364,9 @@ static int mods_in(const char *home, const char *at, int by_path) {
 // the kernel keeps for the process's objects) and its main thread's stack, where they are larger. Earlier kaiHEN without that
 // check serves it too (it is the title's, signed as it is); with a check that refuses it, the title's own is used. Its mark,
 // main.npdm.nx2, tells Put back that it is the launcher's (stand_in_out, lfs_core.h).
-static void npdm_made(const char *at, u64 donor, u64 run, u32 game_srs, u32 game_stack) {
+// (game_flags: a 32-bit game's flags byte, 0x0C (bit 0 clear: 32-bit; bits 1-3 its address space), put in when the title is
+// 64-bit, so that its process is made 32-bit; -1 for a 64-bit game)
+static void npdm_made(const char *at, u64 donor, u64 run, u32 game_srs, u32 game_stack, int game_flags) {
     static u8 d[0x10000];
     char p[128], to[300];
     size_t size = 0;
@@ -373,7 +386,13 @@ static void npdm_made(const char *at, u64 donor, u64 run, u32 game_srs, u32 game
     u32 srs, stack;
     memcpy(&srs, d + 0x14, 4), memcpy(&stack, d + 0x1C, 4);
     const u32 want_srs = game_srs > srs ? game_srs : srs, want_stack = game_stack > stack ? game_stack : stack;
-    if (want_srs == srs && want_stack == stack) {
+    const int bits = game_flags >= 0 && !(game_flags & 1) && (d[0x0C] & 1);
+    if (bits) {
+        say("main.npdm: the title is 64-bit and the game 32-bit: its flags byte made the game's (%02x, was %02x)\n",
+            (unsigned)game_flags & 0xFF, (unsigned)d[0x0C]);
+        d[0x0C] = (u8)game_flags;
+    }
+    if (want_srs == srs && want_stack == stack && !bits) {
         say("main.npdm: the title's own fits the game (system resources %u KB, stack %u KB)\n", srs >> 10, stack >> 10);
         return;
     }

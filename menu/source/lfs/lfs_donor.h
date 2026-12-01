@@ -412,6 +412,11 @@ static int lfs_aspace = -1;  // (a 32-bit game's address space, bits 1-3 of its 
 static u64 lfs_self;
 static int lfs_by_hand;
 static int bits_unknown(u64 d) { return npdm_flags(d) < 0; }
+// (kaiHEN 20261201 or later on the card: a main.npdm in the game's code is served when its signed part and permissions are the
+// title's, so the title's own can be put in with the game's flags byte: 32-bit, and its address space (npdm_made, lfs_core.h).
+// A 32-bit game then runs in place of a title known to be 64-bit too, after the 32-bit ones (`prefer`, the callers' first pass).
+// Set by the program: hen_serves_npdm, lfs_core.h)
+static int lfs_bits_swap;
 
 static int is_native(u64 d) { return (d >> 56) == 0x04 && !has(base01(d)); }  // (a native game: not an enhanced edition's 04)
 // The kind of title a donor of a game of this kind is. An enhanced edition's game takes an enhanced edition only. Not a native
@@ -423,7 +428,7 @@ static int of_kind(int kind, u64 d, int prefer) {
     if (kind == 1) return is_compat(d) && !is_32bit(d);
     if (kind == 4)
         return is_compat(d) && ((lfs_self && ((lfs_self ^ d) & ~0xFFFull) == 0) || (is_32bit(d) && (lfs_aspace < 0 || ((npdm_flags(d) >> 1) & 7) == lfs_aspace)) ||
-                                (lfs_by_hand && bits_unknown(d)));
+                                (lfs_by_hand && bits_unknown(d)) || (lfs_bits_swap && !prefer && !bits_unknown(d) && !is_32bit(d)));
     if (kind == 2) return is_native(d);
     if (kind == 3) return is_edition(d) || (!prefer && is_compat(d) && !is_32bit(d));
     return 0;
@@ -443,7 +448,8 @@ static const char *kind_name(int kind) {
 static const char *kind_rule(int kind) {
     return kind == 1   ? "Runs in place of a 64-bit compatibility-mode title only."
            : kind == 2 ? "Runs in place of a native title only."
-           : kind == 4 ? "Runs in place of a 32-bit compatibility-mode title only (the same address space)."
+           : kind == 4 ? (lfs_bits_swap ? "Runs in place of a 32-bit compatibility-mode title first, else of a 64-bit one (made 32-bit by its main.npdm; kaiHEN 20261201)."
+                                        : "Runs in place of a 32-bit compatibility-mode title only (the same address space).")
                        : "Runs in place of an enhanced edition, or of a 64-bit compatibility-mode title.";
 }
 // Titles never used as a donor, whatever is chosen (automatic, at random, or by hand): kept out at the user's request. Its 01
