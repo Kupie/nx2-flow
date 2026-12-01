@@ -612,6 +612,7 @@ bool ParseStyle(const std::string& text, Style& out) {
         if (JSValue buttons = r.Get("buttons"); JS_IsObject(buttons)) {
             const Reader b{ctx, buttons};
             out.show_corners = b.Bool("corners", true);
+            out.focus_sides = b.Bool("sides", false);
             out.start_hint = b.Bool("startHint", false);
             if (JSValue row = b.Get("row"); JS_IsObject(row)) {
                 const Reader rr{ctx, row};

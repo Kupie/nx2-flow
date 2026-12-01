@@ -127,6 +127,7 @@ struct Style {
     u32 outline_color{};   // (0: the accent's)
     int title_y{-126}, title_size{28}, subtitle_y{-100}, subtitle_size{17}; // (from the bottom when negative)
     bool show_pills{true}, show_corners{true};
+    bool focus_sides{};          // (left and right past the games' ends reach buttons at the sides: only a style that has them there)
     std::vector<StylePill> pills; // empty: the menu's own
     // (its sounds: an effect's name to a WAV file of its folder, in place of the menu's own; its music, a WAV file of its folder)
     std::map<std::string, std::string> sounds;

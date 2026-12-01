@@ -642,5 +642,12 @@ int main(int argc, char** argv) {
     scripts.Press(Key('D'), 30);
     scripts.Press(Key('R'), 30);
     scripts.Shot("57-focus-buttons");
+    // right held past the last game: still on the games (the buttons are only up and down); then the way out, asked first
+    scripts.Press(Key('b'), 30);
+    scripts.Press(Key('R'), 40, 4);
+    scripts.Shot("61-right-at-the-end");
+    scripts.Act("exit", 30);
+    scripts.Shot("62-exit-question");
+    scripts.Press(Key('b'), 30);
     return 0;
 }

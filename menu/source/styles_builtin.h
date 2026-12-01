@@ -1365,6 +1365,7 @@ function layout(ctx) {
   "buttons": {
     "pills": false,
     "corners": false,
+    "sides": true,
     "items": [
       {
         "action": "style",

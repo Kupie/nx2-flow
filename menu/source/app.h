@@ -82,7 +82,7 @@ private:
                       Place };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
-                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump };
+                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit };
 
     struct Row {
         std::string label;
@@ -131,8 +131,13 @@ private:
         char key; // 'a', 'x' or 'b'
     };
     mutable std::vector<AskHit> ask_hits; // (a question's buttons, where they were drawn)
-    bool AnswerAt(int x, int y, Input& as) const;
+    bool AnswerAt(int x, int y, Input& as);
     int style_slow{}; // (frames in a row whose layout() ran out of time)
+    // (what was just pressed, by touch, the pointer or A on a button: a ring that fades, and an effect)
+    float press_x0{}, press_y0{}, press_x1{}, press_y1{}, press_at{-10.0f};
+    bool press_sounded{};
+    void Pressed(float x0, float y0, float x1, float y1);
+    void DrawPressed(SwitchFrontend::Ui::Canvas& c);
     // Sounds: the menu's levels (0 off, 1 low, 2 medium, 3 high), and what the screen was at the start of an Update, to tell
     // which effect its change calls for
     int sound_level{2}, music_level{2};

@@ -851,9 +851,11 @@ Request App::UpdateShelf(const Input& in) {
             return StartGame(games[selected]);
         }
     }
-    // a way the games go no further: to the buttons drawn that way
-    if ((dx || dy) && selected == was_selected && lap == was_lap && slot_sel == was_slot) {
-        FocusTowards(dx, dy);
+    // a way the games go no further: to the buttons drawn that way. Up and down only, unless the style has buttons at its sides:
+    // held left or right, the games stay left and right
+    const int fdx = !styles.empty() && CurStyle().focus_sides ? dx : 0;
+    if ((fdx || dy) && selected == was_selected && lap == was_lap && slot_sel == was_slot) {
+        FocusTowards(fdx, dy);
     }
     return {};
 }
@@ -967,6 +969,11 @@ Request App::UpdateButtonFocus(const Input& in) {
         return {};
     }
     if (in.a) {
+        for (const Hit& h : hits) {
+            if (h.action == focus_action && std::abs((h.x0 + h.x1) / 2 - focus_cx) < 3.0f && std::abs((h.y0 + h.y1) / 2 - focus_cy) < 3.0f) {
+                Pressed(h.x0, h.y0, h.x1, h.y1);
+            }
+        }
         return DoAction(focus_action);
     }
     const int dx = in.left ? -1 : in.right ? 1 : 0, dy = in.up ? -1 : in.down ? 1 : 0;
@@ -1007,12 +1014,13 @@ void App::SelectHit(const Hit& h) {
     flipped = false;
 }
 
-bool App::AnswerAt(int x, int y, Input& as) const {
+bool App::AnswerAt(int x, int y, Input& as) {
     for (const AskHit& h : ask_hits) {
         if (x >= h.x0 && x < h.x1 && y >= h.y0 && y < h.y1) {
             as.a = h.key == 'a';
             as.x = h.key == 'x';
             as.b = h.key == 'b';
+            Pressed(static_cast<float>(h.x0), static_cast<float>(h.y0), static_cast<float>(h.x1), static_cast<float>(h.y1));
             return true;
         }
     }
@@ -1814,6 +1822,9 @@ Request App::UpdateAsk(const Input& in) {
     case Ask::Dump:
         BeginDump(false);
         break;
+    case Ask::Exit:
+        Finish();
+        return {Request::Kind::Exit, {}, {}};
     case Ask::SmallSave:
         layered_start.warned = true;
         layered_pending = true;
@@ -3061,6 +3072,7 @@ void App::Draw(Canvas& c) {
     if (ask != Ask::None) {
         DrawAsk(c);
     }
+    DrawPressed(c);
     if (!busy.empty()) {
         DrawBusy(c);
     }
@@ -3766,8 +3778,7 @@ Request App::DoAction(const std::string& action) {
     } else if (action == "transfer") {
         OpenTransfer();
     } else if (action == "exit") {
-        Finish();
-        return {Request::Kind::Exit, {}, {}};
+        PutQuestion(Ask::Exit, "Close nx2-flow?", "Back to the homebrew menu.", "Close", "Back");
     } else if (action == "views") {
         StepView(1);
     } else if (action == "dump") {
@@ -3820,6 +3831,7 @@ Request App::UpdatePointer(const Input& in) {
     if (!in.click || !under) {
         return {};
     }
+    Pressed(under->x0, under->y0, under->x1, under->y1);
     if (!under->action.empty()) {
         return DoAction(under->action);
     }
@@ -4308,6 +4320,35 @@ void App::ApplySound() {
     }
 }
 
+void App::Pressed(float x0, float y0, float x1, float y1) {
+    press_x0 = x0, press_y0 = y0, press_x1 = x1, press_y1 = y1;
+    press_at = time;
+    press_sounded = true;
+    Sound::Effect("select");
+}
+
+// The ring round what was just pressed: bright at once, then widening and fading over a quarter of a second.
+void App::DrawPressed(Canvas& c) {
+    const float t = (time - press_at) / 0.28f;
+    if (t < 0.0f || t >= 1.0f) {
+        return;
+    }
+    const float grow = 3.0f + 8.0f * t, w = 4.0f;
+    const u8 a = static_cast<u8>(230.0f * (1.0f - t));
+    const u32 color = WithAlpha(kColAccent, a);
+    const float x0 = press_x0 - grow, y0 = press_y0 - grow, x1 = press_x1 + grow, y1 = press_y1 + grow;
+    const float r = std::min(18.0f, std::min(x1 - x0, y1 - y0) / 2);
+    FillRoundRectShaded(c, x0, y0, x1 - x0, w, 2.0f, color, color);
+    FillRoundRectShaded(c, x0, y1 - w, x1 - x0, w, 2.0f, color, color);
+    FillRoundRectShaded(c, x0, y0 + r * 0.3f, w, y1 - y0 - r * 0.6f, 2.0f, color, color);
+    FillRoundRectShaded(c, x1 - w, y0 + r * 0.3f, w, y1 - y0 - r * 0.6f, 2.0f, color, color);
+    // (and a soft fill over it, the first moment)
+    if (t < 0.5f) {
+        const u32 fill = WithAlpha(kColAccent, static_cast<u8>(70.0f * (1.0f - 2.0f * t)));
+        FillRoundRectShaded(c, press_x0, press_y0, press_x1 - press_x0, press_y1 - press_y0, r, fill, fill);
+    }
+}
+
 App::SoundState App::SoundNow() const {
     SoundState s;
     s.mode = static_cast<int>(mode);
@@ -4330,6 +4371,12 @@ App::SoundState App::SoundNow() const {
 void App::SoundsFor(const SoundState& b, const Input& in) {
     const SoundState n = SoundNow();
     const char* effect = nullptr;
+    if (press_sounded) {
+        press_sounded = false; // (a press made its own already)
+        if (n.ask == b.ask && n.mode == b.mode) {
+            return;
+        }
+    }
     if (n.ask != b.ask && n.ask != static_cast<int>(Ask::None)) {
         effect = ask_warning ? "error" : "ask";
     } else if (n.mode != b.mode) {
@@ -4350,6 +4397,10 @@ void App::SoundsFor(const SoundState& b, const Input& in) {
         effect = "focus";
     } else if (n.mode != static_cast<int>(Mode::Shelf) && (in.left || in.right)) {
         effect = "toggle";
+    } else if (in.a || in.click) {
+        effect = "select";
+    } else if (in.b) {
+        effect = "back";
     }
     if (effect) {
         Sound::Effect(effect);

@@ -732,7 +732,7 @@ STYLES['pastel'] = ({
          'shadow': True},
         {'x': 410, 'y': 630, 'w': 460, 'h': 46, 'radius': 23, 'top': '#FFFFFFE0', 'bottom': '#F4F5FBE0', 'shadow': True},
     ],
-    'buttons': {'pills': False, 'corners': False,
+    'buttons': {'pills': False, 'corners': False, 'sides': True,
                 'items': [
                     {'action': 'style', 'icon': 'shelf', 'x': 48, 'y': 272, 'size': 66, 'shape': 'rounded', 'color': '#2F7BF6'},
                     {'action': 'options', 'icon': 'info', 'x': 48, 'y': 358, 'size': 66, 'shape': 'rounded', 'color': '#5A6072'},
