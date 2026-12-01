@@ -411,7 +411,8 @@ static u64 pick(void) {
         snprintf(why, sizeof why, "This console has no title to run it in place of: it runs in place of %s%s. Insert any such game card "
                  "and start it once from HOME (the console then knows it), or install such a game.",
                  G->kind == 1 ? "a compatibility-mode title" : G->kind == 2 ? "a native title"
-                 : G->kind == 4 ? "a 32-bit compatibility-mode title with the same address space" : "an enhanced edition",
+                 : G->kind == 4 ? "a 32-bit compatibility-mode title with the same address space"
+                 : "an enhanced edition, or any 64-bit compatibility-mode title (a game of the earlier console)",
                  G->self ? "" : " other than the game itself");
     return card;
 }
