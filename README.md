@@ -151,9 +151,15 @@ knows the game as that title, so:
   the right kind, else another that can start now, the game itself last), *the title the menu is opened over*, *at random*, or
   one title. **May replace its own copy** says whether the game may run in place of its own installed copy (it then gets that
   copy's update, add-on content and saves).
-- **Saves.** The game saves into the donor's saves. Each time it starts, the donor's saves (every user's) are copied to the
+- **Saves on the card** (a row of the game's options and of the screen before its start; on by default). The game reads and
+  writes its saves straight in its slot on the card, through the service stand-in module (`/nx2-flow/standin.nso`), and the
+  donor's saves on the console are never touched; nothing is swapped. It takes kaiHEN 20261201 or later with the modified HEN,
+  and isn't used for a 32-bit game. A card has no journal as the console's saves have: a game closed in the middle of a save
+  can leave it half written. Only the account's saves are served this way.
+- **Saves, the earlier way** (the row set to Off, for a game that has trouble saving, or when the above can't be used): the
+  game saves into the donor's saves. Each time it starts, the donor's saves (every user's) are copied to the
   card, and each user's is given the game's own from the card; the next time nx2-flow is opened, the game's are copied back to
-  its slot and the donor's own put back. The donor's saves are also kept once, the first time it is used, in
+  its slot and the donor's own put back. The saves are the same files either way, so the row can be changed at any time. The donor's saves are also kept once, the first time it is used, in
   `/nx2/.donor-saves/<title>/` (shared with nx2-layered). **Back up your saves before using this.** Don't play the donor as
   itself before opening nx2-flow again.
 - **Start settings.** Before a game starts through LayeredFS, a screen shows what the start will do: the donor, the slot of
