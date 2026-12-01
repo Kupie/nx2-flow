@@ -80,6 +80,10 @@ struct Style {
     int clock_x{-1}, clock_y{40}, clock_size{20}; // (x -1: the middle)
     bool show_battery{};
     int battery_x{1180}, battery_y{40}, battery_size{18};
+    // (an open folder's name, with an arrow back: where, how large, its colours; 0: the theme's)
+    bool folder_title{true};
+    int folder_x{32}, folder_y{30}, folder_size{24};
+    u32 folder_color{}, folder_background{};
     int pixel_font{};        // (a pixel font: each of its pixels this many wide; 0 the menu's own font)
     int pixelate{};          // (the games' pictures in squares of this many pixels)
     struct Text {
@@ -127,7 +131,9 @@ struct Style {
     u32 outline_color{};   // (0: the accent's)
     int title_y{-126}, title_size{28}, subtitle_y{-100}, subtitle_size{17}; // (from the bottom when negative)
     bool show_pills{true}, show_corners{true};
-    bool focus_sides{};          // (left and right past the games' ends reach buttons at the sides: only a style that has them there)
+    bool focus_sides{};
+    std::string key_x{"start_settings"}, key_y{"options"}; // (what X and Y do on the shelf: any button's action)
+    bool labels{true};           // (the pad's button on each of the menu's buttons, where one does its work)          // (left and right past the games' ends reach buttons at the sides: only a style that has them there)
     std::vector<StylePill> pills; // empty: the menu's own
     // (its sounds: an effect's name to a WAV file of its folder, in place of the menu's own; its music, a WAV file of its folder)
     std::map<std::string, std::string> sounds;

@@ -90,6 +90,7 @@ struct Game {
     // Homebrew: where its icon is in its NRO (a JPEG); Group: the paths of what is in it.
     std::uint64_t icon_at{}, icon_bytes{};
     std::vector<std::string> members;
+    std::uint32_t tint{0xF2B53A}; // (Group: its colour, 0xRRGGBB, for the folder drawn when it has no picture of its own)
     bool IsGame() const { return form == Form::Nup || form == Form::Nsp || form == Form::Folder; }
     // The container's own icon: decoded when first shown.
     std::vector<SwitchFrontend::Ui::u32> icon;
@@ -128,6 +129,16 @@ bool RemoveGame(const Game& game);
 void LoadIcon(Game& game, int& budget);
 /// Where a folder's picture is put (by hand, or by the companion): <this>/<its name>.png or .jpg, square (256x256 is plenty).
 constexpr const char* kFolderIcons = "/nx2-flow/folders";
+/// The colours a folder can be given (its name and 0xRRGGBB), the first the one it has until it is given another.
+struct FolderColor {
+    const char* name;
+    std::uint32_t rgb;
+};
+inline constexpr FolderColor kFolderColors[] = {{"Yellow", 0xF2B53A}, {"Blue", 0x3D8BF2},   {"Green", 0x3DBE6A}, {"Red", 0xE5534B},
+                                                {"Purple", 0x9B6BE8}, {"Pink", 0xEC6FB0},   {"Orange", 0xF28C38}, {"Teal", 0x2FB8B0},
+                                                {"Grey", 0x8A939C},   {"Black", 0x3A3F47}};
+/// A folder's colour from views.txt's words ("blue", "#3D8BF2"); the first of kFolderColors when it says none.
+std::uint32_t FolderColorOf(const std::string& said);
 /// A folder's name as a file's name there (characters a file's name can't have, as "_").
 std::string FolderIconName(const std::string& folder);
 

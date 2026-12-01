@@ -736,6 +736,69 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
     return games;
 }
 
+std::uint32_t FolderColorOf(const std::string& said) {
+    if (said.size() == 7 && said[0] == '#') {
+        return static_cast<std::uint32_t>(std::strtoul(said.c_str() + 1, nullptr, 16));
+    }
+    for (const FolderColor& fc : kFolderColors) {
+        if (Lower(said) == Lower(fc.name)) {
+            return fc.rgb;
+        }
+    }
+    return kFolderColors[0].rgb;
+}
+
+namespace {
+
+/// How much of a pixel (x, y, its middle at +0.5) a rounded rectangle covers: four samples.
+float Cover(float x, float y, float x0, float y0, float x1, float y1, float r) {
+    int in = 0;
+    for (const float dy : {0.25f, 0.75f}) {
+        for (const float dx : {0.25f, 0.75f}) {
+            const float px = x + dx, py = y + dy;
+            if (px < x0 || px > x1 || py < y0 || py > y1) {
+                continue;
+            }
+            const float cx = px < x0 + r ? x0 + r - px : px > x1 - r ? px - (x1 - r) : 0.0f;
+            const float cy = py < y0 + r ? y0 + r - py : py > y1 - r ? py - (y1 - r) : 0.0f;
+            in += cx * cx + cy * cy <= r * r ? 1 : 0;
+        }
+    }
+    return in / 4.0f;
+}
+
+/// A folder of a colour, drawn on a soft tile of the same colour: the picture of a folder that has none of its own.
+void FolderPicture(std::uint32_t rgb, std::vector<SwitchFrontend::Ui::u32>& px, int size) {
+    const float R = static_cast<float>((rgb >> 16) & 0xFF), G = static_cast<float>((rgb >> 8) & 0xFF), B = static_cast<float>(rgb & 0xFF);
+    px.assign(static_cast<std::size_t>(size) * size, 0);
+    const float s = size / 256.0f;
+    const auto mix = [](float a, float b, float t) { return a + (b - a) * t; };
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+            // the tile: the colour, very light, a little darker downwards
+            const float t = fy / size;
+            float r = mix(255.0f, R, 0.16f + 0.08f * t), g = mix(255.0f, G, 0.16f + 0.08f * t), b = mix(255.0f, B, 0.16f + 0.08f * t);
+            const auto over = [&](float cover, float cr, float cg, float cb) {
+                r = mix(r, cr, cover), g = mix(g, cg, cover), b = mix(b, cb, cover);
+            };
+            // its shadow, the back with its tab, a sheet of paper, the front
+            over(0.25f * Cover(fx, fy, 40 * s, 80 * s, 222 * s, 214 * s, 16 * s), R * 0.35f, G * 0.35f, B * 0.35f);
+            const float back = 0.78f;
+            over(Cover(fx, fy, 34 * s, 56 * s, 112 * s, 92 * s, 10 * s), R * back, G * back, B * back);
+            over(Cover(fx, fy, 34 * s, 70 * s, 222 * s, 204 * s, 14 * s), R * back, G * back, B * back);
+            over(Cover(fx, fy, 50 * s, 80 * s, 206 * s, 170 * s, 6 * s), 250, 250, 246);
+            const float lift = 0.12f * (1.0f - std::min(1.0f, std::max(0.0f, (fy - 96 * s) / (110 * s))));
+            over(Cover(fx, fy, 26 * s, 96 * s, 230 * s, 208 * s, 14 * s), mix(R, 255, lift), mix(G, 255, lift), mix(B, 255, lift));
+            over(0.55f * Cover(fx, fy, 34 * s, 100 * s, 222 * s, 104 * s, 2 * s), mix(R, 255, 0.5f), mix(G, 255, 0.5f), mix(B, 255, 0.5f));
+            px[static_cast<std::size_t>(y) * size + x] = SwitchFrontend::Ui::MakeColor(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
+                                                                                       static_cast<std::uint8_t>(b));
+        }
+    }
+}
+
+} // namespace
+
 std::string FolderIconName(const std::string& folder) {
     std::string name = folder;
     for (char& ch : name) {
@@ -763,6 +826,10 @@ void LoadIcon(Game& game, int& budget) {
                 return;
             }
         }
+        // (none: a folder, drawn, of its colour)
+        ++budget;
+        FolderPicture(game.tint, game.icon, 128);
+        game.icon_size = 128;
         return;
     }
     if (game.form == Game::Form::Homebrew) {

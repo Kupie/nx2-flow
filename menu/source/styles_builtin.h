@@ -1042,6 +1042,11 @@ function layout(ctx) {
       "size": 24
     },
     "subtitle": false,
+    "folder": {
+      "x": 84,
+      "y": 10,
+      "size": 22
+    },
     "texts": [
       {
         "text": "{time}",
@@ -1299,6 +1304,12 @@ function layout(ctx) {
     "counter": false,
     "title": false,
     "subtitle": false,
+    "folder": {
+      "x": 196,
+      "y": 20,
+      "size": 24,
+      "background": "#FFFFFFD8"
+    },
     "texts": [
       {
         "text": "{time}",

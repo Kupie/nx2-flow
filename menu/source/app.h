@@ -136,6 +136,8 @@ private:
     // (what was just pressed, by touch, the pointer or A on a button: a ring that fades, and an effect)
     float press_x0{}, press_y0{}, press_x1{}, press_y1{}, press_at{-10.0f};
     bool press_sounded{};
+    bool touch_carry{};   // (a game picked up by a finger held on it, in an arranged style)
+    float touch_edge{};   // (how long the finger carrying it has been at a side of the screen)
     void Pressed(float x0, float y0, float x1, float y1);
     void DrawPressed(SwitchFrontend::Ui::Canvas& c);
     // Sounds: the menu's levels (0 off, 1 low, 2 medium, 3 high), and what the screen was at the start of an Update, to tell
@@ -227,6 +229,9 @@ private:
     bool gpu_now{};
     std::string gpu_why_not;
     bool show_fps{};
+    bool show_labels{true}; // (Settings: the pad's buttons named on the menu's)
+    std::string KeyFor(const std::string& action);
+    bool Labels();
     bool force_scripts{};
     bool endless{true}; // menu.cfg's "endless": the shelf goes round
     int lap{};          // (an endless shelf: how many times it went round, either way; position is then past the games' own places)
@@ -249,6 +254,7 @@ private:
         struct Folder {
             std::string name;
             std::vector<std::string> members;
+            std::string color; // (a name of kFolderColors, or #RRGGBB; empty: the first)
         };
         std::vector<Folder> folders;
         std::string style; // (its own style's id; empty: the menu's)

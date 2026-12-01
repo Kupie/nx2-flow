@@ -620,6 +620,9 @@ int main(int argc, char** argv) {
         scripts.Shot("59-folder-carry");
         scripts.Press(Key('a'), 40);
         scripts.Shot("60-folder-dropped");
+        scripts.Press(Key('a'), 40);
+        scripts.Shot("63-folder-open");
+        scripts.Press(Key('b'), 30);
     }
     // the pointer (a Joy-Con 2 as a mouse): hovering a tile of Channels (a hand, "P1"), then the arrow on Coverflow
     Flow::Input point;

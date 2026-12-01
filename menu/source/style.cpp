@@ -551,6 +551,20 @@ bool ParseStyle(const std::string& text, Style& out) {
                 }
                 JS_FreeValue(ctx, v);
             };
+            if (JSValue fol = t.Get("folder"); JS_IsBool(fol)) {
+                out.folder_title = JS_ToBool(ctx, fol) != 0;
+            } else if (JS_IsObject(fol)) {
+                const Reader fr{ctx, fol};
+                out.folder_title = fr.Bool("show", true);
+                out.folder_x = static_cast<int>(fr.Num("x", out.folder_x));
+                out.folder_y = static_cast<int>(fr.Num("y", out.folder_y));
+                out.folder_size = std::clamp(static_cast<int>(fr.Num("size", out.folder_size)), 10, 64);
+                out.folder_color = fr.Color("color", 0u);
+                out.folder_background = fr.Color("background", 0u);
+                JS_FreeValue(ctx, fol);
+            } else {
+                JS_FreeValue(ctx, fol);
+            }
             if (JSValue bat = t.Get("battery"); JS_IsBool(bat)) {
                 out.show_battery = JS_ToBool(ctx, bat) != 0;
             } else if (JS_IsObject(bat)) {
@@ -613,6 +627,9 @@ bool ParseStyle(const std::string& text, Style& out) {
             const Reader b{ctx, buttons};
             out.show_corners = b.Bool("corners", true);
             out.focus_sides = b.Bool("sides", false);
+            out.key_x = b.Str("x", out.key_x);
+            out.key_y = b.Str("y", out.key_y);
+            out.labels = b.Bool("labels", true);
             out.start_hint = b.Bool("startHint", false);
             if (JSValue row = b.Get("row"); JS_IsObject(row)) {
                 const Reader rr{ctx, row};

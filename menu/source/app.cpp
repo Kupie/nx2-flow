@@ -118,7 +118,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom };
 enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
-                  kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic };
+                  kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
 constexpr int kMemoryLow = 2048, kMemoryHigh = 8992, kMemoryStep = 128;
@@ -296,6 +296,7 @@ void App::LoadSettings() {
     }
     show_fps = Value(cfg, "fps") == "on";
     endless = Value(cfg, "endless") != "off";
+    show_labels = Value(cfg, "labels") != "off";
     const auto level = [&](const char* key) {
         const std::string v = Value(cfg, key);
         return v == "off" ? 0 : v == "low" ? 1 : v == "high" ? 3 : 2;
@@ -321,6 +322,7 @@ void App::SaveSettings() {
     cfg["renderer"] = renderer;
     cfg["fps"] = show_fps ? "on" : "off";
     cfg["endless"] = endless ? "on" : "off";
+    cfg["labels"] = show_labels ? "on" : "off";
     static const char* const kLevels[] = {"off", "low", "medium", "high"};
     cfg["sounds"] = kLevels[std::clamp(sound_level, 0, 3)];
     cfg["music"] = kLevels[std::clamp(music_level, 0, 3)];
@@ -416,7 +418,7 @@ void App::LoadViews() {
             } else if (field[0] == "pick" && field.size() >= 2) {
                 views.back().picks.push_back(field[1]);
             } else if (field[0] == "folder" && field.size() >= 2) {
-                views.back().folders.push_back({field[1], {}});
+                views.back().folders.push_back({field[1], {}, field.size() >= 3 ? field[2] : std::string{}});
             } else if (field[0] == "in" && field.size() >= 2 && !views.back().folders.empty()) {
                 views.back().folders.back().members.push_back(field[1]);
             }
@@ -438,14 +440,14 @@ void App::SaveViews() {
         return;
     }
     std::fprintf(f, "# nx2-flow's views: view<tab>name<tab>source (games, switch2, switch1, homebrew, all, picks)[<tab>style],\n"
-                    "# then pick<tab>path lines (picks), and folder<tab>name lines each followed by in<tab>path lines.\n");
+                    "# then pick<tab>path lines (picks), and folder<tab>name[<tab>colour] lines each followed by in<tab>path lines.\n");
     for (const ViewDef& v : views) {
         std::fprintf(f, "view\t%s\t%s%s%s\n", v.name.c_str(), v.source.c_str(), v.style.empty() ? "" : "\t", v.style.c_str());
         for (const std::string& p : v.picks) {
             std::fprintf(f, "pick\t%s\n", p.c_str());
         }
         for (const ViewDef::Folder& fo : v.folders) {
-            std::fprintf(f, "folder\t%s\n", fo.name.c_str());
+            std::fprintf(f, "folder\t%s%s%s\n", fo.name.c_str(), fo.color.empty() ? "" : "\t", fo.color.c_str());
             for (const std::string& p : fo.members) {
                 std::fprintf(f, "in\t%s\n", p.c_str());
             }
@@ -515,6 +517,7 @@ void App::BuildView(const std::string& keep) {
                     group.title = fo.name;
                     group.path = "folder:" + fo.name;
                     group.members = fo.members;
+                    group.tint = FolderColorOf(fo.color);
                     group.note = Count(fo.members.size(), "thing", "things");
                     games.push_back(std::move(group));
                     inside.insert(fo.members.begin(), fo.members.end());
@@ -798,6 +801,12 @@ Request App::UpdateShelf(const Input& in) {
         return {};
     }
     const int was_selected = selected, was_lap = lap, was_slot = slot_sel;
+    if (Arranged() && carry < 0 && (in.x || in.y)) {
+        const std::string act = in.x ? CurStyle().key_x : CurStyle().key_y;
+        if (slots[slot_sel] >= 0) {
+            return DoAction(act);
+        }
+    }
     if (Arranged()) {
         if (Request r = UpdateArranged(in); r.kind != Request::Kind::None) {
             return r;
@@ -845,7 +854,9 @@ Request App::UpdateShelf(const Input& in) {
             Jump(in.zr ? page : -page);
         }
         if (in.x || in.y) {
-            Jump(0, in.x ? 1 : -1);
+            const std::string act = styles.empty() ? std::string{in.x ? "start_settings" : "options"}
+                                                   : (in.x ? CurStyle().key_x : CurStyle().key_y);
+            return DoAction(act);
         }
         if (in.a) {
             return StartGame(games[selected]);
@@ -1033,16 +1044,59 @@ Request App::UpdateTouch(const Input& in) {
         if (!touch_was) {
             touch_x0 = in.tx, touch_y0 = in.ty;
             touch_time = 0.0f;
+            touch_edge = 0.0f;
         }
         touch_x = in.tx, touch_y = in.ty;
         touch_time += last_dt;
         touch_was = true;
+        if (mode == Mode::Shelf && ask == Ask::None && Arranged() && !slots.empty()) {
+            const auto under = [&](int x, int y) -> const Hit* {
+                for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
+                    if (it->slot >= 0 && x >= it->x0 && x <= it->x1 && y >= it->y0 && y <= it->y1) {
+                        return &*it;
+                    }
+                }
+                return nullptr;
+            };
+            if (!touch_carry && carry < 0 && touch_time > 0.5f && std::abs(touch_x - touch_x0) < 24 && std::abs(touch_y - touch_y0) < 24) {
+                // held half a second on a game, without moving: picked up
+                if (const Hit* h = under(touch_x0, touch_y0); h && h->slot < static_cast<int>(slots.size()) && slots[h->slot] >= 0) {
+                    slot_sel = h->slot;
+                    selected = slots[slot_sel];
+                    carry = slot_sel;
+                    touch_carry = true;
+                    Pressed(h->x0, h->y0, h->x1, h->y1);
+                }
+            }
+            if (touch_carry) {
+                // the place under the finger is where it would go; held at a side of the screen, the page turns
+                if (const Hit* h = under(touch_x, touch_y); h && h->slot < static_cast<int>(slots.size())) {
+                    slot_sel = h->slot;
+                }
+                const int side = touch_x < 48 ? -1 : touch_x > 1280 - 48 ? 1 : 0;
+                touch_edge = side ? touch_edge + last_dt : 0.0f;
+                if (side && touch_edge > 0.7f) {
+                    touch_edge = 0.0f;
+                    Jump(side);
+                }
+            }
+        }
         return {};
     }
     if (!touch_was) {
         return {};
     }
     touch_was = false;
+    if (touch_carry) {
+        // let go: put down where it is (on a folder: in it), as A does
+        touch_carry = false;
+        if (carry >= 0 && Arranged()) {
+            Input drop;
+            drop.a = true;
+            return UpdateArranged(drop);
+        }
+        return {};
+    }
     const int mx = touch_x - touch_x0, my = touch_y - touch_y0;
     if (std::abs(mx) < 24 && std::abs(my) < 24) {
         if (ask != Ask::None) {
@@ -2746,6 +2800,8 @@ std::vector<App::Row> App::SettingsRows() {
                     "The menu's sounds as it is used: moving, choosing, going back. A style may have its own." + sound_help, true});
     rows.push_back({"Music", kLevelNames[std::clamp(music_level, 0, 3)],
                     "The music of the styles that have one (a WAV file in the style's folder: none of the menu's own)." + sound_help, true});
+    rows.push_back({"Button labels", show_labels ? "On" : "Off",
+                    "The pad's button on the menu's buttons that have one (A, X, Y, L R...). A style can turn them off for itself.", true});
     return rows;
 }
 
@@ -2849,6 +2905,9 @@ void App::ChangeSetting(int row, int dir, bool press) {
             OpenDump();
         }
         return;
+    case kSetLabels:
+        show_labels = !show_labels;
+        break;
     case kSetSounds:
     case kSetMusic: {
         int& level = row == kSetSounds ? sound_level : music_level;
@@ -3195,7 +3254,7 @@ void App::DrawShelfScreen(Canvas& c) {
         }
     }
     // Top line: the menu on the left, subtle host summary in the middle, library position on the right.
-    if (!look || look->show_header) {
+    if ((!look || look->show_header) && (open_group.empty() || (look && !look->folder_title))) {
         font.Draw(c, 28, 40, kName, 24, kColText);
         if (!views.empty()) {
             const std::string where = views[view].name + (open_group.empty() ? "" : "  /  " + open_group);
@@ -3337,6 +3396,7 @@ void App::DrawShelfScreen(Canvas& c) {
             struct Pill {
                 std::string hint;
                 std::string label;
+                std::string action;
             };
             static const std::pair<const char*, std::pair<const char*, const char*>> kActions[] = {
                 {"play", {"A", "Play"}}, {"flip", {"X", "Flip"}}, {"options", {"Y", "Options"}},
@@ -3347,23 +3407,25 @@ void App::DrawShelfScreen(Canvas& c) {
                 for (const StylePill& sp : look->pills) {
                     for (const auto& [action, hl] : kActions) {
                         if (sp.action == action) {
-                            pills.push_back({hl.first, sp.label.empty() ? hl.second : sp.label});
+                            pills.push_back({hl.first, sp.label.empty() ? hl.second : sp.label, action});
                         }
                     }
                 }
             } else {
-                pills = {{"A", "Play"}, {"X", "Flip"}, {"Y", "Options"}, {"ZR", "Start settings"}, {"L R", "Style"}, {"V", "Views"}};
+                pills = {{"A", "Play", "play"},          {"X", "Flip", "flip"},      {"Y", "Options", "options"},
+                         {"ZR", "Start settings", "start_settings"}, {"L R", "Style", "shelf"}, {"V", "Views", "views"}};
             }
             // (no button's name on them: the pad moves onto them, A does their work)
             int total = 0;
             for (const Pill& p : pills) {
-                total += PillWidth(font, "", p.label) + 10;
+                total += PillWidth(font, Labels() ? KeyFor(p.action) : std::string{}, p.label) + 10;
             }
             int px = (W - (total - 10)) / 2;
             for (const Pill& p : pills) {
-                const int pw = PillWidth(font, "", p.label);
+                const std::string key = Labels() ? KeyFor(p.action) : std::string{};
+                const int pw = PillWidth(font, key, p.label);
                 const bool lit = Focused(px + pw / 2.0f, static_cast<float>(bar_y));
-                DrawPill(c, font, px, bar_y - 17, "", p.label, lit);
+                DrawPill(c, font, px, bar_y - 17, key, p.label, lit);
                 AddButtonHit(static_cast<float>(px), static_cast<float>(bar_y - 17), static_cast<float>(px + pw), static_cast<float>(bar_y + 17), p.hint);
                 px += pw + 10;
             }
@@ -3384,7 +3446,8 @@ void App::DrawShelfScreen(Canvas& c) {
         for (const std::string& name : look->button_row) {
             for (const auto& b : kRow) {
                 if (name == b.name) {
-                    DrawRoundButton(c, font, b.icon, bx, look->button_row_y, 34, "", Focused(static_cast<float>(bx), static_cast<float>(look->button_row_y)));
+                    DrawRoundButton(c, font, b.icon, bx, look->button_row_y, 34, Labels() ? KeyFor(name) : std::string{},
+                                    Focused(static_cast<float>(bx), static_cast<float>(look->button_row_y)));
                     AddButtonHit(static_cast<float>(bx - 34), static_cast<float>(look->button_row_y - 34), static_cast<float>(bx + 34),
                                  static_cast<float>(look->button_row_y + 34), b.hint);
                 }
@@ -3394,11 +3457,6 @@ void App::DrawShelfScreen(Canvas& c) {
     }
     if (look) {
         // the style's own buttons, where it put them
-        static const struct {
-            const char* name;
-            const char* hint;
-        } kHints[] = {{"settings", "-"}, {"transfer", "ZL"}, {"style", "L R"}, {"options", "Y"}, {"start_settings", "ZR"},
-                      {"flip", "X"}, {"exit", "+"}, {"play", "A"}};
         static const struct {
             const char* name;
             Icon icon;
@@ -3443,15 +3501,12 @@ void App::DrawShelfScreen(Canvas& c) {
                 font.Draw(c, static_cast<int>(b.x) - font.Measure(said, ts) / 2,
                           static_cast<int>(under ? b.y + b.size * 0.32f : b.y + ts * 0.36f), said, ts, b.color);
             }
-            if (b.hint && false) { // (no button's name: the pad moves onto it)
-                for (const auto& h : kHints) {
-                    if (b.action == h.name) {
-                        const int tw = std::max(22, font.Measure(h.hint, 14) + 12);
-                        c.FillRoundRect(static_cast<int>(b.x + half - tw + 6), static_cast<int>(b.y - half - 8), tw, 20, 10, kColBadge);
-                        font.Draw(c, static_cast<int>(b.x + half - tw + 6 + (tw - font.Measure(h.hint, 14)) / 2), static_cast<int>(b.y - half + 7), h.hint, 14,
-                                  kColText);
-                    }
-                }
+            if (const std::string key = b.hint && Labels() ? KeyFor(b.action) : std::string{}; !key.empty()) {
+                // (the pad's button that does its work, on a small badge)
+                const int tw = std::max(22, font.Measure(key, 14) + 12);
+                c.FillRoundRect(static_cast<int>(b.x + half - tw + 6), static_cast<int>(b.y - half - 8), tw, 20, 10, kColBadge);
+                font.Draw(c, static_cast<int>(b.x + half - tw + 6 + (tw - font.Measure(key, 14)) / 2), static_cast<int>(b.y - half + 7), key, 14,
+                          kColText);
             }
         }
     }
@@ -3477,6 +3532,30 @@ void App::DrawShelfScreen(Canvas& c) {
                 nx -= 52;
             }
         }
+    }
+    if (mode == Mode::Shelf && !open_group.empty() && (!look || look->folder_title)) {
+        // an open folder: its name, and an arrow back out of it (A on it, a tap, or B)
+        const int size = look ? look->folder_size : 24;
+        const int fx = look ? look->folder_x : 32, fy = look ? look->folder_y : 30;
+        const u32 color = look && look->folder_color ? look->folder_color : kColText;
+        const u32 back = look && look->folder_background ? look->folder_background : kColSurface;
+        const std::string name = font.Truncate(open_group, size, 640);
+        const int h = size + 20, pad = 14, arrow = size;
+        const int w = pad + arrow + 12 + font.Measure(name, size) + pad + (Labels() ? font.Measure("B", 14) + 22 : 0);
+        const float cx = fx + w / 2.0f, cy = fy + h / 2.0f;
+        const bool lit = Focused(cx, cy);
+        if (lit) {
+            FillRoundRectShaded(c, fx - 4.0f, fy - 4.0f, w + 8.0f, h + 8.0f, h / 2.0f + 4, kColAccent, kColAccent);
+        }
+        FillRoundRectShaded(c, static_cast<float>(fx), static_cast<float>(fy), static_cast<float>(w), static_cast<float>(h), h / 2.0f, back, back);
+        DrawIcon(c, Icon::Back, fx + pad + arrow / 2.0f, cy, arrow * 0.9f, color);
+        font.Draw(c, fx + pad + arrow + 12, static_cast<int>(cy + size * 0.36f), name, size, color);
+        if (Labels()) {
+            const int kx = fx + w - pad - font.Measure("B", 14) - 10;
+            c.FillRoundRect(kx, static_cast<int>(cy) - 10, font.Measure("B", 14) + 10, 20, 10, kColBadge);
+            font.Draw(c, kx + 5, static_cast<int>(cy) + 5, "B", 14, kColText);
+        }
+        hits.push_back({static_cast<float>(fx), static_cast<float>(fy), static_cast<float>(fx + w), static_cast<float>(fy + h), -1, -1, "back"});
     }
     // The bar's corners: the settings and the receiver on the left, the way out on the right.
     if (!look || look->show_corners) {
@@ -3568,6 +3647,19 @@ void App::UpdateViews(const Input& in) {
             Notice("A game's or program's options (Options on the shelf) put it in this view");
         }
     } else if (k > nv && k <= nv + nf && !views.empty()) {
+        if (in.left || in.right) {
+            ViewDef::Folder& fo = views[view].folders[k - nv - 1];
+            const int n = static_cast<int>(std::size(kFolderColors));
+            int at = 0;
+            for (int c2 = 0; c2 < n; ++c2) {
+                if (FolderColorOf(fo.color) == kFolderColors[c2].rgb) {
+                    at = c2;
+                }
+            }
+            fo.color = kFolderColors[(at + (in.left ? n - 1 : 1)) % n].name;
+            SaveViews();
+            BuildView(Selected() ? Selected()->path : std::string{});
+        }
         if (in.a) {
             open_group = views[view].folders[k - nv - 1].name;
             BuildView();
@@ -3613,8 +3705,17 @@ void App::DrawViews(Canvas& c) {
     rows.push_back({"New view", "A", "A view of the games and programs you pick (with their options: Views and folders)."});
     if (!views.empty()) {
         for (const ViewDef::Folder& fo : views[view].folders) {
-            rows.push_back({"Folder: " + fo.name, Count(fo.members.size(), "thing", "things"),
-                            "A opens it. X deletes it (what is in it goes back to the view's top). In " + views[view].name + "."});
+            std::string color_name = fo.color.empty() ? kFolderColors[0].name : fo.color;
+            for (const FolderColor& fc : kFolderColors) {
+                if (FolderColorOf(fo.color) == fc.rgb) {
+                    color_name = fc.name;
+                }
+            }
+            Row fr{"Folder: " + fo.name, Count(fo.members.size(), "thing", "things") + ", " + color_name,
+                   "A opens it. Left and right: its colour (without a picture of its own in " + std::string{kFolderIcons} +
+                       "). X deletes it (what is in it goes back to the view's top). In " + views[view].name + ".",
+                   true};
+            rows.push_back(std::move(fr));
         }
         rows.push_back({"New folder in " + views[view].name, "A",
                         "Folders show in the grid styles made for them (Channels, Glass, Pastel, Grid, Cards: style.json's \"folders\"). "
@@ -3733,6 +3834,116 @@ void App::AddButtonHit(float x0, float y0, float x1, float y1, const std::string
 
 Request App::DoAction(const std::string& action) {
     focus_buttons = false;
+    // actions with what they act on after a colon: a game, a program, a style, a view, a folder
+    if (const std::size_t colon = action.find(':'); colon != std::string::npos) {
+        const std::string kind = action.substr(0, colon), what = action.substr(colon + 1);
+        const auto find = [&](std::vector<Game>& list) -> Game* {
+            // (by its title id, its path on the card, or its name, in that order)
+            for (Game& g : list) {
+                if (!g.id.empty() && LowerCase(g.id) == LowerCase(what)) {
+                    return &g;
+                }
+            }
+            for (Game& g : list) {
+                if (g.path == what) {
+                    return &g;
+                }
+            }
+            for (Game& g : list) {
+                if (LowerCase(g.title) == LowerCase(what)) {
+                    return &g;
+                }
+            }
+            return nullptr;
+        };
+        if (kind == "game" || kind == "select") {
+            for (std::size_t k = 0; k < games.size(); ++k) {
+                if (&games[k] == find(games)) {
+                    selected = static_cast<int>(k);
+                    position = static_cast<float>(selected);
+                    lap = 0;
+                    if (Arranged()) {
+                        for (std::size_t s2 = 0; s2 < slots.size(); ++s2) {
+                            if (slots[s2] == selected) {
+                                slot_sel = static_cast<int>(s2);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            if (kind == "select") {
+                return {};
+            }
+            if (Game* g = find(library)) {
+                return StartGame(*g);
+            }
+            Notice("No game \"" + what + "\" here", true);
+        } else if (kind == "homebrew") {
+            if (Exists(what)) {
+                return {Request::Kind::Homebrew, what, {}};
+            }
+            Notice("No program at " + what, true);
+        } else if (kind == "style") {
+            for (std::size_t k = 0; k < styles.size(); ++k) {
+                if (styles[k].id == what || LowerCase(styles[k].name) == LowerCase(what)) {
+                    UseStyle(static_cast<int>(k));
+                    return {};
+                }
+            }
+            Notice("No style \"" + what + "\"", true);
+        } else if (kind == "view") {
+            for (std::size_t k = 0; k < views.size(); ++k) {
+                if (LowerCase(views[k].name) == LowerCase(what)) {
+                    StepView(static_cast<int>(k) - view);
+                    return {};
+                }
+            }
+            Notice("No view \"" + what + "\"", true);
+        } else if (kind == "folder") {
+            if (!views.empty()) {
+                for (const ViewDef::Folder& fo : views[view].folders) {
+                    if (LowerCase(fo.name) == LowerCase(what)) {
+                        open_group = fo.name;
+                        BuildView();
+                        return {};
+                    }
+                }
+            }
+            Notice("No folder \"" + what + "\" in this view", true);
+        } else if (kind == "notice") {
+            Notice(StyleWords(what));
+        } else if (kind == "sound") {
+            Sound::Effect(what);
+        }
+        return {};
+    }
+    if (action == "random" || action == "first" || action == "last" || action == "back" || action == "home") {
+        const int n = static_cast<int>(games.size());
+        if (action == "back" || action == "home") {
+            // (out of the folder; home: and the first game)
+            if (!open_group.empty()) {
+                const std::string was = "folder:" + open_group;
+                open_group.clear();
+                BuildView(action == "back" ? was : std::string{});
+            }
+            if (action == "back") {
+                return {};
+            }
+        }
+        if (n > 0) {
+            selected = action == "random" ? static_cast<int>(std::rand() % n) : action == "last" ? n - 1 : 0;
+            position = static_cast<float>(selected);
+            lap = 0;
+            flipped = false;
+            for (std::size_t s2 = 0; s2 < slots.size(); ++s2) {
+                if (slots[s2] == selected) {
+                    slot_sel = static_cast<int>(s2);
+                }
+            }
+        }
+        return {};
+    }
     Game* game = Selected();
     if (action == "play") {
         return game ? StartGame(*game) : Request{};
@@ -4318,6 +4529,32 @@ void App::ApplySound() {
             std::fclose(f);
         }
     }
+}
+
+// The pad's button that does an action on the shelf (its label), or nothing.
+std::string App::KeyFor(const std::string& action) {
+    if (action == "play") {
+        return "A";
+    }
+    if (action == "shelf" || action == "style") {
+        return "L R";
+    }
+    if (action == "views") {
+        return "LS";
+    }
+    if (!styles.empty()) {
+        if (action == CurStyle().key_x) {
+            return "X";
+        }
+        if (action == CurStyle().key_y) {
+            return "Y";
+        }
+    }
+    return {};
+}
+
+bool App::Labels() {
+    return show_labels && (styles.empty() || CurStyle().labels);
 }
 
 void App::Pressed(float x0, float y0, float x1, float y1) {

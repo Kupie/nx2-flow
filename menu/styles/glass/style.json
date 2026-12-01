@@ -103,6 +103,11 @@
       "size": 24
     },
     "subtitle": false,
+    "folder": {
+      "x": 84,
+      "y": 10,
+      "size": 22
+    },
     "texts": [
       {
         "text": "{time}",

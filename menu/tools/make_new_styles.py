@@ -223,6 +223,7 @@ STYLES['glass'] = ({
     'cover': {'reflection': False, 'float': False, 'case': False, 'outline': '#1FB2EE'},
     'text': {'header': False, 'host': False, 'counter': False, 'battery': {'show': True, 'x': 1180, 'y': 20, 'size': 16},
              'title': {'show': True, 'y': 40, 'size': 24}, 'subtitle': False,
+             'folder': {'x': 84, 'y': 10, 'size': 22},
              'texts': [{'text': '{time}', 'x': 1150, 'y': 40, 'size': 20, 'color': '#7C858E', 'align': 'right'}]},
     'buttons': {
         'pills': False,
@@ -722,6 +723,7 @@ STYLES['pastel'] = ({
     ],
     'cover': {'reflection': False, 'float': False, 'case': False, 'outline': '#2F7BF6'},
     'text': {'header': False, 'host': False, 'counter': False, 'title': False, 'subtitle': False,
+             'folder': {'x': 196, 'y': 20, 'size': 24, 'background': '#FFFFFFD8'},
              'texts': [{'text': '{time}', 'x': 99, 'y': 47, 'size': 26, 'align': 'center'},
                        {'text': '{date}', 'x': 99, 'y': 67, 'size': 13, 'align': 'center', 'color': '#6D7286'},
                        {'text': '{battery}', 'x': 1181, 'y': 66, 'size': 15, 'align': 'center'},
