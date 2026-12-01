@@ -1,4 +1,4 @@
-// From nx2-layered (MIT; layered/lfs_core.h of its development, 03324ed), shared with it: changes made here go there too, and
+// From nx2-layered (MIT; layered/lfs_core.h of its development, 00da69e), shared with it: changes made here go there too, and
 // back. nx2-flow's one change: swap_out_dir, swap_out with the slot's folder given whole (nx2-flow keeps a game's saves in its
 // own folder).
 //
@@ -65,6 +65,18 @@ static int listed_in(const char *dir, const char *name) {
 }
 // The state of a game in a title's place: its name, the title's folder in kaiHEN's, whether saves were swapped, and the slot;
 // 0 when there is none
+// (whether the state says the game's saves are served from the card by the stand-in module: its 7th field, written by a start
+// that didn't swap them. A state without it, or one of a start that swapped them, is 0)
+static int state_card(const char *state) {
+    FILE *f = fopen(state, "r");
+    if (!f) return 0;
+    char g[64] = {0};
+    unsigned long long fo = 0, donor = 0;
+    int kept = 0, sv = 0, sl = 1, card = 0;
+    const int got = fscanf(f, "%63s %llx %d %llx %d %d %d", g, &fo, &kept, &donor, &sv, &sl, &card);
+    fclose(f);
+    return got == 7 && card == 1;
+}
 static int state_read(const char *state, char *game, size_t game_size, u64 *folder, int *saves, int *slot) {
     FILE *f = fopen(state, "r");
     if (!f) return 0;
@@ -468,12 +480,17 @@ static const char *standin_allowed(const char *allowed, const char *game, char *
 // the highest subsdk slot the game has a stub for (kaiHEN gives it the next free slot), that stub set aside as <slot>.stub.nx2,
 // as Put back expects (stand_in_out, lfs_core.h). The title's services are written into it, so that a refusal the game's SDK
 // gets past by asking for another form of the service is left alone.
-static void standin_in(const char *at, const char *nso, const char *allowed) {
+// saves: the folder of the game's saves on the card (its slot, one folder per user in it), or NULL. Written into the module
+// too, it serves the game's own saves from there, through kaiHEN, so that the title's saves needn't be swapped with the
+// game's; a module that hasn't the place for it (an earlier one) leaves them to be swapped.
+// title: the game's own id, told to the module with the folder: a save asked by another program's id isn't served from it.
+// Returns 0 when the module wasn't put in, 1 when it was, 2 when it was and it serves the saves from the card.
+static int standin_in(const char *at, const char *nso, const char *allowed, const char *saves, u64 title) {
     static u8 m[0x10000];
     FILE *f = fopen(nso, "rb");
     if (!f) {
         say("the service stand-in isn't on the card (%s): a service the title doesn't allow is refused as before\n", nso);
-        return;
+        return 0;
     }
     const size_t size = fread(m, 1, sizeof m, f);
     fclose(f);
@@ -484,7 +501,20 @@ static void standin_in(const char *at, const char *nso, const char *allowed) {
         if (!memcmp(m + k, magic, 16)) list = m + k + 16;
     if (size < 0x100 || size == sizeof m || memcmp(m, "NSO0", 4) || !list) {
         say("the service stand-in on the card isn't one this knows (an older or compressed file): not put in\n");
-        return;
+        return 0;
+    }
+    // (the saves' folder, after its own mark: 0x200 bytes, the path as kaiHEN takes it, without "sdmc:")
+    int serves = 0;
+    static const char saves_magic[16] = "NX2STANDIN-SAV1";
+    for (size_t k = 0; k + 16 + 0x200 + 8 <= size; k++) {
+        if (memcmp(m + k, saves_magic, 16)) continue;
+        memset(m + k + 16, 0, 0x200 + 8);
+        if (saves && !strncmp(saves, "sdmc:", 5)) saves += 5;
+        if (saves && saves[0] == '/' && strlen(saves) < 0x1C0) {
+            memcpy(m + k + 16, saves, strlen(saves)), serves = 1;
+            memcpy(m + k + 16 + 0x200, &title, 8);  // (after the folder's 0x200 bytes)
+        }
+        break;
     }
     u32 count = 0;
     memset(list + 8, 0, 192 * 8);
@@ -503,12 +533,12 @@ static void standin_in(const char *at, const char *nso, const char *allowed) {
     }
     if (k < 0) {
         say("the service stand-in: the game has every subsdk slot, none is free for it: not put in\n");
-        return;
+        return 0;
     }
     snprintf(aside, sizeof aside, "%s.nx2", stub);
     if (exists(aside) || rename(stub, aside)) {
         say("the service stand-in: %s couldn't be set aside: not put in\n", stub);
-        return;
+        return 0;
     }
     f = fopen(slot, "wb");
     const int ok = f && fwrite(m, 1, size, f) == size;
@@ -516,11 +546,13 @@ static void standin_in(const char *at, const char *nso, const char *allowed) {
     if (ok && f) {
         say("the service stand-in put in as subsdk%d, with the title's %u services: a service it doesn't allow is answered with "
             "nothing instead of closing the game\n", k, (unsigned)count);
-        return;
+        if (serves) say("saves: the game's own are served straight from the card (%s) by that module: the title's saves aren't touched\n", saves);
+        return serves ? 2 : 1;
     }
     remove(slot);
     rename(aside, stub);
     say("the service stand-in couldn't be written: not put in\n");
+    return 0;
 }
 
 // ---------------------------------------------------------------- what an earlier start moved, put back

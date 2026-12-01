@@ -626,7 +626,9 @@ static int paths_in(const char *at, int image, int loose) {
     return 1;
 }
 
+static int saves_on_card;  // (set by move_in: the stand-in module serves the game's saves from the card, so none are swapped)
 static int move_in(u64 folder_id, u64 donor, FlowState *s) {
+    saves_on_card = 0;
     char at[256], from[300], to[300];
     snprintf(at, sizeof at, CONTENTS "/%016llx", (unsigned long long)folder_of(folder_id));
     snprintf(from, sizeof from, "%s/exefs/main", G->home), snprintf(to, sizeof to, "%s/exefs.nsp", G->home);
@@ -736,7 +738,16 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
             return -1;
         }
         // (the module is 64-bit code: a 32-bit game's process can't load it)
-        if (G->standin && G->kind != 4) standin_in(at, STANDIN_NSO, title_services(donor));
+        if (G->standin && G->kind != 4) {
+            // (its saves straight from the card: the module opens the card through kaiHEN 20261201's RO; the game's options)
+            const char *sv = G->sdsaves && G->saves && hen_serves_npdm() ? G->saves : NULL;
+            if (sv) mkdirs_for(sv), mkdir(sv, 0777);  // (with its parents)
+            else if (G->saves)
+                say(G->sdsaves ? "saves: straight from the card needs kaiHEN 20261201 or later: swapped with the title's instead\n"
+                               : "saves on the card: off (the game's options): swapped with the title's, as before\n");
+            saves_on_card = standin_in(at, STANDIN_NSO, title_services(donor), sv, G->title) == 2;
+            if (sv && !saves_on_card) say("saves: the module on the card can't serve them (an earlier one?): swapped with the title's instead\n");
+        }
         else say(G->kind == 4 ? "the service stand-in isn't put in a 32-bit game (it is 64-bit code): a service the title doesn't allow is refused\n"
                               : "the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
     }
@@ -1070,7 +1081,14 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
                  "exFAT card). Nothing was started.");
         goto end;
     }
-    if (slot) {
+    if (slot && saves_on_card) {
+        // (served from the card by the module: nothing swapped, so nothing to swap back)
+        s.donor = folder_of(donor);
+        snprintf(s.slot, sizeof s.slot, "%s", slot);
+        s.saves = 0;
+        flow_state_write(&s);
+        say("saves: %s, read and written there by the game itself; the title's own saves are left as they are\n", slot);
+    } else if (slot) {
         s.donor = folder_of(donor);
         snprintf(s.slot, sizeof s.slot, "%s", slot);
         s.saves = swap_in(donor, slot);

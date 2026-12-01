@@ -118,6 +118,7 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 
 // The mods checked for a start through LayeredFS (game.cfg's modson: names of folders of modsets/, a | between them).
 constexpr int kSheetModItem = 200;  // (a row for each mod set: kSheetModItem + its place in mod_sets)
+constexpr int kSheetSdSaves = 150;  // (the game's saves straight on the card, or swapped with the title's)
 static std::vector<std::string> mods_checked(const std::string& said) {
     std::vector<std::string> names;
     std::size_t at = 0;
@@ -1374,6 +1375,7 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     s.card_save = CardSave(game);
     s.ngc = Value(cfg, "ngc") != "off";
     s.standin = Value(cfg, "standin") != "off";  // (game.cfg's standin=off: refused as the console does)
+    s.sdsaves = Value(cfg, "sdsaves") != "off";  // (the game's options: Saves on the card)
     return s;
 }
 
@@ -2119,6 +2121,14 @@ std::vector<App::Row> App::SheetRows() {
     for (std::size_t k = 0; k < rows.size(); ++k) {
         rows[k].id = static_cast<int>(k); // (pushed in SheetRow's order)
     }
+    // (through LayeredFS: the game's saves read and written straight in its slot on the card, or swapped with the title's)
+    Row sd_saves{"Saves on the card", Value(game_cfg, "sdsaves") == "off" ? "Off" : "On",
+                 "On (the default): started through LayeredFS, the game reads and writes its saves straight in its slot on the card, and "
+                 "the saves of the title it runs in place of are never touched. It takes kaiHEN 20261201 or later and the service "
+                 "stand-in (/nx2-flow/standin.nso); not for a 32-bit game. Off: the slot's saves are swapped with the title's while the "
+                 "game runs, as before. The saves are the same either way: switch whenever a game has trouble saving.",
+                 true};
+    sd_saves.id = kSheetSdSaves;
     // (a row for each mod set, to check several at once for a start through LayeredFS)
     std::vector<Row> mod_rows;
     {
@@ -2137,6 +2147,7 @@ std::vector<App::Row> App::SheetRows() {
         }
     }
     if (!sheet_layered) {
+        rows.push_back(sd_saves);
         for (const Row& mod : mod_rows) {
             rows.push_back(mod);
         }
@@ -2175,6 +2186,7 @@ std::vector<App::Row> App::SheetRows() {
                            "/). Left/Right: another slot; A opens the slots, to make or copy one. An empty slot starts the game anew.";
             }
         }
+        only.push_back(sd_saves);
         for (const Row& mod : mod_rows) {
             only.push_back(mod);
         }
@@ -2209,6 +2221,15 @@ std::vector<App::Row> App::SheetRows() {
 void App::ChangeSheet(int row, int dir, bool press) {
     Game* game = Selected();
     if (!game) {
+        return;
+    }
+    if (row == kSheetSdSaves) {
+        if (Value(game_cfg, "sdsaves") == "off") {
+            game_cfg.erase("sdsaves");
+        } else {
+            game_cfg["sdsaves"] = "off";
+        }
+        WriteGameCfg();
         return;
     }
     if (row >= kSheetModItem && row < kSheetModItem + static_cast<int>(mod_sets.size())) {
