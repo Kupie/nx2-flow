@@ -213,6 +213,11 @@ static int flow_put_back(void) {
     if (exists(from) && exists(to)) remove(from);  // (an empty mark: the game's folder has one already)
     move_back(from, to, &bad);
     snprintf(from, sizeof from, "%s/romfs.layer.bin", at), snprintf(to, sizeof to, "%s/romfs.layer.bin", s.home), move_back(from, to, &bad);
+    // (kaiHEN 20261201's romfs.replace and the nx2 fork's nx2.ini: made by the start, only taken out)
+    snprintf(from, sizeof from, "%s/romfs.replace", at);
+    if (exists(from) && remove(from)) say("  %s not removed\n", from), bad = 1;
+    snprintf(from, sizeof from, "%s/nx2.ini", at);
+    if (exists(from) && remove(from)) say("  %s not removed\n", from), bad = 1;
     snprintf(from, sizeof from, "%s/romfs", at);
     if (s.romfs_dir) snprintf(to, sizeof to, "%s/romfs", s.home), move_back(from, to, &bad);
     else if (s.mods[0]) rm_tree(from);           // (a copy of the mods: the set itself was never moved)
@@ -301,11 +306,11 @@ static int is_self(u64 d) { return folder_of(d) == folder_of(G->title); }
 // The game's own main.npdm (its folder's exefs/main.npdm), as nx2-layered's build reads it: its system resource size (word 0x14:
 // a title known to keep less isn't taken, unless Whole RomFS gives the game its own through the modified kaiHEN) and the
 // services its ACI uses (a title that doesn't allow one is warned of). Not known for a game whose code is an exefs.nsp.
-static u32 game_srs;
+static u32 game_srs, game_stack;
 static int game_srs_known;
 static char game_sac[1024];
 static void game_npdm(void) {
-    game_srs = 0, game_srs_known = 0, game_sac[0] = 0;
+    game_srs = 0, game_stack = 0, game_srs_known = 0, game_sac[0] = 0;
     char p[300];
     snprintf(p, sizeof p, "%s/exefs/main.npdm", G->home);
     FILE *f = fopen(p, "rb");
@@ -314,7 +319,7 @@ static void game_npdm(void) {
     const size_t n = fread(d, 1, sizeof d, f);
     fclose(f);
     if (n < 0x80 || memcmp(d, "META", 4)) return;
-    memcpy(&game_srs, d + 0x14, 4);
+    memcpy(&game_srs, d + 0x14, 4), memcpy(&game_stack, d + 0x1C, 4);
     game_srs_known = 1;
     npdm_services(d, n);
     snprintf(game_sac, sizeof game_sac, "%s", npdm_sac_last);
@@ -322,9 +327,11 @@ static void game_npdm(void) {
 }
 // The services the game uses that the title doesn't allow its process (it runs with the title's main.npdm), into out; how many.
 // 0 when either list isn't known, and for the game itself. ngc:u isn't needed with the name filter's stand-in.
+#define STANDIN_NSO "sdmc:/nx2-flow/standin.nso"  // (the service stand-in, the kaiHEN fork's standin/: standin_in, lfs_core.h)
 static int game_services_missing(u64 donor, char *out, size_t size) {
     out[0] = 0;
     if (is_self(donor) || !game_sac[0]) return 0;
+    if (G->standin && exists(STANDIN_NSO)) return 0;  // (a refused service answered with nothing: the game isn't closed for it)
     const char *allowed = title_services(donor);
     if (!allowed) return 0;
     static char with_ngc[1100];
@@ -558,7 +565,42 @@ static int swap_in(u64 donor, const char *slot) {
 }
 
 // ---------------------------------------------------------------- the game moved into the donor's place
-static int move_in(u64 folder_id, FlowState *s) {
+// With the nx2 fork's HEN (it reads nx2.ini) the game's files needn't be moved in: kaiHEN's folder gets nx2.ini, which names
+// them where they are: romfs.bin (as the whole RomFS with Whole RomFS), romfs.layer.bin, the game's romfs/ and its mods (their
+// romfs/, or the set itself, as copy_tree would take it). Only the code still moves (renames). 0: not so; moved as before.
+static int paths_in(const char *at, int image, int loose) {
+    if (!hen_reads_nx2ini()) return 0;
+    char dirs[3][400], p[400];
+    int n = 0;
+    if (loose) snprintf(dirs[n++], sizeof dirs[0], "%s/romfs", G->home);
+    if (G->mods && is_dir(G->mods)) {
+        snprintf(p, sizeof p, "%s/romfs", G->mods);
+        snprintf(dirs[n++], sizeof dirs[0], "%s", is_dir(p) ? p : G->mods);
+    }
+    for (int k = 0; k < n; k++)
+        if (strpbrk(dirs[k], ";#=")) {
+            say("nx2.ini: a folder's name has ; # or = in it, so the files are moved in instead\n");
+            return 0;
+        }
+    char path[300];
+    snprintf(path, sizeof path, "%s/nx2.ini", at);
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "; nx2-flow: the game's files where they are (removed when it is put back)\n[romfs]\n");
+    if (image) fprintf(f, "image = %s/romfs.bin\nreplace = %d\n", G->home, G->whole ? 1 : 0);
+    snprintf(p, sizeof p, "%s/romfs.layer.bin", G->home);
+    if (image && exists(p)) fprintf(f, "layer = %s\n", p);
+    for (int k = 0; k < n; k++) fprintf(f, "dir = %s\n", dirs[k]);
+    if (fclose(f)) {
+        remove(path);
+        return 0;
+    }
+    say("nx2.ini: the game's files named where they are (%s%d folder(s) of files): nothing of them moved or copied\n",
+        image ? "romfs.bin, " : "", n);
+    return 1;
+}
+
+static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     char at[256], from[300], to[300];
     snprintf(at, sizeof at, CONTENTS "/%016llx", (unsigned long long)folder_of(folder_id));
     snprintf(from, sizeof from, "%s/exefs/main", G->home), snprintf(to, sizeof to, "%s/exefs.nsp", G->home);
@@ -583,7 +625,8 @@ static int move_in(u64 folder_id, FlowState *s) {
     // (a game another start put there, nx2-layered's or one whose record is lost: not the donor's own mods. Set aside as them,
     // it would be put back in the title's place, and its saves swapped over the title's, at the next put back)
     if ((exists(at) || listed_in(CONTENTS, name)) &&
-        (listed_in(game_ex, "sdk.nx2") || listed_in(at, "romfs.bin") || listed_in(at, "romfs.whole") || listed_in(at, "romfs.layer.bin"))) {
+        (listed_in(game_ex, "sdk.nx2") || listed_in(at, "romfs.bin") || listed_in(at, "romfs.whole") || listed_in(at, "romfs.layer.bin") ||
+         listed_in(at, "nx2.ini"))) {
         say("%s holds a game another start put there (nx2-layered's?): put it back from there first. Nothing moved\n", at);
         return -1;
     }
@@ -617,8 +660,11 @@ static int move_in(u64 folder_id, FlowState *s) {
         if (G->whole) say("romfs.whole not made: the game's files are a romfs/ folder, not a romfs.bin\n");
         if (exists(from) && remove(from)) say("romfs.whole couldn't be deleted from %s\n", G->home);
     }
+    const int by_path = paths_in(at, image, loose);
+    if (by_path) s->romfs_dir = 0;  // (its romfs/ stays where it is)
     static const char *const parts[] = {"exefs", "exefs.nsp", "romfs.bin", "romfs", "romfs.whole", "romfs.layer.bin"};
     for (int k = 0; k < 6; k++) {
+        if (by_path && k >= 2) break;  // (the files: named by nx2.ini)
         snprintf(from, sizeof from, "%s/%s", G->home, parts[k]);
         if (!exists(from)) continue;
         snprintf(to, sizeof to, "%s/%s", at, parts[k]);
@@ -648,6 +694,20 @@ static int move_in(u64 folder_id, FlowState *s) {
         if (mark && !fclose(mark)) say("main.npdm's system resource size: the game's own, %u KB (served by the modified kaiHEN)\n", (unsigned)(game_srs >> 10));
         else say("main.npdm's system resource size couldn't be set: the title's own is used\n");
     }
+    // (kaiHEN 20261201's name for the whole-RomFS mark, romfs.replace: made anew in the title's place; put back takes it out)
+    if (G->whole && image && !by_path) {
+        char name[400];
+        snprintf(name, sizeof name, "%s/romfs.replace", at);
+        FILE *mark = fopen(name, "w");
+        if (!mark || fclose(mark)) say("romfs.replace couldn't be made: kaiHEN 20261201 lays romfs.bin over the title's files\n");
+    }
+    // (kaiHEN 20261201: the title's main.npdm with the game's system resource size and stack, and the service stand-in; for a
+    // title other than the game itself. lfs_core.h)
+    if (!is_self(donor) && is_dir(ex)) {
+        npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack);
+        if (G->standin) standin_in(at, STANDIN_NSO, title_services(donor));
+        else say("the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
+    }
     // (nx2-layered's name filter stand-in: when the game's folder has ngc-sdk.nso (nx2-layered's install makes it: the game's sdk
     // with its ProfanityFilter answering without the ngc:u service) and the game's options allow it, it goes in as the game's sdk,
     // the game's own set aside as sdk.nx2; only renames. Put back moves them back (stand_in_out))
@@ -666,7 +726,9 @@ static int move_in(u64 folder_id, FlowState *s) {
     // RomFS's files (nx2-flow's mods/ as the game loader reads it), less its Code/ (the game loader's hooks). Its exefs/, if it has
     // one, isn't taken: it would be written over the game's own program. The copy is deleted when everything is put back; the
     // set itself is never touched. Not for a game whose own files are loose: they would be mixed.
-    if (G->mods && is_dir(G->mods)) {
+    if (G->mods && is_dir(G->mods) && by_path) {
+        say("the mods (%s): named by nx2.ini where they are, over the game's files\n", G->mods);
+    } else if (G->mods && is_dir(G->mods)) {
         if (loose) {
             say("the mods (%s) are not used: the game's own files are a romfs/ folder, which they would be mixed into\n", G->mods);
         } else {
@@ -967,7 +1029,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     const char *slot = is_self(donor) ? self_slot() : g->saves;
     if (slot) back_up_saves(donor);
     FlowState s;
-    if (move_in(run, &s) < 0) {
+    if (move_in(run, donor, &s) < 0) {
         snprintf(msg, size, "The game couldn't be put in place: its code or files couldn't be moved (a romfs.bin of 4 GB or more needs an "
                  "exFAT card). Nothing was started.");
         goto end;

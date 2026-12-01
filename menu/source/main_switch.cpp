@@ -404,6 +404,7 @@ static LfsGame GameOf(const LayeredStart& start) {
     g.self_saves = start.self_saves.empty() ? nullptr : start.self_saves.c_str();
     g.card_save = start.card_save;
     g.ngc = start.ngc ? 1 : 0;
+    g.standin = start.standin ? 1 : 0;
     g.svc_ok = start.svc_ok ? 1 : 0;
     return g;
 }

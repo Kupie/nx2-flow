@@ -1340,6 +1340,7 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     }
     s.card_save = CardSave(game);
     s.ngc = Value(cfg, "ngc") != "off";
+    s.standin = Value(cfg, "standin") != "off";  // (game.cfg's standin=off: refused as the console does)
     return s;
 }
 

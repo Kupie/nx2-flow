@@ -48,6 +48,8 @@ typedef struct {
     uint64_t card_save;     // the game's saves on the card, the largest user's of any slot (bytes; 0: none): what its save size is
                             // taken from when nothing else tells it
     int ngc;                // the name filter's stand-in (the game folder's ngc-sdk.nso, nx2-layered's) put in as its sdk
+    int standin;            // the service stand-in (sdmc:/nx2-flow/standin.nso, the kaiHEN fork's standin/) put in its code: a
+                            // service the title doesn't allow is answered with nothing instead of refused (kaiHEN 20261201)
     int svc_ok;             // the user was told the title doesn't allow services the game uses, and goes on
 } LfsGame;
 

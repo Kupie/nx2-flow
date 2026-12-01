@@ -95,6 +95,7 @@ card's root.
 ```
 /switch/nx2-flow/nx2-flow.nro      the menu (what the homebrew menu shows)
 /switch/nx2-flow/nx2-game.nro      the game loader
+/nx2-flow/standin.nso              the service stand-in (kaiHEN 20261201 or later; below)
 /nx2-flow/games/                   your NUP files (another folder can be picked in the menu)
 /nx2-flow/covers/                  covers
 /nx2-flow/<title id>/              one folder for each game: saved data, logs, mods, settings
@@ -171,7 +172,16 @@ knows the game as that title, so:
   turns it off).
 - *Whole RomFS* (Settings, or per game; on by default): writes an empty `romfs.whole` next to `romfs.bin` before the start, for a kaiHEN fork
   that mounts `romfs.bin` as the full RomFS instead of per-file overrides, and `exefs/main.npdm.srs.<hex>` with the game's own
-  system resource size. Stock kaiHEN ignores both.
+  system resource size. Stock kaiHEN ignores both. kaiHEN 20261201's own mark, `romfs.replace`, is made too.
+- *kaiHEN 20261201*: the title's own `main.npdm` (its copy in `/nx2/.npdm/`) is put in the game's code with the game's system
+  resource size and main thread stack where they are larger, which 20261201 serves since its signed part and permissions are the
+  title's (the game's own `main.npdm` is set aside meanwhile). *Service stand-in* (game.cfg `standin=off` turns it off): the
+  module `/nx2-flow/standin.nso` (the kaiHEN fork's `standin`, `menu/standin.nso` here) goes into a free `subsdk` slot, so that
+  a service the title doesn't allow is answered with nothing instead of closing the game; graphics, input, files and sound are
+  never stood in for.
+- *Nothing moved* (the nx2 fork of kaiHEN 20261201 only): its HEN reads `nx2.ini` in the title's place, which names where the
+  game's `romfs.bin`, its layer, its `romfs/` and its mods are; the menu writes that instead of moving or copying them, and
+  removes it when the game is put back. Only the code is moved.
 
 What a start did is in `/nx2-flow/<title id>/layered-log.txt`; what putting it back did, in `/nx2-flow/layered-restore.txt`.
 `docs/layout.md` has the details.

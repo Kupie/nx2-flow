@@ -33,13 +33,18 @@ enum { MODE_AUTO, MODE_CURRENT, MODE_RANDOM, MODE_TITLE };
 // and what a plain start of it uses), 1 to 9 a save slot of the card, swapped in as with any other donor. slot is for other donors)
 // (whole: the game's files (romfs.bin) served as its whole RomFS, in place of the title's own (romfs.whole put beside them in
 // kaiHEN's folder): what a game of many files needs. It takes a modified kaiHEN; stock kaiHEN ignores the mark. Yes by default)
+// (standin: a service the title doesn't allow the game answered by the stand-in module (/switch/nx2-layered/standin.nso, the
+// kaiHEN fork's standin/) with "done, nothing" instead of the refusal that closes the game. Yes by default; an advanced option)
 typedef struct {
     int mode, self, slot, ask, selfsave, whole, ngc;  // (ngc: the name filter's stand-in, an advanced option of Donor options)
+    int standin;
+    int paths;  // (with the nx2 fork's HEN, the files named by nx2.ini instead of moved in; donor.cfg's paths=0 moves them)
     u64 title;
 } DonorCfg;
 
 static void cfg_read(const char *game, DonorCfg *c) {
     c->mode = MODE_AUTO, c->self = 1, c->title = 0, c->slot = 1, c->ask = 1, c->selfsave = 0, c->whole = 1, c->ngc = 1;
+    c->standin = 1, c->paths = 1;
     char p[256], line[128];
     snprintf(p, sizeof p, "sdmc:/nx2/%s/donor.cfg", game);
     FILE *f = fopen(p, "r");
@@ -58,6 +63,8 @@ static void cfg_read(const char *game, DonorCfg *c) {
         else if (!strcmp(line, "selfsave")) c->selfsave = atoi(v);
         else if (!strcmp(line, "whole")) c->whole = atoi(v) != 0;
         else if (!strcmp(line, "ngc")) c->ngc = atoi(v) != 0;
+        else if (!strcmp(line, "standin")) c->standin = atoi(v) != 0;
+        else if (!strcmp(line, "paths")) c->paths = atoi(v) != 0;
     }
     fclose(f);
     if (c->mode == MODE_TITLE && !c->title) c->mode = MODE_AUTO;
@@ -70,8 +77,8 @@ static int cfg_write(const char *game, const DonorCfg *c) {
     snprintf(p, sizeof p, "sdmc:/nx2/%s/donor.cfg", game);
     FILE *f = fopen(p, "w");
     if (!f) return -1;
-    fprintf(f, "mode=%s\nself=%d\nslot=%d\nask=%d\nselfsave=%d\nwhole=%d\nngc=%d\n", modes[c->mode], c->self, c->slot, c->ask, c->selfsave,
-            c->whole, c->ngc);
+    fprintf(f, "mode=%s\nself=%d\nslot=%d\nask=%d\nselfsave=%d\nwhole=%d\nngc=%d\nstandin=%d\npaths=%d\n", modes[c->mode], c->self, c->slot,
+            c->ask, c->selfsave, c->whole, c->ngc, c->standin, c->paths);
     if (c->title) fprintf(f, "title=%016llx\n", (unsigned long long)c->title);
     return fclose(f) ? -1 : 0;
 }

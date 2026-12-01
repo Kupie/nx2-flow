@@ -42,6 +42,7 @@ struct LayeredStart {
     std::string self_saves; // in place of itself: a slot's folder to swap in; empty: the console's own saves
     std::uint64_t card_save{}; // the game's saves on the card, the largest user's of any slot (bytes)
     bool ngc{true};         // the name filter's stand-in (the folder's ngc-sdk.nso, nx2-layered's), when there is one
+    bool standin{true};     // the service stand-in (sdmc:/nx2-flow/standin.nso), when it is on the card
     bool svc_ok{};          // told the title doesn't allow services the game uses, and goes on
 };
 
