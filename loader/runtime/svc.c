@@ -14,12 +14,19 @@ static Nx2BcatState bcat_state;
 
 static u8 *heap_base;
 static u64 heap_max, heap_now;
-void nx2_heap_set(void *base, u64 size) { heap_base = base, heap_max = size; }
+static u32 heap_size_called;
+void nx2_heap_set(void *base, u64 size) {
+    heap_base = base, heap_max = size;
+    __atomic_store_n(&heap_size_called, 0, __ATOMIC_RELEASE);
+}
 // A Switch 2 game's (main.c): no block is set aside. The kernel's heap is the host's part alone, `host` bytes from `base`, and the
 // game's SetHeapSize makes it larger by what the game asks: the game's heap is what comes after the host's part. `most` is what
 // the game is told it has, and the most it may ask as a heap.
 static u64 live_base, live_host;
-void nx2_heap_live(u64 base, u64 host, u64 most) { live_base = base, live_host = host, heap_max = most; }
+void nx2_heap_live(u64 base, u64 host, u64 most) {
+    live_base = base, live_host = host, heap_max = most;
+    __atomic_store_n(&heap_size_called, 0, __ATOMIC_RELEASE);
+}
 // (<folder>/vam: the pool for the game's address regions comes after the host's part, before the game's heap, and is the host's
 // from then on: the game's SetHeapSize makes the kernel's heap the host's part, the pool and what it asks; vam.c)
 void nx2_heap_pool(u64 mb) {
@@ -1003,15 +1010,30 @@ int nx2_svc(u64 *r, u32 n) {
     }
     switch (n) {
     case 0x29: {  // GetInfo(out, type, handle, sub)
-        // Memory in use (7, and 22 without the system's part): the host library has taken nearly all of it for its own heap, so a
-        // game that sizes its heap by what is free (total - used) got 2 MB and its first large allocation failed (A game's nninitStartup; log, 2026-11-22). What's free, as the game is told, is the block set aside for its heap.
+        // The host initially held almost all process memory in its heap. Report a configured
+        // total to the game and update its used amount as the kernel's free memory changes.
         const u32 type = (u32)r[1];
 #ifdef NX2_GAME_MB
-        // (A Switch 2 game's own: a game ends itself at its start unless the memory in use is less than its "Program"
-        // heap, 250 MB in its HeapDef file, which is the program alone on its console; main+5c9f58, log, 2026-11-24. Here the host's
-        // share is in use as well. So the game is told of a console with its heap and a program of 128 MB, and nothing else.)
+        // Keep the configured total plus 128 MiB for the program. Report used memory so
+        // total minus used follows the kernel's live free memory within that budget.
         if ((type == 6 || type == 7 || type == 21 || type == 22) && heap_max && !nx2_vam) {
-            r[0] = 0, r[1] = (128ull << 20) + (type == 6 || type == 21 ? heap_max : 0);
+            const u64 reported_total = (128ull << 20) + heap_max;
+            // Before the game's first SetHeapSize call, preserve the startup answer used
+            // to size its initial heap. Later queries follow the kernel's live free memory.
+            if (!__atomic_load_n(&heap_size_called, __ATOMIC_ACQUIRE)) {
+                r[0] = 0;
+                r[1] = type == 6 || type == 21 ? reported_total : 128ull << 20;
+                return 1;
+            }
+            r[0] = 0, r[1] = type == 6 || type == 21 ? reported_total : (128ull << 20);
+            if (type == 7 || type == 22) {
+                u64 total = 0, used = 0;
+                if (R_SUCCEEDED(svcGetInfo(&total, type == 7 ? 6 : 21, (Handle)r[2], 0)) &&
+                    R_SUCCEEDED(svcGetInfo(&used, type, (Handle)r[2], 0))) {
+                    const u64 free = total > used ? total - used : 0;
+                    r[1] = reported_total - (free < heap_max ? free : heap_max);
+                }
+            }
             return 1;
         }
         // Started over a title with no system resource, with the pool of vam.c taken (and only then: nothing changes for a game
@@ -1237,16 +1259,19 @@ int nx2_svc(u64 *r, u32 n) {
             nx2_log("[svc] SetHeapSize %x (%u MB): the kernel's heap made the host's %u MB and that: %x%s\n", size, size >> 20, live_host >> 20, (u64)rc,
                     size > heap_max ? " (more than the game was told of)" : rc ? " (REFUSED)" : "");
             if (!rc) heap_now = size;
+            __atomic_store_n(&heap_size_called, 1, __ATOMIC_RELEASE);
             r[0] = rc;
             r[1] = live_base + live_host;
             return 1;
         }
         if (!heap_base || size > heap_max) {
             nx2_log("[svc] SetHeapSize %x: more than the %x set aside\n", size, heap_max);
+            __atomic_store_n(&heap_size_called, 1, __ATOMIC_RELEASE);
             r[0] = 0x10801;  // (the kernel's "limit reached": what its SDK takes as no more memory)
             return 1;
         }
         heap_now = size;
+        __atomic_store_n(&heap_size_called, 1, __ATOMIC_RELEASE);
         r[0] = 0;
         r[1] = (u64)heap_base;
         return 1;
