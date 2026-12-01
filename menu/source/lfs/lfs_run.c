@@ -332,13 +332,14 @@ static void game_npdm(void) {
 static int game_services_missing(u64 donor, char *out, size_t size) {
     out[0] = 0;
     if (is_self(donor) || !game_sac[0]) return 0;
-    if (G->standin && G->kind != 4 && exists(STANDIN_NSO)) return 0;  // (a refused service answered with nothing: the game isn't closed for it)
     const char *allowed = title_services(donor);
     if (!allowed) return 0;
     static char with_ngc[1100];
     char ngc_sdk[300];
     snprintf(ngc_sdk, sizeof ngc_sdk, "%s/ngc-sdk.nso", G->home);
     if (G->ngc && exists(ngc_sdk)) snprintf(with_ngc, sizeof with_ngc, "%s ngc:u ", allowed), allowed = with_ngc;
+    static char with_standin[1400];  // (a refused service the stand-in answers: the game isn't closed for it)
+    if (G->standin && G->kind != 4 && exists(STANDIN_NSO)) allowed = standin_allowed(allowed, game_sac, with_standin, sizeof with_standin);
     return services_missing(game_sac, allowed, out, size);
 }
 static int allowed(u64 d, int prefer) {
@@ -579,8 +580,8 @@ static int paths_in(const char *at, int image, int loose) {
         snprintf(p, sizeof p, "%s/romfs", G->mods);
         snprintf(dirs[n++], sizeof dirs[0], "%s", is_dir(p) ? p : G->mods);
     }
-    for (int k = 0; k < n; k++)
-        if (strpbrk(dirs[k], ";#=")) {
+    for (int k = 0; k <= n; k++)
+        if (strpbrk(k < n ? dirs[k] : G->home, ";#=")) {
             say("nx2.ini: a folder's name has ; # or = in it, so the files are moved in instead\n");
             return 0;
         }
@@ -706,7 +707,11 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     // (kaiHEN 20261201: the title's main.npdm with the game's system resource size and stack, and the service stand-in; for a
     // title other than the game itself. lfs_core.h)
     if (!is_self(donor) && is_dir(ex)) {
-        npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags : -1);
+        if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags : -1) && !is_32bit(donor)) {
+            say("a 32-bit game in a 64-bit title's place needs the title's main.npdm made 32-bit, and it couldn't be: nothing started\n");
+            flow_put_back();
+            return -1;
+        }
         // (the module is 64-bit code: a 32-bit game's process can't load it)
         if (G->standin && G->kind != 4) standin_in(at, STANDIN_NSO, title_services(donor));
         else say("the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
