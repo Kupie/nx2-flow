@@ -47,6 +47,20 @@ everything a style can say ([Styles](docs/wiki/Styles.md), [a style's files](doc
 
 *Pictures from the menu's PC preview, with stand-in games.*
 
+### Make your own style
+
+1. On the console, **Settings > Styles**, pick the built-in style closest to what you want and press **X**: it is copied to
+   `/nx2-flow/styles/<id>/` as your own.
+2. Edit its two files on the card (by SD card or FTP): `style.json` (colours, backgrounds, texts, buttons, cursor, sounds,
+   music, models) and `layout.js` (where each game goes). Put its pictures, GIFs, sounds and models in the same folder.
+3. Press **Y** in Settings > Styles to load it again, and look at it with L and R.
+4. Something wrong? `/nx2-flow/style-log.txt` says what and where; the menu falls back to the style it had.
+
+The whole format is in [Styles](docs/wiki/Styles.md) (every key of `style.json`), [Style layout.js](docs/wiki/Style-layout-js.md)
+(what `layout(ctx)` gets and gives) and [Style models](docs/wiki/Style-models.md); [a style's files](docs/wiki/Style-files-guide.md)
+has the formats and sizes of pictures, GIFs, models, sounds and music, and the same steps in more detail. A style zipped with its
+folder can be installed with the companion program.
+
 ## The two programs
 
 | folder | program | what it is | license |
