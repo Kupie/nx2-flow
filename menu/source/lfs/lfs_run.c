@@ -314,7 +314,26 @@ static void game_npdm(void) {
     char p[300];
     snprintf(p, sizeof p, "%s/exefs/main.npdm", G->home);
     FILE *f = fopen(p, "rb");
-    if (!f) return;
+    if (!f) {
+        // (a folder made by nx2-layered keeps no main.npdm: its direct.txt tells the same, in lines after the first: "srs <bytes>",
+        // and from nx2-layered 0.3.1 "stack <bytes>", "flags <byte>" and "services <names>")
+        snprintf(p, sizeof p, "%s/direct.txt", G->home);
+        if (!(f = fopen(p, "rb"))) return;
+        static char line[1200];
+        while (fgets(line, sizeof line, f)) {
+            unsigned long long v = 0;
+            int fl = -1;
+            if (sscanf(line, "srs %llu", &v) == 1) game_srs = (u32)v, game_srs_known = 1;
+            else if (sscanf(line, "stack %llu", &v) == 1) game_stack = (u32)v;
+            else if (sscanf(line, "flags %d", &fl) == 1 && fl >= 0 && fl < 256) game_flags = fl;
+            else if (!strncmp(line, "services ", 9)) {
+                snprintf(game_sac, sizeof game_sac, "%s", line + 9);
+                game_sac[strcspn(game_sac, "\r\n")] = 0;
+            }
+        }
+        fclose(f);
+        return;
+    }
     static u8 d[0x10000];
     const size_t n = fread(d, 1, sizeof d, f);
     fclose(f);
@@ -341,6 +360,18 @@ static int game_services_missing(u64 donor, char *out, size_t size) {
     static char with_standin[1400];  // (a refused service the stand-in answers: the game isn't closed for it)
     if (G->standin && G->kind != 4 && exists(STANDIN_NSO)) allowed = standin_allowed(allowed, game_sac, with_standin, sizeof with_standin);
     return services_missing(game_sac, allowed, out, size);
+}
+// Whether the game's saves will be served from the card by the stand-in module (move_in decides the same): the title's save is
+// then never written, so its size doesn't matter: no title is left out for a small save, nothing is warned of, and no
+// enlarging is offered. Not for the game in its own place (no module there; nothing is warned of there either).
+static int card_saves_planned(void) {
+    return G->sdsaves && G->standin && G->kind != 4 && G->saves && G->saves[0] && exists(STANDIN_NSO) && hen_serves_npdm();
+}
+static int save_note;
+static void need_none_on_card(void) {
+    if (!card_saves_planned()) return;
+    if (need_save || need_journal || save_note) say("saves on the card: the title's save size doesn't matter (it isn't written)\n");
+    need_save = need_journal = 0, save_note = 0;
 }
 static int allowed(u64 d, int prefer) {
     return listed(d) && of_kind(G->kind, d, prefer) && (G->self || !is_self(d)) &&
@@ -886,7 +917,6 @@ int lfs_enlarge(char *msg, size_t size) {
 
 // The game's save size (need_save, need_journal): what it gives, else its installed copy's control data, else its saves on the
 // card (nx2-layered's: twice what is there, the journal one and a half times), else not known (save_note 2).
-static int save_note;
 static void need_of(const LfsGame *g) {
     need_save = g->save, need_journal = g->journal, save_note = 0;
     if (!need_save && !need_journal && has(g->title) && save_sizes(g->title, &need_save, &need_journal))
@@ -912,6 +942,7 @@ static const u64 kGuess = 32ull << 20, kJGuess = 16ull << 20;
 static int save_warning(u64 donor, u64 *sz, u64 *jn) {
     *sz = *jn = 0;
     const int known = save_sizes(donor, sz, jn);
+    if (card_saves_planned()) return 0;
     if (save_note == 2) {
         small_donor = donor, small_need = *sz > kGuess ? *sz : kGuess, small_journal = *jn > kJGuess ? *jn : kJGuess;
         return 2;
@@ -935,6 +966,7 @@ int lfs_preview(const LfsGame *g, LfsPreview *o) {
     }
     titles_read();
     need_of(g);
+    need_none_on_card();
     host = read_host();
     lfs_host = host;
     lfs_aspace = g->aspace;
@@ -998,6 +1030,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     }
     titles_read();
     need_of(g);
+    need_none_on_card();
     host = read_host();
     lfs_host = host;
     lfs_aspace = g->aspace;
