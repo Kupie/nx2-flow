@@ -18,6 +18,35 @@ that runs a Switch 2 game straight from its NUP file, is still there. Nothing is
 **Work in progress.** It has been tried with few games and one setup (kaiHEN 20261117.1). Starting games through LayeredFS is new
 in 0.3.0 and has been tried very little yet.
 
+## New in 0.4
+
+- **Drawn by the GPU** at 60 frames a second, with more games on each side; the earlier drawing in software is the fallback
+  (older kaiHEN, or Settings > Renderer).
+- **Styles**: the shelf's look and layout are files (`style.json` + `layout.js`), 24 built in (flows, grids that arrange games in
+  pages, lists, detail styles, retro ones with 3D cartridges, menus in the manner of well-known consoles' own) and your own in
+  `/nx2-flow/styles/`. Backgrounds (pictures, GIFs, waves, grids...), buttons placed anywhere with their own actions, 3D models,
+  fonts, a cursor, sounds and music. L and R go through the ones turned on in Settings > Styles.
+- **Views and folders**: Switch 2, Switch 1, homebrew, all, or the games you pick; folders in the grid styles, made on the shelf
+  (A on an empty place) and filled by carrying a game onto them, with a colour or a picture of their own. Homebrew programs are
+  listed and started too.
+- **Sounds**: the menu's own as it is used, and a style's own effects and music (Settings > Sounds, Music).
+- **The Joy-Con 2 as a pointer** and **the touch screen**: tap, slide, hold a game to move it.
+- **Back up a game card** to an XCI file, or straight into a game folder for LayeredFS.
+- A **companion program** for the computer (pictures from SteamGridDB, styles, views, settings, by SD card or FTP) is coming
+  out on its own.
+
+The guides are in [`docs/wiki/`](docs/wiki/Home.md): using the menu, settings, views and folders, LayeredFS and its risks, and
+everything a style can say ([Styles](docs/wiki/Styles.md), [a style's files](docs/wiki/Style-files-guide.md)).
+
+| | | |
+|:-:|:-:|:-:|
+| [![Coverflow](docs/images/thumbs/coverflow.jpg)](docs/images/coverflow.png)<br>Coverflow | [![Channels](docs/images/thumbs/channels.jpg)](docs/images/channels.png)<br>Channels | [![Glass](docs/images/thumbs/glass.jpg)](docs/images/glass.png)<br>Glass |
+| [![Boxes](docs/images/thumbs/boxes.jpg)](docs/images/boxes.png)<br>Boxes | [![Cartridges](docs/images/thumbs/cartridges.jpg)](docs/images/cartridges.png)<br>Cartridges | [![Super](docs/images/thumbs/super.jpg)](docs/images/super.png)<br>Super |
+| [![Details](docs/images/thumbs/details.jpg)](docs/images/details.png)<br>Details | [![Pastel](docs/images/thumbs/pastel.jpg)](docs/images/pastel.png)<br>Pastel | [![Cards](docs/images/thumbs/cards.jpg)](docs/images/cards.png)<br>Cards |
+| [![A folder, open](docs/images/thumbs/folder-open.jpg)](docs/images/folder-open.png)<br>A folder, open | [![Settings > Styles](docs/images/thumbs/styles-screen.jpg)](docs/images/styles-screen.png)<br>Settings > Styles | [![The Joy-Con 2 as a pointer](docs/images/thumbs/pointer.jpg)](docs/images/pointer.png)<br>The Joy-Con 2 as a pointer |
+
+*Pictures from the menu's PC preview, with stand-in games.*
+
 ## The two programs
 
 | folder | program | what it is | license |
@@ -55,7 +84,7 @@ kaiHEN's LayeredFS serves a game's code and files from the card in place of a ti
 this way runs with its own code, graphics driver and shaders: nothing of it is relinked or translated. It is how games start by
 default.
 
-**Going back to the earlier way.** Settings (−) > **Start games**: *With the game loader*. A game's options (Y) > **Start** says
+**Going back to the earlier way.** Settings (the gear) > **Start games**: *With the game loader*. A game's options (Y) > **Start** says
 it for one game (as the menu says, through LayeredFS, or with the game loader). A game folder, an NSP file and a game card dump
 start through LayeredFS only; a NUP file can start either way.
 
@@ -93,7 +122,7 @@ knows the game as that title, so:
   `/nx2/.donor-saves/<title>/` (shared with nx2-layered). **Back up your saves before using this.** Don't play the donor as
   itself before opening nx2-flow again.
 - **Start settings.** Before a game starts through LayeredFS, a screen shows what the start will do: the donor, the slot of
-  saves, and any warning of the donor's save. It has *Don't show this again*; **ZR** on the shelf opens it at any time, and B
+  saves, and any warning of the donor's save. It has *Don't show this again*; **X** on the shelf opens it at any time, and B
   goes back to the shelf. What it changes is nx2-flow's own settings of the game, not nx2-layered's.
 - **A donor's save smaller than the game asks**, or a game whose save size isn't known (no control data: taken from its saves
   on the card when it has some), is said before it starts: it can start all the same, or the donor's save be enlarged first (a
