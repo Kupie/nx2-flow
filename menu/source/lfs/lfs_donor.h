@@ -353,10 +353,27 @@ static int npdm_flags(u64 id) {
     return out;
 }
 // The services a title allows a process to use, as its main.npdm says ("name " each); NULL if it can't be read.
+// (a title whose main.npdm can't be read now, its game card out: its services from the copy kept when it could be,
+// sdmc:/nx2/.npdm/<title>.npdm)
+static const char *title_services_kept(u64 id) {
+    static u8 d[0x10000];
+    static char kept[1024];
+    char p[96];
+    snprintf(p, sizeof p, "sdmc:/nx2/.npdm/%016llx.npdm", (unsigned long long)id);
+    FILE *f = fopen(p, "rb");
+    if (!f) return NULL;
+    const size_t size = fread(d, 1, sizeof d, f);
+    fclose(f);
+    if (size < 0x80 || size == sizeof d || memcmp(d, "META", 4)) return NULL;
+    npdm_services(d, size);
+    snprintf(kept, sizeof kept, "%s", npdm_sac_last);
+    npdm_sac_last[0] = 0;
+    return kept[0] ? kept : NULL;
+}
 static const char *title_services(u64 id) {
-    if (npdm_flags(id) < 0) return NULL;
+    if (npdm_flags(id) < 0) return title_services_kept(id);
     for (int k = 0; k < npdm_n; k++)
-        if (npdm_ids[k] == id) return npdm_sac[k][0] ? npdm_sac[k] : NULL;
+        if (npdm_ids[k] == id) return npdm_sac[k][0] ? npdm_sac[k] : title_services_kept(id);
     return NULL;
 }
 // The services in `game` ("name " each, the game's own main.npdm's) that `allowed` (a donor's) doesn't have, into out as
