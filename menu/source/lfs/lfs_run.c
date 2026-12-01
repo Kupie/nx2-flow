@@ -331,7 +331,7 @@ static void game_npdm(void) {
 static int game_services_missing(u64 donor, char *out, size_t size) {
     out[0] = 0;
     if (is_self(donor) || !game_sac[0]) return 0;
-    if (G->standin && exists(STANDIN_NSO)) return 0;  // (a refused service answered with nothing: the game isn't closed for it)
+    if (G->standin && G->kind != 4 && exists(STANDIN_NSO)) return 0;  // (a refused service answered with nothing: the game isn't closed for it)
     const char *allowed = title_services(donor);
     if (!allowed) return 0;
     static char with_ngc[1100];
@@ -705,7 +705,8 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     // title other than the game itself. lfs_core.h)
     if (!is_self(donor) && is_dir(ex)) {
         npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack);
-        if (G->standin) standin_in(at, STANDIN_NSO, title_services(donor));
+        // (the module is 64-bit code: a 32-bit game's process can't load it)
+        if (G->standin && G->kind != 4) standin_in(at, STANDIN_NSO, title_services(donor));
         else say("the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
     }
     // (nx2-layered's name filter stand-in: when the game's folder has ngc-sdk.nso (nx2-layered's install makes it: the game's sdk
