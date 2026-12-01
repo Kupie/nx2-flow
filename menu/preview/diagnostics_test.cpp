@@ -2,6 +2,7 @@
 
 // Host unit tests for active host diagnostics and safe head+tail log previewing.
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -9,6 +10,34 @@
 #include <vector>
 
 #include "diagnostics.h"
+
+#ifdef FLOW_TEST_WRAP_STDIO
+namespace {
+bool fail_next_fgetc = false;
+long next_failed_seek = -1;
+}
+
+extern "C" int __real_fgetc(std::FILE* file);
+extern "C" int __real_fseek(std::FILE* file, long offset, int origin);
+
+extern "C" int __wrap_fgetc(std::FILE* file) {
+    if (fail_next_fgetc) {
+        fail_next_fgetc = false;
+        errno = EIO;
+        return EOF;
+    }
+    return __real_fgetc(file);
+}
+
+extern "C" int __wrap_fseek(std::FILE* file, long offset, int origin) {
+    if (next_failed_seek >= 0 && origin == SEEK_SET && offset == next_failed_seek) {
+        ++next_failed_seek;
+        errno = EIO;
+        return -1;
+    }
+    return __real_fseek(file, offset, origin);
+}
+#endif
 
 namespace {
 
@@ -261,6 +290,53 @@ void TestLogTailExtraction(const std::filesystem::path& dir) {
     }
 }
 
+void TestLogTailLineBoundary(const std::filesystem::path& dir) {
+    const std::string path = (dir / "tail_boundary.txt").string();
+    const std::string head = "header\n" + std::string(40, 'x');
+    const std::string tail = "first complete line\nlast complete line\n";
+    const auto check_tail = [&](const std::string& prefix, const std::string& suffix,
+                                const char* description) {
+        Check(WriteFile(path, head + prefix + suffix), "write tail boundary fixture");
+        const Flow::LogPreview preview = Flow::ReadLogPreview(path, 1, 4, 7, suffix.size());
+        Check(preview.ok && preview.truncated && preview.lines.size() == 4 &&
+              preview.lines[0] == "header" && preview.lines[2] == "first complete line" &&
+              preview.lines[3] == "last complete line", description);
+    };
+    check_tail("\n", tail, "keep a complete tail line after LF");
+    check_tail("\r", tail, "keep a complete tail line after lone CR");
+    check_tail("\r", "\n" + tail, "skip the LF when the tail splits a CRLF");
+    check_tail("prefix", " remainder\r\n" + tail, "drop the cut line before CRLF");
+    check_tail("prefix", " remainder\r" + tail, "drop the cut line before lone CR");
+
+    Check(WriteFile(path, head + "\xE2\x98\x85" "ok\r\n"), "write a clipped UTF-8 tail ending in CRLF");
+    const Flow::LogPreview clipped = Flow::ReadLogPreview(path, 1, 4, 7, 6);
+    Check(clipped.ok && clipped.truncated && clipped.lines.size() == 3 &&
+          clipped.lines.back() == "ok", "skip leading UTF-8 continuation bytes before a final CRLF");
+
+#ifdef FLOW_TEST_WRAP_STDIO
+    Check(WriteFile(path, head + "\nlast"), "write tail for a failed boundary read");
+    fail_next_fgetc = true;
+    const Flow::LogPreview recovered = Flow::ReadLogPreview(path, 1, 4, 7, 4);
+    Check(!fail_next_fgetc, "injected EIO into the boundary byte read");
+    fail_next_fgetc = false;
+    Check(recovered.ok && recovered.truncated && recovered.lines.size() == 3 &&
+          recovered.lines.back() == "last", "read the full tail when the boundary byte fails with EIO");
+
+    const std::string contents = "head\n" + std::string(21, 'x') + "tail";
+    constexpr std::size_t tail_bytes = 4;
+    const long tail_offset = static_cast<long>(contents.size() - tail_bytes);
+    Check(WriteFile(path, contents), "write log for two failed tail seeks");
+    next_failed_seek = tail_offset - 1;
+    const Flow::LogPreview head_only = Flow::ReadLogPreview(path, 1, 4, 5, tail_bytes);
+    Check(next_failed_seek == tail_offset + 1, "injected EIO into both tail seeks");
+    next_failed_seek = -1;
+    Check(head_only.ok && !head_only.empty && head_only.truncated && head_only.error.empty() &&
+          head_only.file_size == contents.size() && head_only.lines.size() == 2 &&
+          head_only.lines[0] == "head" && head_only.lines[1].starts_with("--- middle omitted"),
+          "preserve the header and separator with an empty tail when both seeks fail");
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -271,6 +347,7 @@ int main() {
     std::filesystem::remove_all(tmp, ec);
     std::filesystem::create_directories(tmp, ec);
     TestLogTailExtraction(tmp);
+    TestLogTailLineBoundary(tmp);
     std::filesystem::remove_all(tmp, ec);
 
     std::printf("%d checks, %d failed\n", g_checked, g_failed);
