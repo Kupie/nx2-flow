@@ -2044,7 +2044,7 @@ std::vector<App::Row> App::SheetRows() {
         }
     }
     const char* kind_rule = game->kind == 2   ? "A native game runs in place of a native title."
-                            : game->kind == 3 ? "An enhanced edition runs in place of another enhanced edition."
+                            : game->kind == 3 ? "An enhanced edition (or a game for the earlier console with improvements for this one) runs in place of an enhanced edition, or of any 64-bit title of the earlier console."
                             : game->kind == 4 ? "A 32-bit game runs in place of a 32-bit compatibility-mode title with the same address space."
                                               : "A game run in the compatibility mode runs in place of another such title.";
     rows.push_back({"In place of", layered ? donor_said : "(through LayeredFS only)",

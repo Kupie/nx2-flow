@@ -7,7 +7,10 @@
 // A game's kind, given at its build (tools/layered.py), and the rule of the donors it takes:
 //   1 a game for the earlier console, run in the compatibility mode: only a title of the same kind (a 01 id with no 04 beside it);
 //   2 a native game (a 04 id): only a native title;
-//   3 an enhanced edition (a 01 id that runs as 04): an enhanced edition only;
+//   3 an enhanced edition, or a game for the earlier console whose program is made for the newer one too (a 01 id; its update
+//     brings the newer console's improvements): an enhanced edition first, else a 64-bit title of the earlier console. A game
+//     of the earlier console never needs one of the newer (2026-12-01: such games run in place of any title of the earlier
+//     console in another loader; one closed at its start once, 2026-11-29, before the system resource size was given);
 //   4 a 32-bit game for the earlier console (its main.npdm's 64-bit flag clear): only a 32-bit title of the same kind, with the
 //     same address space. The process is made from the title's main.npdm, which can't be replaced: a 64-bit title makes a 64-bit
 //     process, where a 32-bit game's code can't run. A 64-bit game (kind 1) is never run in place of a 32-bit title, either.
@@ -415,7 +418,7 @@ static int of_kind(int kind, u64 d, int prefer) {
         return is_compat(d) && ((lfs_self && ((lfs_self ^ d) & ~0xFFFull) == 0) || (is_32bit(d) && (lfs_aspace < 0 || ((npdm_flags(d) >> 1) & 7) == lfs_aspace)) ||
                                 (lfs_by_hand && bits_unknown(d)));
     if (kind == 2) return is_native(d);
-    if (kind == 3) return (void)prefer, is_edition(d);
+    if (kind == 3) return is_edition(d) || (!prefer && is_compat(d) && !is_32bit(d));
     return 0;
 }
 // a title's own kind, as the options show it
@@ -434,7 +437,7 @@ static const char *kind_rule(int kind) {
     return kind == 1   ? "Runs in place of a 64-bit compatibility-mode title only."
            : kind == 2 ? "Runs in place of a native title only."
            : kind == 4 ? "Runs in place of a 32-bit compatibility-mode title only (the same address space)."
-                       : "Runs in place of an enhanced edition only.";
+                       : "Runs in place of an enhanced edition, or of a 64-bit compatibility-mode title.";
 }
 // Titles never used as a donor, whatever is chosen (automatic, at random, or by hand): kept out at the user's request. Its 01
 // and 04 ids alike.

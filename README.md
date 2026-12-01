@@ -135,7 +135,8 @@ The console starts an installed title, and kaiHEN gives it the game's code and f
 knows the game as that title, so:
 
 - **The donor must be of the game's kind.** A native Switch 2 game runs in place of a native Switch 2 title; a Switch 2 Edition
-  in place of a Switch 2 Edition; a Switch game in place of a Switch game, and a 32-bit
+  (or a Switch game whose update brings Switch 2 improvements) in place of a Switch 2 Edition first, else of any 64-bit
+  Switch game: a Switch game never needs a Switch 2 title; a Switch game in place of a Switch game, and a 32-bit
   Switch game in place of a 32-bit one (the console can't say which installed titles are 32-bit, so such a title is chosen by
   hand, after a warning).
 - **The game has the donor's description** (its permissions, its memory): a game that asks for something the donor hasn't may
