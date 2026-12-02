@@ -86,7 +86,8 @@ $(OUT)/%.o: source/%.cpp $(HEADERS) | $(OUT)
 $(OUT)/$(TARGET).elf: $(OBJECTS)
 	$(CXX) $(LDFLAGS) $^ $(LIBPATHS) $(LIBS) -o $@
 
-$(OUT)/$(TARGET).nacp: | $(OUT)
+# (made again when the version here changes: the homebrew menu shows it)
+$(OUT)/$(TARGET).nacp: Makefile | $(OUT)
 	$(TOOLS)/nacptool --create "nx2-flow" "Olmectron" "$(VERSION)" $@
 
 $(OUT)/$(TARGET).nro: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp icon.jpg
