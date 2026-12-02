@@ -137,7 +137,7 @@ makes one the first time a game is started, after asking:
 | a game card dump (`.xci`) | the same; a card of several games asks which one, and is kept |
 | a game folder | nothing: copied from a computer, or one of nx2-layered's (`/nx2/<name>/`), it is read where it is |
 
-A file of 4 GB or more in the folder needs an **exFAT** card. A game on the card twice (its folder and its file) is shown once;
+On a FAT32 card a `romfs.bin` of 4 GB or more is written as a folder of parts (kaiHEN 20261201 or later; not tried on a FAT32 card yet). A game on the card twice (its folder and its file) is shown once;
 starting it asks whether to delete the file, and Settings > **Check for duplicates** lists them all to delete at once.
 
 ### The title it runs in place of (the "donor")

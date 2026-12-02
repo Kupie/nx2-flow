@@ -16,6 +16,7 @@
 #include "extract.h"
 #include "library.h"
 #include "nup_health.h"
+#include "parts.h"
 #include "platform.h"
 #include "style.h"
 
@@ -85,10 +86,11 @@ public:
 
 private:
     enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups, Styles, Views,
-                      Place, PickFolder };
+                      Place, PickFolder, Files, Cutting };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
-                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff, LeftGame };
+                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff, LeftGame,
+                     DeleteFile, DeleteFileSure, Cut, Join };
 
     struct Row {
         std::string label;
@@ -185,6 +187,32 @@ private:
     void UpdateDups(const Input& in);
     void DrawDups(SwitchFrontend::Ui::Canvas& c);
     void DeleteMarked();
+    // The extraction screen (the settings, or a button's "extraction"): the NUP, NSP and game card files on the card, each
+    // unpacked, cut in parts or joined, or deleted; and a work of cutting or joining (Mode::Cutting).
+    struct FileRow {
+        Game game;
+        std::string folder; // (the game folder it was unpacked into already; empty when it isn't)
+    };
+    std::vector<FileRow> files_list;
+    int files_cursor{};
+    bool files_return{};  // (an unpacking begun there goes back there)
+    bool unpack_keep{};   // (menu.cfg's "unpack_keep": a file is kept once it is unpacked)
+    bool romfs_parts{};   // (menu.cfg's "romfs_parts=always": a game folder's romfs.bin always in parts, not only on FAT32)
+    int card_kind{-1};    // (Parts::CardKind, asked when the screen is first opened)
+    Game cutting;         // (the file being cut or joined)
+    Mode files_back{Mode::Settings}; // (where B goes from the screen)
+    float cut_since{};
+    void OpenFiles();
+    void UpdateFiles(const Input& in);
+    void DrawFiles(SwitchFrontend::Ui::Canvas& c);
+    void BeginCut(bool join);
+    void ResumeCut();
+    /// The card's kind and size, as far as it is known, written to /nx2-flow/cache/card.txt (for the companion, by FTP) and told
+    /// by the receiver's PING. `ask`: found out (a file of 4 GB tried) if card.txt doesn't say it of a card of this size.
+    void NoteCard(bool ask);
+    void UpdateCutting(const Input& in);
+    void FinishCutting(const Parts::Progress& p);
+    void DrawCutting(SwitchFrontend::Ui::Canvas& c);
 
     void OpenSheet();
     void OpenLogViewer(bool crash);

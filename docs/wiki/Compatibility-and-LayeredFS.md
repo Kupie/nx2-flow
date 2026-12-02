@@ -77,8 +77,10 @@ Game folders, NSP files and XCI files can't start at all then.
 Edition. Without `info.txt`, the title id is taken from `main.npdm`. Folders made by nx2-layered (`/nx2/<name>/`) are listed too
 and read where they are.
 
-A `romfs.bin` of 4 GB or more needs an **exFAT** card. A FAT32 card can hold a NUP file in parts for the game loader, but not a
-game folder that large.
+A `romfs.bin` of 4 GB or more can't be one file on a **FAT32** card. There it is written as a folder of parts,
+`romfs.bin/00`, `romfs.bin/01`... (two digits from 00, each 4,294,901,760 bytes but the last, at most 64), which kaiHEN
+20261201 and later reads as one image. Settings > **Extraction** can write it in parts on any card. Proven on the console
+with parts on an exFAT card; **not tried on a FAT32 card yet**.
 
 ### What happens when it starts
 
@@ -196,11 +198,15 @@ size and the free room, and unpacks it:
   PC with your own copy of the keys there; it never copies or sends them.)
 - The folder is built under a hidden name and renamed only when it is whole. The original file is deleted only after that, so
   the room for both is needed. B stops unpacking: what was made is deleted and the file stays.
-- On a FAT32 card a game whose files make one file of 4 GB or more can't be unpacked: LayeredFS needs exFAT.
+- On a FAT32 card, a game whose files make 4 GB or more is unpacked with `romfs.bin` in parts (the question before unpacking
+  says so). Not tried on a FAT32 card yet.
 - A game on the card twice (its folder and its file) is shown once. Starting it asks whether to delete the file (X keeps it and
   doesn't ask again). Settings > **Check for duplicates** lists them all. Without its NUP file, a game can't start with the game
   loader any more.
 - The menu can also back up a game card in the slot, as an XCI file or straight to a game folder (with the keys).
+- An NSP or XCI in parts (`Game.nsp.001`, `Game.nsp.002`...) is read as the one file. Settings > **Extraction** lists every
+  file, unpacks one, cuts one in parts or joins its parts, and can keep the file once it is unpacked (see
+  [Settings](Settings#extraction)).
 
 ![The question before a NUP file is unpacked](images/48-launch-warning.png)
 
@@ -254,7 +260,7 @@ With the game loader, the host's services are the ones that count (see its limit
 - **LayeredFS**: the game has the donor's memory and system resource. A game that needs more system resource than the donor
   keeps closes as it starts (the menu skips such donors when Whole RomFS is off, or a fork serves the game's own size).
 - **The game loader**: the host's memory, GPU memory and system resource. Large compressed files are unpacked into memory.
-- **Card**: files of 4 GB or more need exFAT (`romfs.bin`, a whole NUP file). Unpacking needs room for the folder besides the
+- **Card**: exFAT is best. On FAT32 a NUP of 4 GB or more is kept in parts, and a `romfs.bin` that large is written in parts (kaiHEN 20261201 or later; not tried on a FAT32 card yet). Unpacking needs room for the folder besides the
   original file.
 
 ## What can't work
@@ -282,7 +288,6 @@ With the game loader, the host's services are the ones that count (see its limit
 | "Start it from HOME" | the donor's game card isn't in | follow the steps shown, or open nx2-flow again to undo |
 | "Not everything could be put back" | a file was in use or the card is full | read `/nx2-flow/layered-restore.txt`; free room; open nx2-flow again |
 | "The console's keys are needed" | no `/switch/prod.keys` | put your console's own keys there |
-| "LayeredFS needs an exFAT card" | FAT32 card, game files of 4 GB or more | use an exFAT card |
 | Game starts with the wrong version or saves | it replaced its own installed copy | turn off **May replace its own copy**, or pick another donor |
 | Mods not applied (LayeredFS) | the game's files are a `romfs/` folder, or mods turned off | use a `romfs.bin` folder; check the mod set in options; the mod set's `exefs/` and `Code/` are never used |
 | Loader: "This NUP file looks incomplete" | file cut short or a part missing | copy it again; check every part |

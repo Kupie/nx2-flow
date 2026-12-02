@@ -48,7 +48,7 @@ duplicates** lists them all, to delete at once. See [Settings](Settings#check-fo
 ### My card is FAT32 and the game is larger than 4 GB.
 
 - A NUP file can be kept in parts, and starts with the game loader. See [Installation](Installation#a-nup-file-in-parts-fat32).
-- A game folder for LayeredFS with a file of 4 GB or more needs an **exFAT** card.
+- On a **FAT32** card, a game folder's `romfs.bin` of 4 GB or more is written as a folder of parts (kaiHEN 20261201 or later; not tried on a FAT32 card yet). exFAT is best.
 
 ### How do I delete a game?
 

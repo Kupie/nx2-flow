@@ -145,7 +145,7 @@ static std::vector<std::string> mods_checked(const std::string& said) {
 }
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom, kAdvancedLearn };
-enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups,
+enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups, kSetFiles,
                   kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels, kSetProgress };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
@@ -309,6 +309,35 @@ void App::Start() {
         MakeFolders(kDefaultGames); // (so that there is somewhere to put the first game)
     }
     Rescan();
+    NoteCard(true);
+    ResumeCut();
+}
+
+void App::NoteCard(bool ask) {
+    const std::string path = std::string{kCache} + "/card.txt";
+    const Settings was = ReadSettings(path);
+    std::uint64_t total = 0, free = 0;
+    Parts::CardSpace(OnCard("/"), total, free);
+    if (card_kind <= 0 && Value(was, "size") == std::to_string(total) && !Value(was, "fs").empty()) {
+        // (the same card as last time: its kind as it was found then)
+        const std::string fs = Value(was, "fs");
+        card_kind = fs == "exfat" ? 2 : fs == "fat32" ? 1 : 0;
+    }
+    if (card_kind <= 0 && ask) {
+        MakeFolders(kCache);
+        card_kind = Parts::CardKind(OnCard(kCache));
+    }
+    const std::string fs = card_kind == 2 ? "exfat" : card_kind == 1 ? "fat32" : "";
+    Transfer::SetCardKind(fs);
+    Settings now;
+    now["fs"] = fs.empty() ? "unknown" : fs;
+    now["size"] = std::to_string(total);
+    now["free"] = std::to_string(free);
+    now["by"] = std::string{kName} + " " + kVersion;
+    if (now != was) {
+        MakeFolders(kCache);
+        WriteSettings(path, now);
+    }
 }
 
 void App::LoadSettings() {
@@ -336,6 +365,9 @@ void App::LoadSettings() {
     endless = Value(cfg, "endless") != "off";
     show_labels = Value(cfg, "labels") != "off";
     progress_screens = Value(cfg, "progress") != "off";
+    unpack_keep = Value(cfg, "unpack_keep") == "on";
+    romfs_parts = Value(cfg, "romfs_parts") == "always";
+    Extract::SetRomfsAlwaysInParts(romfs_parts);
     const auto level = [&](const char* key) {
         const std::string v = Value(cfg, key);
         return v == "off" ? 0 : v == "low" ? 1 : v == "high" ? 3 : 2;
@@ -363,6 +395,8 @@ void App::SaveSettings() {
     cfg["endless"] = endless ? "on" : "off";
     cfg["labels"] = show_labels ? "on" : "off";
     cfg["progress"] = progress_screens ? "on" : "off";
+    cfg["unpack_keep"] = unpack_keep ? "on" : "off";
+    cfg["romfs_parts"] = romfs_parts ? "always" : "auto";
     static const char* const kLevels[] = {"off", "low", "medium", "high"};
     cfg["sounds"] = kLevels[std::clamp(sound_level, 0, 3)];
     cfg["music"] = kLevels[std::clamp(music_level, 0, 3)];
@@ -624,7 +658,7 @@ float App::FramePause() const {
     if (mode == Mode::Transfer) {
         return Transfer::Look().busy ? 0.08f : 0.02f;
     }
-    if (mode == Mode::Unpack) {
+    if (mode == Mode::Unpack || mode == Mode::Cutting) {
         return 0.1f; // (the thread that unpacks has the processor)
     }
     return 0.0f;
@@ -744,6 +778,10 @@ Request App::UpdateInner(const Input& in, float dt) {
         UpdateUnpack(in);
         return {};
     }
+    if (mode == Mode::Cutting && ask == Ask::None) {
+        UpdateCutting(in);
+        return {};
+    }
     if (ask != Ask::None) {
         if (mode == Mode::Unpack) {
             const Extract::Progress p = Extract::Look();
@@ -792,6 +830,11 @@ Request App::UpdateInner(const Input& in, float dt) {
         break;
     case Mode::Dups:
         UpdateDups(in);
+        break;
+    case Mode::Files:
+        UpdateFiles(in);
+        break;
+    case Mode::Cutting:
         break;
     case Mode::Styles:
         UpdateStyles(in);
@@ -1537,7 +1580,7 @@ void App::AskUnpack(const Game& game) {
     }
     std::uint64_t size = 0;
     std::string error;
-    const bool card = game.file.size() > 4 && LowerCase(game.file.substr(game.file.size() - 4)) == ".xci";
+    const bool card = game.card_dump;
     if (card && (unpacking.path != game.path || unpack_want == 0)) {
         // a game card's dump: which games it holds (a collection's has several), read with the keys
         std::vector<Extract::Title> found;
@@ -1578,6 +1621,15 @@ void App::AskUnpack(const Game& game) {
     if (!card) {
         unpacking = game;
     }
+    if (card_kind <= 0) {
+        NoteCard(true);
+    }
+    const std::string in_parts =
+        romfs_parts || (card_kind == 1 && size >= (4ull << 30))
+            ? std::string{" Its files are written as romfs.bin/00, 01... in parts of 4 GB"} +
+                  (romfs_parts ? " (Extraction says always)" : ", since this card (FAT32) takes no file of 4 GB or more") +
+                  ": kaiHEN 20261201 or later reads them as one. Not tried on a FAT32 card yet."
+            : std::string{};
     const std::string what = card ? (unpack_games > 1 ? "game card's dump (it holds other games: it is kept)" : "game card's dump")
                              : nsp ? (game.update.empty() ? "NSP file" : "NSP file and its update's")
                                    : "NUP file";
@@ -1585,7 +1637,7 @@ void App::AskUnpack(const Game& game) {
                 "Started through kaiHEN's LayeredFS, a game runs as on its own console, in place of a title installed on it. For that, "
                 "this game is unpacked once into a folder of its own: " + HumanSize(size) + ", a few minutes. When it is whole, the " +
                     what + " is deleted, to keep room" + (nsp ? "" : ", and with it the game's added content") +
-                    ". Not unpacked, it starts with the game loader: its options can say so.",
+                    ". Not unpacked, it starts with the game loader: its options can say so." + in_parts,
                 "Unpack", "Back");
 }
 
@@ -1654,13 +1706,18 @@ void App::FinishUnpack(const Extract::Progress& p) {
     if (!p.error.empty()) {
         PutQuestion(Ask::Told, "The game wasn't unpacked", "It " + p.error + ".", "OK", "Back", true);
         Rescan();
+        if (files_return) {
+            files_return = false;
+            OpenFiles();
+        }
         return;
     }
-    // the container, deleted now that the folder is whole (an NSP's update with it); a game card's dump of several games is kept
-    const bool keep = unpack_games > 1;
+    // the container, deleted now that the folder is whole (an NSP's update with it); a game card's dump of several games is kept,
+    // and every file when the extraction screen says so
+    const bool keep = unpack_games > 1 || unpack_keep;
     bool removed = keep || RemoveGame(unpacking);
     if (!keep && !unpacking.update.empty()) {
-        removed = std::remove(OnCard(unpacking.update).c_str()) == 0 && removed;
+        removed = RemoveWithParts(unpacking.update) && removed;
     }
     unpack_want = 0;
     unpack_games = 1;
@@ -1674,7 +1731,13 @@ void App::FinishUnpack(const Extract::Progress& p) {
             lap = 0;
         }
     }
-    Notice(removed ? "Unpacked. A starts it through LayeredFS." : "Unpacked; the file couldn't all be deleted: delete it by hand.", !removed);
+    if (files_return) {
+        files_return = false;
+        OpenFiles();
+    }
+    Notice(removed ? (keep && unpack_games <= 1 ? "Unpacked; the file is kept. A starts it through LayeredFS." : "Unpacked. A starts it through LayeredFS.")
+                   : "Unpacked; the file couldn't all be deleted: delete it by hand.",
+           !removed);
 }
 
 void App::UpdatePickGame(const Input& in) {
@@ -1914,7 +1977,7 @@ void App::DeleteMarked() {
         }
         bool ok = RemoveGame(d.file);
         if (!d.file.update.empty()) {
-            ok = std::remove(OnCard(d.file.update).c_str()) == 0 && ok;
+            ok = RemoveWithParts(d.file.update) && ok;
         }
         ok ? ++done : ++failed;
     }
@@ -1962,6 +2025,307 @@ void App::DrawDups(Canvas& c) {
     } else {
         DrawHints(c, {{"B", "Back"}});
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Extraction: the NUP, NSP and game card files on the card
+
+namespace {
+
+/// Where a cut or a join writes down what it is doing (Parts: finished by the next start when it was cut short).
+const char* const kPartsJournal = "/nx2-flow/cache/parts-work.txt";
+
+/// The rows of the extraction screen before its files: what is done with a file once it is unpacked, and romfs.bin in parts.
+constexpr int kFilesTop = 2;
+
+/// The kind of file a game is, in a word.
+std::string FileKindName(const Game& g) {
+    return g.form == Game::Form::Nup ? "NUP" : g.card_dump ? "XCI" : "NSP";
+}
+
+} // namespace
+
+void App::OpenFiles() {
+    if (mode != Mode::Files && mode != Mode::Cutting && mode != Mode::Unpack) {
+        files_back = mode == Mode::Shelf ? Mode::Shelf : Mode::Settings;
+    }
+    files_list.clear();
+    for (const Game& g : library) {
+        if (g.form == Game::Form::Nup || g.form == Game::Form::Nsp) {
+            files_list.push_back({g, {}});
+        }
+        for (const Game& d : g.dups) {
+            files_list.push_back({d, g.path});
+        }
+    }
+    std::stable_sort(files_list.begin(), files_list.end(), [](const FileRow& a, const FileRow& b) {
+        return LowerCase(a.game.title) < LowerCase(b.game.title);
+    });
+    if (card_kind <= 0) {
+        NoteCard(true);
+    }
+    files_cursor = std::clamp(files_cursor, 0, static_cast<int>(files_list.size()) + kFilesTop - 1);
+    mode = Mode::Files;
+}
+
+void App::UpdateFiles(const Input& in) {
+    const int n = static_cast<int>(files_list.size()) + kFilesTop;
+    if (in.b) {
+        mode = files_back;
+        return;
+    }
+    if (in.up && files_cursor > 0) {
+        --files_cursor;
+    }
+    if (in.down && files_cursor < n - 1) {
+        ++files_cursor;
+    }
+    if (files_cursor < kFilesTop) {
+        if (in.a || in.left || in.right) {
+            if (files_cursor == 0) {
+                unpack_keep = !unpack_keep;
+            } else {
+                romfs_parts = !romfs_parts;
+                Extract::SetRomfsAlwaysInParts(romfs_parts);
+            }
+            settings_changed = true;
+        }
+        return;
+    }
+    const FileRow& row = files_list[static_cast<std::size_t>(files_cursor - kFilesTop)];
+    const Game& g = row.game;
+    if (in.a) {
+        if (!row.folder.empty()) {
+            Notice("Unpacked already, in " + row.folder + "/");
+        } else if (!g.error.empty()) {
+            Notice("It can't be unpacked: " + g.error, true);
+        } else {
+            files_return = true;
+            AskUnpack(g);
+            if (ask == Ask::None && mode != Mode::PickGame) {
+                files_return = false; // (it was told why not, at once)
+            }
+        }
+        return;
+    }
+    if (in.x) {
+        if (g.parts.size() > 1) {
+            std::uint64_t largest = 0;
+            for (std::size_t k = 1; k < g.parts.size(); ++k) {
+                largest = std::max(largest, g.parts[k].size);
+            }
+            if (g.size >= (4ull << 30) && card_kind == 1) {
+                Notice("The card is of the FAT32 kind: it takes no file of 4 GB or more, so this one stays in parts", true);
+                return;
+            }
+            PutQuestion(Ask::Join, "Join its " + std::to_string(g.parts.size()) + " parts?",
+                        "Its parts are added to the end of the first, one at a time, each deleted once it is there: the card needs room "
+                        "for its largest part (" + HumanSize(largest) + ") besides them. " + HumanSize(g.size) +
+                            " in all: some minutes. Don't turn the console off; if it is, the joining is finished the next time "
+                            "nx2-flow opens.",
+                        "Join them", "Back");
+        } else if (g.size <= Parts::kPartSize) {
+            Notice("It is under 4 GB: a card of any kind takes it whole");
+        } else if (g.form == Game::Form::Folder) {
+            Notice("A game folder isn't cut in parts", true);
+        } else {
+            const std::uint64_t count = (g.size + Parts::kPartSize - 1) / Parts::kPartSize;
+            PutQuestion(Ask::Cut, "Cut it in " + std::to_string(count) + " parts?",
+                        "For a card of the FAT32 kind, which takes no file of 4 GB or more: " + g.file + " becomes " + g.file +
+                            ".001, .002... of 4 GB at most, which nx2-flow" + (g.form == Game::Form::Nup ? " and its game loader read" : " reads") +
+                            " as the one file. The card needs room for one part (4 GB) besides it. Some minutes; don't turn the "
+                            "console off (if it is, the cutting is finished the next time nx2-flow opens).",
+                        "Cut it", "Back");
+        }
+        return;
+    }
+    if (in.y) {
+        PutQuestion(Ask::DeleteFile, "Delete " + g.file + "?",
+                    HumanSize(g.size) + (g.parts.size() > 1 ? " in " + std::to_string(g.parts.size()) + " parts" : std::string{}) +
+                        (g.update.empty() ? std::string{} : ", and its update's file") + ". " +
+                        (row.folder.empty() ? "It isn't unpacked: the game is gone from the card with it (its saves and settings stay)."
+                                            : "Its game stays, unpacked in " + row.folder + "/."),
+                    "Delete", "Back", true);
+    }
+}
+
+void App::BeginCut(bool join) {
+    if (files_cursor < kFilesTop || files_cursor >= kFilesTop + static_cast<int>(files_list.size())) {
+        return;
+    }
+    cutting = files_list[static_cast<std::size_t>(files_cursor - kFilesTop)].game;
+    MakeFolders(kCache);
+    std::string error;
+    bool ok;
+    if (join) {
+        std::vector<Nup::Part> parts;
+        for (const Game::Part& p : cutting.parts) {
+            parts.push_back({OnCard(p.path), p.size});
+        }
+        ok = Parts::StartJoin(parts, OnCard(kPartsJournal), error);
+    } else {
+        ok = Parts::StartSplit(OnCard(cutting.path), OnCard(kPartsJournal), error);
+    }
+    if (!ok) {
+        PutQuestion(Ask::Told, join ? "The parts weren't joined" : "The file wasn't cut", "It can't be done: " + error + ".", "OK", "Back", true);
+        return;
+    }
+    Platform::KeepAwake(true);
+    cut_since = time;
+    mode = Mode::Cutting;
+}
+
+void App::ResumeCut() {
+    const std::string pending = Parts::Pending(OnCard(kPartsJournal));
+    if (pending.empty()) {
+        return;
+    }
+    std::string error;
+    if (!Parts::Resume(OnCard(kPartsJournal), error)) {
+        PutQuestion(Ask::Told, "A file was left half cut or joined", "It can't be finished: " + error + ". The file: " + pending, "OK", "Back", true);
+        return;
+    }
+    cutting = Game{};
+    cutting.title = "Finishing what was cut short";
+    cutting.file = pending.substr(pending.rfind('/') + 1);
+    cutting.path = pending;
+    files_back = Mode::Shelf;
+    Platform::KeepAwake(true);
+    cut_since = time;
+    mode = Mode::Cutting;
+}
+
+void App::UpdateCutting(const Input& in) {
+    const Parts::Progress p = Parts::Look();
+    if (p.finished) {
+        FinishCutting(p);
+        return;
+    }
+    if (in.b) {
+        Notice("It can't be stopped half way: the file would be neither whole nor in parts");
+    }
+}
+
+void App::FinishCutting(const Parts::Progress& p) {
+    Platform::KeepAwake(false);
+    Parts::Clear();
+    std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
+    Rescan();
+    OpenFiles();
+    if (!p.error.empty()) {
+        PutQuestion(Ask::Told, p.joining ? "The parts weren't all joined" : "The file wasn't all cut",
+                    "It " + p.error + ". Nothing of the game is lost: what is to be done is written down, and is finished the next "
+                    "time nx2-flow opens.",
+                    "OK", "Back", true);
+        return;
+    }
+    Notice(p.joining ? "Joined into one file" : "Cut in parts: nx2-flow reads them as the one file");
+}
+
+void App::DrawFiles(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 1000, x = (W - w) / 2, y = 34, h = 616;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    font.Draw(c, x + 28, y + 44, "Extraction", 26, kColText);
+    std::size_t unpacked = 0, in_parts = 0;
+    for (const FileRow& r : files_list) {
+        unpacked += r.folder.empty() ? 0 : 1;
+        in_parts += r.game.parts.size() > 1 ? 1 : 0;
+    }
+    const std::uint64_t free = Extract::FreeSpace(OnCard("/"));
+    const std::string card = std::string{"Card: "} + Parts::CardKindName(card_kind) + (free ? ", " + HumanSize(free) + " free" : std::string{});
+    const int cw = font.Measure(card, 17);
+    font.Draw(c, x + w - 28 - cw, y + 44, card, 17, card_kind == 1 ? kColWarnText : kColTextDim);
+    const std::string said = files_list.empty() ? "No NUP, NSP or game card file is on the card."
+                                                : Count(files_list.size(), "file", "files") + ": " + std::to_string(unpacked) +
+                                                      " unpacked already, " + std::to_string(in_parts) + " in parts";
+    font.Draw(c, x + 28, y + 74, font.Truncate(said, 17, w - 56), 17, kColTextDim);
+    std::vector<Row> rows;
+    rows.push_back({"Once a file is unpacked", unpack_keep ? "Keep the file" : "Delete the file",
+                    "What is done with a NUP, NSP or game card file once its game is unpacked for LayeredFS. Deleted, it keeps room; "
+                    "kept, a NUP can still start with the game loader. A game card's dump of several games is always kept.",
+                    true});
+    rows.push_back({"A game's files (romfs.bin)", romfs_parts ? "Always in parts" : "In parts when the card needs it",
+                    "Unpacked, a game's files are one image, romfs.bin. On a card of the FAT32 kind, which takes no file of 4 GB or more, "
+                    "a larger one is written as a folder of parts (romfs.bin/00, 01... of 4 GB), which kaiHEN 20261201 and later reads "
+                    "as one. Always: in parts on any card. Not tried on a FAT32 card yet.",
+                    true});
+    for (const FileRow& r : files_list) {
+        Row row;
+        row.label = r.game.title + "  -  " + r.game.file;
+        std::string value = FileKindName(r.game) + "  " + HumanSize(r.game.size);
+        if (r.game.parts.size() > 1) {
+            value += "  " + std::to_string(r.game.parts.size()) + " parts";
+        }
+        value += r.folder.empty() ? "  -  not unpacked" : "  -  unpacked";
+        row.value = value;
+        row.check = !r.folder.empty();
+        std::string help = r.game.path;
+        if (!r.game.update.empty()) {
+            help += " and its update " + r.game.update;
+        }
+        if (!r.folder.empty()) {
+            help += "   (unpacked in " + r.folder + "/)";
+        }
+        if (!r.game.error.empty()) {
+            help += "   It can't be unpacked: " + r.game.error;
+        } else if (r.game.size >= (4ull << 30) && r.game.parts.size() <= 1 && card_kind == 1) {
+            help += "   Over 4 GB on a card of the FAT32 kind: X cuts it in parts.";
+        }
+        row.help = help;
+        rows.push_back(std::move(row));
+    }
+    DrawRows(c, x + 28, y + 96, w - 56, rows, files_cursor, 7);
+    if (files_cursor < static_cast<int>(rows.size())) {
+        DrawHelp(c, x + 34, y + 96 + 7 * (kRowH + kRowGap) + 12, w - 68, rows[files_cursor].help);
+    }
+    if (files_cursor < kFilesTop) {
+        DrawHints(c, {{"A", "Change"}, {"B", "Back"}});
+    } else {
+        const Game& g = files_list[static_cast<std::size_t>(files_cursor - kFilesTop)].game;
+        const bool unpacked_here = !files_list[static_cast<std::size_t>(files_cursor - kFilesTop)].folder.empty();
+        std::vector<std::pair<const char*, const char*>> hints;
+        if (!unpacked_here) {
+            hints.push_back({"A", "Unpack"});
+        }
+        if (g.parts.size() > 1) {
+            hints.push_back({"X", "Join parts"});
+        } else if (g.size > Parts::kPartSize) {
+            hints.push_back({"X", "Cut in parts"});
+        }
+        hints.push_back({"Y", "Delete"});
+        hints.push_back({"B", "Back"});
+        DrawHints(c, hints, unpacked_here ? -1 : 0);
+    }
+}
+
+void App::DrawCutting(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 860, x = (W - w) / 2, y = 150, h = 330;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    const Parts::Progress p = Parts::Look();
+    DrawGameHead(c, x, y, w, cutting, p.joining ? "Joining its parts" : "Cutting it in parts");
+    const double part = p.total ? std::min(1.0, static_cast<double>(p.done) / static_cast<double>(p.total)) : 0.0;
+    int ty = y + 96 + 46;
+    font.Draw(c, x + 34, ty, font.Truncate(p.stage, 20, w - 68), 20, kColText);
+    ty += 26;
+    const int bx = x + 34, bw = w - 68;
+    c.FillRoundRect(bx, ty, bw, 14, 7, kColRail);
+    if (part > 0.0) {
+        c.FillRoundRect(bx, ty, std::max(14, static_cast<int>(bw * part)), 14, 7, kColAccent);
+    }
+    ty += 44;
+    const float seconds = time - cut_since;
+    std::string said = HumanSize(p.done) + " of " + HumanSize(p.total);
+    if (seconds > 2.0f && p.done) {
+        said += "   " + Megabytes(static_cast<double>(p.done) / seconds) + "/s";
+    }
+    font.Draw(c, x + 34, ty, said, 17, kColTextDim);
+    ty += 30;
+    font.Draw(c, x + 34, ty, font.Truncate("Don't turn the console off. If it is, this is finished the next time nx2-flow opens.", 15, w - 68), 15,
+              kColTextDim);
 }
 
 void App::LookAtDonors() {
@@ -2025,6 +2389,16 @@ Request App::UpdateAsk(const Input& in) {
             }
         } else if (what == Ask::DeleteMarkedSure) {
             DeleteMarked();
+        } else if (what == Ask::DeleteFileSure && files_cursor >= kFilesTop && files_cursor < kFilesTop + static_cast<int>(files_list.size())) {
+            const Game& g = files_list[static_cast<std::size_t>(files_cursor - kFilesTop)].game;
+            bool ok = RemoveGame(g);
+            if (!g.update.empty()) {
+                ok = RemoveWithParts(g.update) && ok;
+            }
+            std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
+            Rescan();
+            OpenFiles();
+            Notice(ok ? "Deleted" : "Not all of it could be deleted", !ok);
         } else if (what == Ask::Enlarge) {
             busy = "Copying each save, then enlarging it. Don't turn the console off...";
             layered_pending = true;
@@ -2084,6 +2458,17 @@ Request App::UpdateAsk(const Input& in) {
     case Ask::Dump:
         BeginDump(false);
         break;
+    case Ask::DeleteFile:
+        PutQuestion(Ask::DeleteFileSure, "Sure? This can't be undone",
+                    "The file is deleted for good: there is no bin to take it back from. Its saves and settings stay.", "", "No, keep it", true);
+        ask_x = "Yes, delete it";
+        break;
+    case Ask::Cut:
+        BeginCut(false);
+        break;
+    case Ask::Join:
+        BeginCut(true);
+        break;
     case Ask::Exit:
         Finish();
         return {Request::Kind::Exit, {}, {}};
@@ -2130,7 +2515,7 @@ Request App::UpdateAsk(const Input& in) {
             for (const Game& d : game->dups) {
                 removed = RemoveGame(d) && removed;
                 if (!d.update.empty()) {
-                    removed = std::remove(OnCard(d.update).c_str()) == 0 && removed;
+                    removed = RemoveWithParts(d.update) && removed;
                 }
             }
             game->dups.clear();
@@ -2148,6 +2533,7 @@ Request App::UpdateAsk(const Input& in) {
         break;
     case Ask::Told:
     case Ask::BitsSure:
+    case Ask::DeleteFileSure:
     case Ask::DeleteMarkedSure:
     case Ask::CardOut:
     case Ask::Enlarge:
@@ -3164,6 +3550,14 @@ std::vector<App::Row> App::SettingsRows() {
                     "NUP, NSP and game card files of games that are unpacked already for LayeredFS (here or in nx2-layered's /nx2/), "
                     "which LayeredFS doesn't need: marked and deleted at once.",
                     false});
+    std::size_t files = 0;
+    for (const Game& g : library) {
+        files += (g.form == Game::Form::Nup || g.form == Game::Form::Nsp ? 1 : 0) + g.dups.size();
+    }
+    rows.push_back({"Extraction", Count(files, "file", "files"),
+                    "The NUP, NSP and game card (XCI) files on the card: which are unpacked, which are in parts. Unpack one for "
+                    "LayeredFS, cut it in parts for a card of the FAT32 kind or join its parts, or delete it.",
+                    false});
     const std::string renderer_name = renderer == "gpu" ? "GPU" : renderer == "software" ? "Software" : "Automatic";
     std::string renderer_help = "What draws the menu, from the next time it opens. Automatic: the console's GPU (smoother, more games on "
                                 "each side), unless it failed before; then software, as earlier versions. GPU: tried again even so. "
@@ -3269,6 +3663,11 @@ void App::ChangeSetting(int row, int dir, bool press) {
     case kSetDups:
         if (press) {
             OpenDups();
+        }
+        return;
+    case kSetFiles:
+        if (press) {
+            OpenFiles();
         }
         return;
     case kSetRenderer: {
@@ -3521,6 +3920,12 @@ void App::Draw(Canvas& c) {
             break;
         case Mode::Dups:
             DrawDups(c);
+            break;
+        case Mode::Files:
+            DrawFiles(c);
+            break;
+        case Mode::Cutting:
+            DrawCutting(c);
             break;
         case Mode::Styles:
             DrawStyles(c);
@@ -3829,7 +4234,8 @@ void App::DrawShelfScreen(Canvas& c) {
             static const std::pair<const char*, std::pair<const char*, const char*>> kActions[] = {
                 {"play", {"A", "Play"}}, {"flip", {"X", "Flip"}}, {"options", {"Y", "Options"}},
                 {"start_settings", {"ZR", "Start settings"}}, {"shelf", {"L R", "Style"}}, {"style", {"L R", "Style"}}, {"settings", {"-", "Settings"}},
-                {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}, {"views", {"V", "Views"}}, {"dump", {"D", "Back up a card"}}};
+                {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}, {"views", {"V", "Views"}}, {"dump", {"D", "Back up a card"}},
+                {"extraction", {"E", "Extraction"}}};
             std::vector<Pill> pills;
             if (look && !look->pills.empty()) {
                 for (const StylePill& sp : look->pills) {
@@ -3868,7 +4274,8 @@ void App::DrawShelfScreen(Canvas& c) {
         } kRow[] = {{"settings", Icon::Gear, "-"},        {"transfer", Icon::Link, "ZL"}, {"style", Icon::Shelf, "L R"},
                     {"options", Icon::Info, "Y"},         {"start_settings", Icon::Check, "ZR"}, {"flip", Icon::Flip, "X"},
                     {"exit", Icon::Power, "+"},           {"shelf", Icon::Shelf, "L R"}, {"play", Icon::Check, "A"},
-                    {"views", Icon::Search, "V"},         {"dump", Icon::Refresh, "D"}};
+                    {"views", Icon::Search, "V"},         {"dump", Icon::Refresh, "D"},
+                    {"extraction", Icon::More, "E"}};
         const int n = static_cast<int>(look->button_row.size());
         int bx = W / 2 - (n - 1) * look->button_row_gap / 2;
         for (const std::string& name : look->button_row) {
@@ -4253,7 +4660,7 @@ void App::DrawPlace(Canvas& c) {
 void App::AddButtonHit(float x0, float y0, float x1, float y1, const std::string& hint) {
     static const std::pair<const char*, const char*> kByHint[] = {{"A", "play"},       {"X", "flip"},    {"Y", "options"}, {"ZR", "start_settings"},
                                                                   {"L R", "shelf"},     {"-", "settings"}, {"ZL", "transfer"}, {"+", "exit"},
-                                                                  {"V", "views"},       {"D", "dump"}};
+                                                                  {"V", "views"},       {"D", "dump"},          {"E", "extraction"}};
     for (const auto& [h, action] : kByHint) {
         if (hint == h) {
             hits.push_back({x0, y0, x1, y1, -1, -1, action});
@@ -4419,6 +4826,8 @@ Request App::DoAction(const std::string& action) {
         OpenTransfer();
     } else if (action == "exit") {
         PutQuestion(Ask::Exit, "Close nx2-flow?", "Back to the homebrew menu.", "Close", "Back");
+    } else if (action == "extraction") {
+        OpenFiles();
     } else if (action == "views") {
         StepView(1);
     } else if (action == "dump") {
@@ -4639,7 +5048,7 @@ std::string App::GameFact(const Game& game, const std::string& field) const {
         return {};
     }
     if (field == "kind") {
-        const bool card = game.file.size() > 4 && LowerCase(game.file.substr(game.file.size() - 4)) == ".xci";
+        const bool card = game.card_dump;
         return game.form == Game::Form::Folder ? "Game folder (LayeredFS)"
                : game.form == Game::Form::Nsp  ? (card ? "Game card dump" : "NSP file")
                                                : "NUP file";

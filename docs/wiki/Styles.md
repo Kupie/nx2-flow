@@ -360,6 +360,7 @@ The actions:
 | `exit` | + | leave the menu | yes | yes | yes |
 | `views` | V | the next view | yes | yes | yes |
 | `dump` | D | back up a game card | yes | yes | yes |
+| `extraction` | | the extraction screen: unpack, cut in parts, join, delete game files | yes | yes | yes |
 | `page_prev`, `page_next` | ZL / ZR on the games | a page back or on: in an arranged style a page, elsewhere a jump of several games, as ZL / ZR | | | yes |
 | `prev`, `next` | | one game back or on (in an arranged style: a page, as `page_prev` / `page_next`) | | | yes |
 
