@@ -777,6 +777,9 @@ Request App::UpdateInner(const Input& in, float dt) {
     case Mode::PickGame:
         UpdatePickGame(in);
         break;
+    case Mode::PickFolder:
+        UpdatePickFolder(in);
+        break;
     case Mode::Dups:
         UpdateDups(in);
         break;
@@ -1492,6 +1495,10 @@ void App::DoLayeredStart() {
         ask_x = "Load settings";
         return;
     }
+    if (rc == 5) {
+        AskLeftGame(said);
+        return;
+    }
     if (rc == 4) {
         PutQuestion(Ask::Services, "The title doesn't allow some services", said + " Start it all the same?", "Start it all the same",
                     "Back", true);
@@ -1702,6 +1709,138 @@ void App::DrawPickGame(Canvas& c) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// A game left in a title's place with no record of it (a start found it where its own game was to go)
+
+// The game folders of the card: the games folder's and nx2-layered's own (those with a direct.txt).
+static std::vector<std::string> game_folders_of(const std::string& games_folder) {
+    std::vector<std::string> out;
+    for (const std::string& name : ListFolders(games_folder)) {
+        out.push_back(games_folder + "/" + name);
+    }
+    for (const std::string& name : ListFolders("/nx2")) {
+        if (!name.empty() && name[0] != '.' && Exists("/nx2/" + name + "/direct.txt")) {
+            out.push_back("/nx2/" + name);
+        }
+    }
+    return out;
+}
+
+void App::AskLeftGame(const std::string& said) {
+    const Platform::LeftGame left = Platform::LeftInPlace();
+    left_home.clear();
+    if (!left.found) {
+        PutQuestion(Ask::Told, "The game wasn't started", said, "OK", "Back", true);
+        return;
+    }
+    // Whose it is: the folder its nx2.ini names, else the one folder of the card whose game has its id and lacks what was left.
+    std::string home = left.home;
+    if (home.empty() && left.title) {
+        int found = 0;
+        for (const std::string& folder : game_folders_of(games_folder)) {
+            if (FolderGame(folder).title_id == left.title && Platform::LeftFits(folder)) {
+                home = folder;
+                ++found;
+            }
+        }
+        if (found != 1) {
+            home.clear();
+        }
+    }
+    if (!home.empty() && Platform::LeftFits(home)) {
+        left_home = home;
+        PutQuestion(Ask::LeftGame, "Another game is in that title's place",
+                    said + " It is the game of " + home + ": put it back there? Then start your game again.", "Put it back there", "Back",
+                    true);
+        ask_x = "Another folder";
+    } else {
+        PutQuestion(Ask::LeftGame, "Another game is in that title's place",
+                    said + " Whose it is can't be told: choose the folder to put it back into (one without code and files, or a new "
+                           "one). Then start your game again.",
+                    "Choose a folder", "Back", true);
+    }
+}
+
+void App::OpenPickFolder() {
+    left_folders = game_folders_of(games_folder);
+    left_fits.clear();
+    for (const std::string& folder : left_folders) {
+        left_fits.push_back(Platform::LeftFits(folder));
+    }
+    left_cursor = 0;
+    mode = Mode::PickFolder;
+}
+
+void App::PutLeftBackTo(const std::string& card_path) {
+    std::string said;
+    const bool ok = Platform::PutLeftBack(card_path, said);
+    mode = Mode::Shelf;
+    Rescan();
+    PutQuestion(Ask::Told, ok ? "The game was put back" : "The game wasn't put back", said + (ok ? " Now start your game again." : ""),
+                "OK", "Back", !ok);
+}
+
+void App::UpdatePickFolder(const Input& in) {
+    const int n = static_cast<int>(left_folders.size()) + 1;  // (the first row: a new folder)
+    if (in.b) {
+        mode = Mode::Shelf;
+        return;
+    }
+    if (in.up && left_cursor > 0) {
+        --left_cursor;
+    }
+    if (in.down && left_cursor < n - 1) {
+        ++left_cursor;
+    }
+    if (!in.a) {
+        return;
+    }
+    if (left_cursor == 0) {
+        std::string name;
+        if (!Platform::AskText("The new folder's name", "", name) || name.empty()) {
+            return;
+        }
+        for (char& ch : name) {  // (what a folder's name can't have)
+            if (ch == '/' || ch == '\\' || ch == ':' || ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') {
+                ch = ' ';
+            }
+        }
+        const std::string into = games_folder + "/" + name;
+        if (Exists(into) || IsFolder(into)) {
+            Notice("There is a folder of that name already: choose it in the list, or give another name", true);
+            return;
+        }
+        PutLeftBackTo(into);
+        return;
+    }
+    const std::size_t at = static_cast<std::size_t>(left_cursor - 1);
+    if (!left_fits[at]) {
+        Notice("That folder has its own code and files already", true);
+        return;
+    }
+    PutLeftBackTo(left_folders[at]);
+}
+
+void App::DrawPickFolder(Canvas& c) {
+    Dim(c);
+    const int W = c.Width();
+    const int w = 860, x = (W - w) / 2, y = 60, h = 560;
+    c.FillRoundRect(x, y, w, h, 16, kColBg);
+    Game head;
+    head.title = "The game left in a title's place";
+    DrawGameHead(c, x, y, w, head, "Which folder is it put back into?");
+    std::vector<Row> rows;
+    rows.push_back({"A new folder", "A: give its name", "A folder made in " + games_folder + " for it."});
+    for (std::size_t k = 0; k < left_folders.size(); ++k) {
+        const std::string& folder = left_folders[k];
+        const std::size_t cut = folder.rfind('/');
+        rows.push_back({cut == std::string::npos ? folder : folder.substr(cut + 1),
+                        left_fits[k] ? "can take it" : "has its files (not for this)", folder});
+    }
+    DrawRows(c, x + 28, y + 96 + 12, w - 56, rows, left_cursor, 7);
+    DrawHints(c, {{"A", left_cursor == 0 ? "Name it" : "Put it back here"}, {"B", "Back"}});
+}
+
+// ---------------------------------------------------------------------------------------------
 // Duplicates: the files of games that are unpacked already
 
 void App::OpenDups() {
@@ -1850,6 +1989,10 @@ Request App::UpdateAsk(const Input& in) {
             BeginDump(true);
             return {};
         }
+        if (what == Ask::LeftGame) {
+            OpenPickFolder();
+            return {};
+        }
         if (what == Ask::BitsSure) {
             layered_start.bits_ok = true;
             layered_pending = true;
@@ -1942,6 +2085,13 @@ Request App::UpdateAsk(const Input& in) {
         layered_start.warned = true;
         layered_pending = true;
         busy = "Putting the game in place...";
+        break;
+    case Ask::LeftGame:
+        if (!left_home.empty()) {
+            PutLeftBackTo(left_home);
+        } else {
+            OpenPickFolder();
+        }
         break;
     case Ask::Services:
         layered_start.svc_ok = true;
@@ -3343,6 +3493,9 @@ void App::Draw(Canvas& c) {
             break;
         case Mode::PickGame:
             DrawPickGame(c);
+            break;
+        case Mode::PickFolder:
+            DrawPickFolder(c);
             break;
         case Mode::Dups:
             DrawDups(c);

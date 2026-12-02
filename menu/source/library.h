@@ -108,6 +108,8 @@ bool IsGameFolder(const std::string& card_path);
 /// A game folder's name for a game: its title made fit for a folder of the card, or `fallback` when nothing of it is left.
 std::string FolderNameFor(const std::string& title, const std::string& fallback);
 
+/// A game folder read as the shelf shows it (its info.txt, else nx2-layered's direct.txt, else its program): its title id and name.
+Game FolderGame(const std::string& card_path);
 /// The games of a folder and of the folders in it (a few levels down), by title. What was read
 /// of each container is kept in a small file under kCache, by the container's name, size and
 /// time: a library opens without reading the containers again.

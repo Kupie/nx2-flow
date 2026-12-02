@@ -97,6 +97,18 @@ int lfs_in_place(void);
 /// The titles a game of this kind can run in place of, the game's own installed copy among them when `self` is set: their ids
 /// and names, at most `max`. -1 when the console's list of games can't be read.
 int lfs_titles(int kind, int aspace, uint64_t game, int self, uint64_t* ids, char (*names)[80], int max);
+/// A game an earlier start left in a title's place with no record of it: lfs_launch answers 5 when it finds one where its own
+/// game was to go. lfs_left tells what is known of it (0: none found), lfs_left_fits whether a folder can take it (it has none
+/// of the parts the left game has, or isn't there yet), and lfs_left_back moves it there (0: done; the title's own mods, set
+/// aside, come back too). The title's saves are left as they are.
+typedef struct {
+    uint64_t folder;  // the title's folder in kaiHEN's (its id)
+    uint64_t title;   // the game's own id, from its main.npdm there; 0 when not known
+    char home[256];   // the game's folder, when the nx2.ini there names it; "" when not known
+} LfsLeft;
+int lfs_left(LfsLeft* out);
+int lfs_left_fits(const char* home);
+int lfs_left_back(const char* home, char* msg, size_t size);
 /// The title the homebrew menu was opened over (an enhanced edition's by its 01 record).
 uint64_t lfs_host_title(void);
 

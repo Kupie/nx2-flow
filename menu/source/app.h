@@ -85,10 +85,10 @@ public:
 
 private:
     enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups, Styles, Views,
-                      Place };
+                      Place, PickFolder };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
-                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff };
+                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff, LeftGame };
 
     struct Row {
         std::string label;
@@ -165,6 +165,12 @@ private:
     void DrawUnpack(SwitchFrontend::Ui::Canvas& c);
     void LookAtDonors();
     void UpdatePickGame(const Input& in);
+    // A game an earlier start left in a title's place with no record: asked about, put back into its folder or a chosen one.
+    void AskLeftGame(const std::string& said);
+    void OpenPickFolder();
+    void UpdatePickFolder(const Input& in);
+    void DrawPickFolder(SwitchFrontend::Ui::Canvas& c);
+    void PutLeftBackTo(const std::string& card_path);
     void DrawPickGame(SwitchFrontend::Ui::Canvas& c);
     /// A game's slots of saved data as its start has them: the game loader's (save/, saves/<slot>/), or LayeredFS's
     /// (lfs-save/, lfs-saves/<slot>/, a folder for each user in each).
@@ -449,6 +455,10 @@ private:
     std::uint64_t unpack_want{};
     int unpack_games{1};
     std::vector<Extract::Title> pick_games;
+    std::string left_home;                  // The folder the left game was told to be of ("" not told).
+    std::vector<std::string> left_folders;  // Mode::PickFolder: the game folders of the card (the first row is a new one).
+    std::vector<bool> left_fits;            // Which of them can take the game: empty, or without the parts it has.
+    int left_cursor{};
     int pick_cursor{};
     // The game's options shown for its start through LayeredFS only (from the game card message).
     bool sheet_layered{};

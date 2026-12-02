@@ -440,6 +440,28 @@ LayeredPreview PreviewLayered(const LayeredStart& start) {
     return out;
 }
 
+LeftGame LeftInPlace() {
+    LfsLeft left;
+    LeftGame out;
+    out.found = lfs_left(&left) != 0;
+    out.folder = left.folder, out.title = left.title;
+    out.home = left.home;
+    if (out.home.rfind("sdmc:", 0) == 0) {
+        out.home.erase(0, 5);  // (a path of the card)
+    }
+    return out;
+}
+bool LeftFits(const std::string& card_path) {
+    return lfs_left_fits(("sdmc:" + card_path).c_str()) != 0;
+}
+bool PutLeftBack(const std::string& card_path, std::string& message) {
+    static char msg[900];
+    ProgressBegin("Putting the game back in its folder");
+    const bool ok = lfs_left_back(("sdmc:" + card_path).c_str(), msg, sizeof msg) == 0;
+    ProgressEnd();
+    message = msg;
+    return ok;
+}
 bool EnlargeSave(std::string& message) {
     static char msg[700];
     const bool ok = lfs_enlarge(msg, sizeof msg) == 0;

@@ -549,6 +549,10 @@ bool RemoveGame(const Game& game) {
     return ok;
 }
 
+Game FolderGame(const std::string& card_path) {
+    return ReadFolderGame(card_path);
+}
+
 std::vector<Game> ScanGames(const std::string& games_folder) {
     std::vector<Game> games;
     std::vector<Find> finds;

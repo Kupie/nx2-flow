@@ -88,6 +88,16 @@ LayeredPreview PreviewLayered(const LayeredStart&) {
     p.save = 512 << 10, p.journal = 512 << 10, p.need = 4 << 20, p.need_journal = 2 << 20;
     return p;
 }
+LeftGame LeftInPlace() {
+    return {};
+}
+bool LeftFits(const std::string&) {
+    return false;
+}
+bool PutLeftBack(const std::string&, std::string& message) {
+    message = "Not on a PC.";
+    return false;
+}
 bool EnlargeSave(std::string& message) {
     message = "Not on a PC.";
     return false;
