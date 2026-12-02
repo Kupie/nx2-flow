@@ -2163,6 +2163,14 @@ void App::OpenSheet() {
     donors.clear();
     donors_asked = false; // (asked when the row is first changed: reading every title's name takes a moment)
     mode = Mode::Sheet;
+    // (the focus on the row that was the first before the stand-in's two were put over it: an A pressed too soon must not turn
+    // the stand-in off)
+    const std::vector<Row> rows = SheetRows();
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+        if (rows[k].id == 0) {
+            sheet_cursor = static_cast<int>(k);
+        }
+    }
 }
 
 bool App::WriteGameCfg() {
