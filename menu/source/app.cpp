@@ -2680,9 +2680,10 @@ void App::UpdateSheet(const Input& in) {
         PrestartStart();
         return;
     }
-    // (what the start would do, asked again when the title or the saves changed)
+    // (what the start would do, asked again when the title, the saves or the stand-in changed)
     if (Value(before, "donor") != Value(game_cfg, "donor") || Value(before, "save") != Value(game_cfg, "save") ||
-        Value(before, "selfsave") != Value(game_cfg, "selfsave")) {
+        Value(before, "selfsave") != Value(game_cfg, "selfsave") || Value(before, "standin") != Value(game_cfg, "standin") ||
+        Value(before, "sdsaves") != Value(game_cfg, "sdsaves")) {
         RefreshPreview();
     }
 }
@@ -5581,6 +5582,10 @@ void App::DrawSheet(Canvas& c) {
             head = "This kaiHEN can't start it", body = lfs.why;
         } else if (!preview.ok) {
             head = "No title to run it in place of", body = preview.why;
+        } else if (preview.standin_old == 2) {
+            head = "The service stand-in on the card is an earlier one";
+            body = "It closes a Switch 2 game as it starts, so this one isn't started with it. Copy standin.nso from this version's zip "
+                   "to /nx2-flow/ (it isn't part of nx2-flow.nro), or set Service stand-in to Off.";
         } else if (preview.small == 1) {
             head = "The title's save is smaller than the game's";
             body = preview.name + "'s save (" + kb(preview.save) + ", journal " + kb(preview.journal) + ") is smaller than this game asks for (" +
@@ -5606,6 +5611,11 @@ void App::DrawSheet(Canvas& c) {
             head = "Is that title a 32-bit game?";
             body = "Whether " + preview.name + " is 32-bit can't be read on this console. This game is 32-bit, and in place of a 64-bit "
                    "title the console closes it with an error as it starts (nothing is damaged). Start asks once more.";
+        } else if (preview.standin_old) {
+            // (last: the ones above are about this game, and a start from here takes them as read)
+            head = "The service stand-in on the card is an earlier one";
+            body = "Copy standin.nso from this version's zip to /nx2-flow/ (it isn't part of nx2-flow.nro). This game can be started all "
+                   "the same.";
         }
         if (!head.empty()) {
             top += DrawBanner(c, font, x + 28, top, w - 56, head, body) + 10;
