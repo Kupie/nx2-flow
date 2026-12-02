@@ -21,7 +21,7 @@
 
 namespace Flow {
 
-inline constexpr const char* kVersion = "0.6.3";
+inline constexpr const char* kVersion = "0.6.4";
 
 /// What was pressed since the last frame (a direction held repeats: the caller sees to it).
 struct Input {
@@ -224,7 +224,8 @@ private:
     /// `visible`: how many rows fit; more than that scroll, the focused one kept in sight.
     void DrawRows(SwitchFrontend::Ui::Canvas& c, int x, int y, int w, const std::vector<Row>& rows, int cursor, int visible = 0);
     void DrawHelp(SwitchFrontend::Ui::Canvas& c, int x, int y, int w, const std::string& text);
-    void DrawHints(SwitchFrontend::Ui::Canvas& c, const std::vector<std::pair<const char*, const char*>>& hints);
+    /// `primary`: which of them is the action to use, drawn in the accent colour (-1: none).
+    void DrawHints(SwitchFrontend::Ui::Canvas& c, const std::vector<std::pair<const char*, const char*>>& hints, int primary = -1);
     void DrawNotice(SwitchFrontend::Ui::Canvas& c);
     const SwitchFrontend::Ui::Image* MadeCover(Game& game);
 
@@ -455,6 +456,7 @@ private:
     std::uint64_t unpack_want{};
     int unpack_games{1};
     std::vector<Extract::Title> pick_games;
+    std::string prestart_go_help;           // The screen before a start: what + would do, said under its rows.
     std::string left_home;                  // The folder the left game was told to be of ("" not told).
     std::vector<std::string> left_folders;  // Mode::PickFolder: the game folders of the card (the first row is a new one).
     std::vector<bool> left_fits;            // Which of them can take the game: empty, or without the parts it has.

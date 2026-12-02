@@ -120,9 +120,10 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 constexpr int kSheetModItem = 200;  // (a row for each mod set: kSheetModItem + its place in mod_sets)
 constexpr int kSheetSdSaves = 150;  // (the game's saves straight on the card, or swapped with the title's)
 constexpr int kSheetStandin = 151;  // (the service stand-in module, put in the game's code or not)
-// The service stand-in (game.cfg's standin=on|off): by default on for a game of the earlier console, and off for a native game
-// and an enhanced edition, where it kept a game from starting. Never for a 32-bit game (the module is 64-bit code).
-static bool standin_default(int kind) { return kind != 2 && kind != 3 && kind != 4; }
+// The service stand-in (game.cfg's standin=on|off): on by default (since the module loads in native games too: tried with
+// several, 2026-12-01), and to be turned off for a game that closes as it starts. Never for a 32-bit game (the module is
+// 64-bit code).
+static bool standin_default(int kind) { return kind != 4; }
 static bool standin_on(const std::string& said, int kind) {
     return kind != 4 && (said == "on" || (said != "off" && standin_default(kind)));
 }
@@ -1434,9 +1435,14 @@ void App::OpenPrestart() {
     sheet_layered = true;
     sheet_cursor = 0;
     RefreshPreview();
-    // (the focus on Start, as nx2-layered's screen has it)
-    const int n = static_cast<int>(SheetRows().size());
-    sheet_cursor = n > 0 ? n - 1 : 0;
+    // (the focus on the saves' row: + starts the game, and an A pressed too soon only opens the slots)
+    const std::vector<Row> rows = SheetRows();
+    sheet_cursor = 0;
+    for (std::size_t k = 0; k < rows.size(); ++k) {
+        if (rows[k].id == kSheetSaves) {
+            sheet_cursor = static_cast<int>(k);
+        }
+    }
 }
 
 void App::RefreshPreview() {
@@ -2283,9 +2289,9 @@ std::vector<App::Row> App::SheetRows() {
     const bool standin_now = standin_on(Value(game_cfg, "standin"), game_kind);
     Row standin_row{"Service stand-in",
                     game_kind == 4 ? "Off (not for a 32-bit game)" : standin_now ? "On" : "Off",
-                    "Helps many Switch games start and run in place of another title, and is what keeps their saves on the card. "
-                    "It can keep a Switch 2 game (or a Switch 2 Edition) from starting, so it is off for those by default, and on "
-                    "for Switch games. Off also turns Saves on the card off.",
+                    "IF THE GAME CLOSES WITH AN ERROR AS IT STARTS, SET THIS TO OFF. On (the default): helps many games start and "
+                    "run in place of another title, and is what keeps their saves on the card. Off also turns Saves on the card "
+                    "off: the saves are then swapped with the title's.",
                     game_kind != 4};
     standin_row.id = kSheetStandin;
     Row sd_saves{"Saves on the card",
@@ -2329,7 +2335,8 @@ std::vector<App::Row> App::SheetRows() {
         // The screen before its start through LayeredFS (nx2-layered's): the title it runs in place of, its saves, whole RomFS,
         // whether to show this again, and Start. Whether it may replace its own copy stays in the full options (Y).
         std::vector<Row> only;
-        for (const int id : {kSheetDonor, kSheetSaves, kSheetWhole}) {
+        // (Whole RomFS stays in the game's options: Y on the shelf)
+        for (const int id : {kSheetDonor, kSheetSaves}) {
             for (Row& row : rows) {
                 if (row.id == id) {
                     only.push_back(std::move(row));
@@ -2380,7 +2387,8 @@ std::vector<App::Row> App::SheetRows() {
                       (preview.random ? " (or another taken at random)" : "") + ", its saves (the slot above) in that title's, and the "
                       "title is started.";
         }
-        only.push_back(std::move(go));
+        // (no row for it: + starts the game, the hint at the bottom says so. Its help is what a start would do)
+        prestart_go_help = go.help;
         return only;
     }
     return rows;
@@ -5454,15 +5462,16 @@ void App::DrawHelp(Canvas& c, int x, int y, int w, const std::string& text) {
     }
 }
 
-void App::DrawHints(Canvas& c, const std::vector<std::pair<const char*, const char*>>& hints) {
+void App::DrawHints(Canvas& c, const std::vector<std::pair<const char*, const char*>>& hints, int primary) {
     int total = 0;
     for (const auto& [hint, label] : hints) {
         total += PillWidth(font, hint, label) + 10;
     }
     int px = (c.Width() - (total - 10)) / 2;
     const int y = c.Height() - 22 - 30 - 17;
+    int at = 0;
     for (const auto& [hint, label] : hints) {
-        px += DrawPill(c, font, px, y, hint, label, false) + 10;
+        px += DrawPill(c, font, px, y, hint, label, at++ == primary) + 10;  // (the action to use, in the accent colour)
     }
 }
 
@@ -5548,6 +5557,15 @@ void App::DrawSheet(Canvas& c) {
             top += 32;
         }
     }
+    if (sheet_layered && lfs.usable && preview.ok && !preview.self &&
+        standin_on(Value(game_cfg, "standin"), game->kind ? game->kind : 1)) {
+        // (said where it is seen: the one thing to change when a game closes as it starts)
+        c.FillRoundRect(x + 28, top, w - 56, 32, 8, kColWarnBg);
+        font.Draw(c, x + 42, top + 21,
+                  font.Truncate("If the game closes with an error as it starts: set Service stand-in to Off, and start it again.", 15, w - 84),
+                  15, kColWarnText);
+        top += 40;
+    }
     // (as many rows as fit above the help's two lines and the facts at the bottom; the rest scroll)
     const int bottom = sheet_layered ? y + h - 14 : y + h - 124; // (the screen before a start has no facts at the bottom)
     const int visible = std::max(3, (bottom - top - 58) / (kRowH + kRowGap));
@@ -5560,12 +5578,11 @@ void App::DrawSheet(Canvas& c) {
     const int id = sheet_cursor < static_cast<int>(rows.size()) ? rows[sheet_cursor].id : -1;
     const bool opens = id == kSheetSaves || id == kSheetAdvanced || id == kSheetViewLog || id == kSheetPlace;
     if (sheet_layered && preview.ok && preview.small) {
-        DrawHints(c, {opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"+", "Start"}, {"Y", "Enlarge its save"}, {"B", "Back"}});
+        DrawHints(c, {{"+", "Start Game"}, opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"Y", "Enlarge its save"}, {"B", "Back"}}, 0);
         return;
     }
     if (sheet_layered) {
-        DrawHints(c, {id == kSheetGo ? std::pair{"A", "Start"} : opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"+", "Start"},
-                      {"B", "Back"}});
+        DrawHints(c, {{"+", "Start Game"}, opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"B", "Back"}}, 0);
         return;
     }
     // Where the game's things are on the card.
