@@ -11,7 +11,7 @@
   - On **FAT32**, a NUP file of 4 GB or more can be kept in parts (see below). It then starts with the game loader only.
 - **Backups of games you own**, made by yourself.
 - **For NSP and XCI files only:** your own console's keys, dumped by yourself (for example with Lockpick_RCM), at
-  `/switch/prod.keys`. They are read on the console only.
+  `/switch/prod.keys`. The menu reads them on the console only; the companion program can also use your own copy on the PC.
 
 ## Put it on the card
 
