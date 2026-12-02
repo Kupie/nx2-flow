@@ -1,12 +1,12 @@
 # nx2-flow
 
 > [!WARNING]
-> **Experimental software — use at your own risk.** Back up your saves before use. The authors take no responsibility for any damage or data loss.
+> **Experimental software. Use at your own risk.** Back up your saves before use. The authors take no responsibility for any damage or data loss.
 
 > [!IMPORTANT]
-> **Only use dumps of games you legally own, dumped by you.** No games, keys, or console files are included or provided.
+> **Only use dumps of games you legally own and dumped** No games, keys, or console files are included or provided.
 
-**nx2-flow** is a visual game launcher and library manager for Nintendo Switch 2 running **kaiHEN**. Drop your game dumps onto your SD card, browse them with 60 FPS GPU-accelerated themes, and launch them directly from the menu.
+**nx2-flow** is a visual game launcher and library manager for Nintendo Switch 2 running **kaiHEN**. Drop your game dumps onto your SD card and swap them out with an installed game.
 
 ![nx2-flow default shelf view](docs/shelf.jpg)
 
@@ -41,11 +41,11 @@
 
 ## How Launching Works
 
-By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an installed game's code and files with any game on your SD card:
+By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an installed game's code and files with any game on your SD card.
 
-- **Choosing a host ("donor") title:** Switch 1 games run in place of an installed Switch 1 game; native Switch 2 games run in place of an installed native Switch 2 game. Press **Y** on a game (**In place of**) to pick a specific title or leave it on *Automatic*.
+- **Choosing a host ("donor") title:** Switch 1 games run in place of an installed Switch 1 game; native Switch 2 games run in place of an installed native Switch 2 game. Press **Y** on a game to pick a specific title or leave it on *Automatic*.
   - *Tip:* Open `hbmenu` (hold **R**) over a different game than the one you run titles in place of so the donor's folder is never locked while you are in the menu.
-- **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder. `.nup` files can also be run directly without LayeredFS via **Options (`Y`) → Start → With the game loader**.
+- **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder. `.nup` files can be run directly without LayeredFS via **Options (`Y`) → Start → With the game loader**.
 - **SD card saves:** For 64-bit Switch 1 games, saves are read and written directly in `/nx2-flow/<title-id>/` on your SD card — the installed donor game's saves are never touched. For Switch 2 titles (or when **Saves on the card** is set to *Off*), `nx2-flow` backs up the donor's save, swaps the game's save in during play, and restores everything next time `nx2-flow` opens.
 - **Mods & patches:** Place layered files in `/nx2-flow/<title-id>/mods/`, multiple toggleable mod packs in `/nx2-flow/<title-id>/modsets/<name>/`, and IPS/IPS32 patches in `/nx2-flow/<title-id>/exefs_patches/`.
 - **FAT32 cards:** If your card is formatted as FAT32, split `.nup` files over 4 GB into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc.), or transfer them through **Settings → Receive files** to split automatically.
@@ -55,7 +55,6 @@ By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an
 ## Features
 
 - **24 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Press **X** in **Settings → Styles** to export any built-in style to `/nx2-flow/styles/<id>/`, edit `style.json` + `layout.js`, and press **Y** to hot-reload.
-- **Views, folders & homebrew:** Filter by Switch 2, Switch 1, Homebrew, or custom picks, and organize grid views with drag-and-drop folders.
 - **Gamepad, touch & Joy-Con 2 mouse:** Navigate with standard controls, touch gestures, or slide a Joy-Con 2 as a pointer.
 - **Game card backup:** Dump your own physical game cards to `.xci` or directly to an unpacked LayeredFS folder.
 - **Desktop Companion App:** Optional Windows/macOS/Linux app to batch-download SteamGridDB covers/icons, manage styles and views, and transfer files over FTP or SD card.
