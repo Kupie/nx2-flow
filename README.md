@@ -21,9 +21,9 @@
 
 ## Quick Start
 
-1. **Install kaiHEN (`20261201` or newer)** and replace `sd:/kaihen/bin/hen/main` with the matching modified `main` binary attached to the [latest nx2-flow release](https://github.com/Olmectron/nx2-flow/releases/latest).
+1. **Install kaiHEN (`20261201` or newer)** and replace `/kaihen/bin/hen/main` with the matching modified `main` binary attached to the [latest nx2-flow release](https://github.com/Olmectron/nx2-flow/releases/latest).
 2. **Install nx2-flow:** Unzip `nx2-flow-<version>.zip` to the root of your SD card (**exFAT** recommended for games over 4 GB).
-3. **Add games:** Place `.nup`, `.nsp`, `.xci`, or unpacked game folders in `/nx2-flow/games/` (or send them over Wi-Fi via **Settings → Receive files**).
+3. **Add games:** Place `.nup`, `.nsp`, `.xci`, or unpacked game folders in `/nx2-flow/games/` (or send them over Wi-Fi via **Settings → Receive files from a computer**).
    - Unpacking `.nsp` or `.xci` files on the console requires your console's keys at `/switch/prod.keys`.
 4. **Launch:** Hold **R** while opening an installed game to enter `hbmenu`, open **nx2-flow**, and press **A** on any game.
 
@@ -43,18 +43,18 @@
 
 By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an installed game's code and files with any game on your SD card.
 
-- **Choosing a host ("donor") title:** Switch 1 games run in place of an installed Switch 1 game; native Switch 2 games run in place of an installed native Switch 2 game. Press **Y** on a game to pick a specific title or leave it on *Automatic*.
-  - *Tip:* Open `hbmenu` (hold **R**) over a different game than the one you run titles in place of so the donor's folder is never locked while you are in the menu.
-- **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder. `.nup` files can be run directly without LayeredFS via **Options (`Y`) → Start → With the game loader**.
-- **SD card saves:** For 64-bit Switch 1 games, saves are read and written directly in `/nx2-flow/<title-id>/` on your SD card — the installed donor game's saves are never touched. For Switch 2 titles (or when **Saves on the card** is set to *Off*), `nx2-flow` backs up the donor's save, swaps the game's save in during play, and restores everything next time `nx2-flow` opens.
-- **Mods & patches:** Place layered files in `/nx2-flow/<title-id>/mods/`, multiple toggleable mod packs in `/nx2-flow/<title-id>/modsets/<name>/`, and IPS/IPS32 patches in `/nx2-flow/<title-id>/exefs_patches/`.
-- **FAT32 cards:** If your card is formatted as FAT32, split `.nup` files over 4 GB into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc.), or transfer them through **Settings → Receive files** to split automatically.
+- **Choosing a host ("donor") title:** Switch 1 games run in place of an installed Switch 1 game, native Switch 2 games run in place of an installed native Switch 2 game, and Switch 2 Editions can use either (64-bit Switch 1 or Switch 2 Edition). Press **Y** on a game to pick a specific title or leave it on *Automatic*.
+  - *Tip:* *Automatic* prefers the game you held **R** on when compatible, so pick a separate donor title in **Y** to keep its folder unlocked when returning to the menu.
+- **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder, and the source archive is deleted afterward (multi-game `.xci` files are kept). `.nup` files can be run directly without unpacking via **Y → Start → With the game loader** (which also preserves `.nup` DLC).
+- **SD card saves:** For 64-bit Switch 1 games, saves are read and written directly in `/nx2-flow/<title-id>/` on your SD card, leaving the donor game's saves untouched. For Switch 2 games, Switch 2 Editions, and 32-bit Switch 1 games (or when **Saves on the card** is set to *Off*), `nx2-flow` swaps saves with the donor and restores everything next time `nx2-flow` opens. Do not launch that donor game normally before reopening `nx2-flow`.
+- **Mods & patches:** Place layered files in `/nx2-flow/<title-id>/mods/`, toggleable mod packs in `/nx2-flow/<title-id>/modsets/<name>/`, and `<build-id>.ips` / `.ips32` patches in `/nx2-flow/<title-id>/exefs_patches/`.
+- **FAT32 cards:** LayeredFS needs **exFAT** if an unpacked `romfs.bin` is 4 GB or larger. On FAT32, split `.nup` files over 4 GB into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc., or send them via **Settings → Receive files from a computer** to split automatically) and start them **With the game loader**.
 
 ---
 
 ## Features
 
-- **24 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Press **X** in **Settings → Styles** to export any built-in style to `/nx2-flow/styles/<id>/`, edit `style.json` + `layout.js`, and press **Y** to hot-reload.
+- **24 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Press **X** in **Settings → Style** to export any built-in style to `/nx2-flow/styles/<id>-copy/`, edit `style.json` + `layout.js`, and press **Y** to reload.
 - **Gamepad, touch & Joy-Con 2 mouse:** Navigate with standard controls, touch gestures, or slide a Joy-Con 2 as a pointer.
 - **Game card backup:** Dump your own physical game cards to `.xci` or directly to an unpacked LayeredFS folder.
 - **Desktop Companion App:** Optional Windows/macOS/Linux app to batch-download SteamGridDB covers/icons, manage styles and views, and transfer files over FTP or SD card.
@@ -81,18 +81,18 @@ Full guides and format references are in [`docs/wiki/`](docs/wiki/Home.md):
 
 | Path | Binary | Description | License |
 |---|---|---|---|
-| `menu/` | `nx2-flow.nro` | Main launcher UI, theme engine, unpacker, and Wi-Fi receiver (adapted from [toronja](https://github.com/Olmectron/toronja)) | GPL-2.0-or-later |
+| `menu/` | `nx2-flow.nro` | Main launcher UI, theme engine, unpacker, and Wi-Fi receiver (adapted from [toronja](https://github.com/Olmectron/toronja)) | GPL-2.0-or-later (QuickJS MIT) |
 | `loader/` | `nx2-game.nro` | Direct `.nup` runtime loader (shared with [nx2-relink](https://github.com/Olmectron/nx2-relink)) | MIT (Zstd BSD) |
 | `menu/standin.nso` | `standin.nso` | Service & SD-save stand-in module ([source](https://github.com/Olmectron/kaihen/tree/nx2-20261201/standin)) | GPL-2.0-only |
 
 ### Building
 
-Requires `devkitPro` (`devkitA64`), `ounce-devkit` (`libounce`), and Python 3.10+. See `menu/README.md` and `loader/README.md` for component build steps.
+Requires `devkitPro` (`devkitA64`), `ounce-devkit` (`libounce`), and Python 3.10+. See [`menu/README.md`](menu/README.md) and [`loader/README.md`](loader/README.md) for component build steps.
 
 ### Contributing
 
-Pull requests and bug reports are welcome — see [`docs/help-with-an-ai.md`](docs/help-with-an-ai.md) for a step-by-step reporting and PR guide:
+Pull requests and bug reports are welcome. See [`docs/help-with-an-ai.md`](docs/help-with-an-ai.md) for a step-by-step reporting and PR guide:
 
-- Include the game's title ID, donor/host used, docked vs. handheld mode, and relevant lines from `/nx2-flow/<title-id>/layered-log.txt`, `log.txt`, or `crash.txt`.
+- Include the game's title ID, donor/host used, docked vs. handheld mode, and relevant lines from `/nx2-flow/<title-id>/layered-log.txt`, `log.txt`, `crash.txt`, or `/nx2-flow/layered-restore.txt`.
 - Keep PRs focused on a single change and note any impact on other games.
 - **Never** include or link to copyrighted game files, keys, or console dumps.
