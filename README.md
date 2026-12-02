@@ -4,7 +4,7 @@
 > **Experimental software. Use at your own risk.** Back up your saves before use. The authors take no responsibility for any damage or data loss.
 
 > [!IMPORTANT]
-> **Only use dumps of games you legally own and dumped** No games, keys, or console files are included or provided.
+> **Only use dumps of games you legally own and dumped.** No games, keys, or console files are included or provided.
 
 **nx2-flow** is a visual game launcher and library manager for Nintendo Switch 2 running **kaiHEN**. Drop your game dumps onto your SD card and swap them out with an installed game.
 
