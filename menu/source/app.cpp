@@ -5546,6 +5546,10 @@ void App::DrawSheet(Canvas& c) {
             body = preview.name + " doesn't allow: " + preview.services + ". The game runs with that title's permissions, so it is "
                    "refused them, and it may close with an error when it uses one (ngc:u, for one, checks a name as it is entered). "
                    "+ starts it all the same; or choose another title.";
+            if (game->kind != 4 && !standin_on(Value(game_cfg, "standin"), game->kind ? game->kind : 1)) {
+                // (the stand-in answers them: said first, as it is what to do)
+                body = "Set Service stand-in to On (the first row): those services are then answered instead of refused. " + body;
+            }
         } else if (preview.bits_unknown) {
             head = "Is that title a 32-bit game?";
             body = "Whether " + preview.name + " is 32-bit can't be read on this console. This game is 32-bit, and in place of a 64-bit "
@@ -5574,10 +5578,22 @@ void App::DrawSheet(Canvas& c) {
         top += 40;
     }
     // (as many rows as fit above the help's two lines and the facts at the bottom; the rest scroll)
-    const int bottom = sheet_layered ? y + h - 14 : y + h - 124; // (the screen before a start has no facts at the bottom)
+    // (the screen before a start: its button stays at the bottom, out of the list, so that the rows show from the first one
+    // whatever warning is over them. It is still the last place the focus goes to: Down from the last row)
+    const bool button = sheet_layered && !rows.empty() && rows.back().primary;
+    std::vector<Row> list = rows;
+    if (button) {
+        list.pop_back();
+    }
+    const int button_y = y + h - 16 - kRowH;
+    const int bottom = button ? button_y - 6 : sheet_layered ? y + h - 14 : y + h - 124; // (no facts at the bottom before a start)
     const int visible = std::max(3, (bottom - top - 58) / (kRowH + kRowGap));
-    DrawRows(c, x + 28, top, w - 56, rows, sheet_cursor, visible);
-    const int shown = visible > 0 ? std::min(static_cast<int>(rows.size()), visible) : static_cast<int>(rows.size());
+    const bool on_button = button && sheet_cursor >= static_cast<int>(list.size());
+    DrawRows(c, x + 28, top, w - 56, list, on_button ? -1 : sheet_cursor, visible);
+    if (button) {
+        DrawRows(c, x + 28, button_y, w - 56, std::vector<Row>{rows.back()}, on_button ? 0 : -1, 1);
+    }
+    const int shown = visible > 0 ? std::min(static_cast<int>(list.size()), visible) : static_cast<int>(list.size());
     if (sheet_cursor < static_cast<int>(rows.size())) {
         DrawHelp(c, x + 34, top + shown * (kRowH + kRowGap) + 12, w - 68, rows[sheet_cursor].help);
     }
