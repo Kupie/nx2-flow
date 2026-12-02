@@ -1435,14 +1435,9 @@ void App::OpenPrestart() {
     sheet_layered = true;
     sheet_cursor = 0;
     RefreshPreview();
-    // (the focus on the saves' row: + starts the game, and an A pressed too soon only opens the slots)
-    const std::vector<Row> rows = SheetRows();
-    sheet_cursor = 0;
-    for (std::size_t k = 0; k < rows.size(); ++k) {
-        if (rows[k].id == kSheetSaves) {
-            sheet_cursor = static_cast<int>(k);
-        }
-    }
+    // (the focus on the Start button, the last row)
+    const int n = static_cast<int>(SheetRows().size());
+    sheet_cursor = n > 0 ? n - 1 : 0;
 }
 
 void App::RefreshPreview() {
@@ -2372,8 +2367,10 @@ std::vector<App::Row> App::SheetRows() {
                     true};
         ask_row.id = kSheetAsk;
         only.push_back(std::move(ask_row));
-        Row go{"Start " + game->title, "A", "", false};
+        // (the button of this screen, last and with the focus: A on it, or + anywhere, starts the game)
+        Row go{"START GAME", "", "", false};
         go.id = kSheetGo;
+        go.primary = true;
         if (!preview.ok) {
             go.help = "Can't start now: " + preview.why;
         } else if (preview.self) {
@@ -2387,8 +2384,7 @@ std::vector<App::Row> App::SheetRows() {
                       (preview.random ? " (or another taken at random)" : "") + ", its saves (the slot above) in that title's, and the "
                       "title is started.";
         }
-        // (no row for it: + starts the game, the hint at the bottom says so. Its help is what a start would do)
-        prestart_go_help = go.help;
+        only.push_back(std::move(go));
         return only;
     }
     return rows;
@@ -5417,6 +5413,17 @@ void App::DrawRows(Canvas& c, int x, int y, int w, const std::vector<Row>& rows,
         const Row& row = rows[index];
         const int ry = y + k * (kRowH + kRowGap);
         const bool focused = index == cursor;
+        if (row.primary) {
+            // (the screen's action: a button in the accent colour, its label in the middle)
+            if (focused) {
+                DrawFocusRing(c, x, ry, w, kRowH, 10, time, kColAccent);
+            } else {
+                c.FillRoundRect(x, ry, w, kRowH, 10, kColAccent);
+            }
+            const std::string text = font.Truncate(row.label, 22, w - 44);
+            font.Draw(c, x + (w - font.Measure(text, 22)) / 2, CenterBaseline(ry, kRowH, 22), text, 22, kColOnAccent);
+            continue;
+        }
         if (focused) {
             DrawFocusRing(c, x, ry, w, kRowH, 10, time, kColSurfaceHi);
         } else {
@@ -5582,6 +5589,10 @@ void App::DrawSheet(Canvas& c) {
         return;
     }
     if (sheet_layered) {
+        if (id == kSheetGo) {
+            DrawHints(c, {{"A", "Start Game"}, {"B", "Back"}}, 0);
+            return;
+        }
         DrawHints(c, {{"+", "Start Game"}, opens ? std::pair{"A", "Open"} : std::pair{"< >", "Change"}, {"B", "Back"}}, 0);
         return;
     }

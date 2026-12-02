@@ -151,7 +151,7 @@ knows the game as that title, so:
   the right kind, else another that can start now, the game itself last), *the title the menu is opened over*, *at random*, or
   one title. **May replace its own copy** says whether the game may run in place of its own installed copy (it then gets that
   copy's update, add-on content and saves).
-- **Saves on the card** (a row of the game's options and of the screen before its start; on by default for Switch games. It needs the row *Service stand-in*, which since 0.6.2 is off by default for Switch 2 games and Switch 2 Editions: the module kept them from starting). The game reads and
+- **Saves on the card** (a row of the game's options and of the screen before its start; on by default. It needs the row *Service stand-in*, on by default too: set that one to Off for a game that closes with an error as it starts). The game reads and
   writes its saves straight in its slot on the card, through the service stand-in module (`/nx2-flow/standin.nso`), and the
   donor's saves on the console are never touched; nothing is swapped. It takes kaiHEN 20261201 or later with the modified HEN,
   and isn't used for a 32-bit game. A card has no journal as the console's saves have: a game closed in the middle of a save

@@ -96,6 +96,7 @@ private:
         std::string help;
         bool arrows{}; // Left and right change it.
         bool check{};  // Marked as the one in use.
+        bool primary{}; // The action of its screen: a button in the accent colour, its label in the middle.
         int id{-1};    // Which row it is (a game's options: SheetRow), where some are left out.
     };
 
@@ -456,7 +457,6 @@ private:
     std::uint64_t unpack_want{};
     int unpack_games{1};
     std::vector<Extract::Title> pick_games;
-    std::string prestart_go_help;           // The screen before a start: what + would do, said under its rows.
     std::string left_home;                  // The folder the left game was told to be of ("" not told).
     std::vector<std::string> left_folders;  // Mode::PickFolder: the game folders of the card (the first row is a new one).
     std::vector<bool> left_fits;            // Which of them can take the game: empty, or without the parts it has.
