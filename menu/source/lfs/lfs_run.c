@@ -306,7 +306,7 @@ static int is_self(u64 d) { return folder_of(d) == folder_of(G->title); }
 // The game's own main.npdm (its folder's exefs/main.npdm), as nx2-layered's build reads it: its system resource size (word 0x14:
 // a title known to keep less isn't taken, unless Whole RomFS gives the game its own through the modified kaiHEN) and the
 // services its ACI uses (a title that doesn't allow one is warned of). Not known for a game whose code is an exefs.nsp.
-static u32 game_srs, game_stack;
+static u32 game_srs, game_stack, game_gpu;  // (game_gpu: its graphics memory, the header's word 0x10)
 static int game_srs_known, game_flags = -1, game_flags_low;  // (game_flags_low: only its low four bits are the game's)
 static char game_sac[1024];
 // the flags byte for the title's main.npdm made the game's: all of the game's, or its low bits with the title's high ones
@@ -316,7 +316,7 @@ static int game_flags_for(u64 donor) {
     return ((t < 0 ? 0x20 : t) & 0xF0) | (game_flags & 0x0F);
 }
 static void game_npdm(void) {
-    game_srs = 0, game_stack = 0, game_srs_known = 0, game_sac[0] = 0, game_flags = -1, game_flags_low = 0;
+    game_srs = 0, game_stack = 0, game_gpu = 0, game_srs_known = 0, game_sac[0] = 0, game_flags = -1, game_flags_low = 0;
     char p[300];
     snprintf(p, sizeof p, "%s/exefs/main.npdm", G->home);
     FILE *f = fopen(p, "rb");
@@ -331,6 +331,7 @@ static void game_npdm(void) {
             int fl = -1;
             if (sscanf(line, "srs %llu", &v) == 1) game_srs = (u32)v, game_srs_known = 1;
             else if (sscanf(line, "stack %llu", &v) == 1) game_stack = (u32)v;
+            else if (sscanf(line, "gpu %llu", &v) == 1) game_gpu = (u32)v;
             else if (sscanf(line, "flags %d", &fl) == 1 && fl >= 0 && fl < 256) game_flags = fl;
             else if (!strncmp(line, "services ", 9)) {
                 snprintf(game_sac, sizeof game_sac, "%s", line + 9);
@@ -347,7 +348,7 @@ static void game_npdm(void) {
     const size_t n = fread(d, 1, sizeof d, f);
     fclose(f);
     if (n < 0x80 || memcmp(d, "META", 4)) return;
-    memcpy(&game_srs, d + 0x14, 4), memcpy(&game_stack, d + 0x1C, 4);
+    memcpy(&game_srs, d + 0x14, 4), memcpy(&game_stack, d + 0x1C, 4), memcpy(&game_gpu, d + 0x10, 4);
     game_flags = d[0x0C];
     game_srs_known = 1;
     npdm_services(d, n);
@@ -772,7 +773,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     // (kaiHEN 20261201: the title's main.npdm with the game's system resource size and stack, and the service stand-in; for a
     // title other than the game itself. lfs_core.h)
     if (!is_self(donor) && is_dir(ex)) {
-        if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags_for(donor) : -1) && !is_32bit(donor)) {
+        if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags_for(donor) : -1, game_gpu) && !is_32bit(donor)) {
             say("a 32-bit game in a 64-bit title's place needs the title's main.npdm made 32-bit, and it couldn't be: nothing started\n");
             flow_put_back();
             return -1;
