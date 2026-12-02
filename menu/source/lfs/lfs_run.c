@@ -358,6 +358,10 @@ static void game_npdm(void) {
 // The services the game uses that the title doesn't allow its process (it runs with the title's main.npdm), into out; how many.
 // 0 when either list isn't known, and for the game itself. ngc:u isn't needed with the name filter's stand-in.
 #define STANDIN_NSO "sdmc:/nx2-flow/standin.nso"  // (the service stand-in, the kaiHEN fork's standin/: standin_in, lfs_core.h)
+// The stand-in module goes only in a 64-bit game of the earlier console (kinds 1 and 3). Not in a 32-bit one (it is 64-bit
+// code), and not in a native game: one closed with an error as it started with the module in, with the saves on the card
+// and without (2026-12-01), and started well without it.
+static int standin_fits(int kind) { return kind == 1 || kind == 3; }
 static int game_services_missing(u64 donor, char *out, size_t size) {
     out[0] = 0;
     if (is_self(donor) || !game_sac[0]) return 0;
@@ -368,14 +372,14 @@ static int game_services_missing(u64 donor, char *out, size_t size) {
     snprintf(ngc_sdk, sizeof ngc_sdk, "%s/ngc-sdk.nso", G->home);
     if (G->ngc && exists(ngc_sdk)) snprintf(with_ngc, sizeof with_ngc, "%s ngc:u ", allowed), allowed = with_ngc;
     static char with_standin[1400];  // (a refused service the stand-in answers: the game isn't closed for it)
-    if (G->standin && G->kind != 4 && exists(STANDIN_NSO)) allowed = standin_allowed(allowed, game_sac, with_standin, sizeof with_standin);
+    if (G->standin && standin_fits(G->kind) && exists(STANDIN_NSO)) allowed = standin_allowed(allowed, game_sac, with_standin, sizeof with_standin);
     return services_missing(game_sac, allowed, out, size);
 }
 // Whether the game's saves will be served from the card by the stand-in module (move_in decides the same): the title's save is
 // then never written, so its size doesn't matter: no title is left out for a small save, nothing is warned of, and no
 // enlarging is offered. Not for the game in its own place (no module there; nothing is warned of there either).
 static int card_saves_planned(void) {
-    return G->sdsaves && G->standin && G->kind != 4 && G->saves && G->saves[0] && exists(STANDIN_NSO) && hen_serves_npdm();
+    return G->sdsaves && G->standin && standin_fits(G->kind) && G->saves && G->saves[0] && exists(STANDIN_NSO) && hen_serves_npdm();
 }
 static int save_note;
 static void need_none_on_card(void) {
@@ -779,7 +783,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
             return -1;
         }
         // (the module is 64-bit code: a 32-bit game's process can't load it)
-        if (G->standin && G->kind != 4) {
+        if (G->standin && standin_fits(G->kind)) {
             // (its saves straight from the card: the module opens the card through kaiHEN 20261201's RO; the game's options)
             const char *sv = G->sdsaves && G->saves && hen_serves_npdm() ? G->saves : NULL;
             if (sv) mkdirs_for(sv), mkdir(sv, 0777);  // (with its parents)
@@ -789,7 +793,9 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
             saves_on_card = standin_in(at, STANDIN_NSO, title_services(donor), sv, G->title) == 2;
             if (sv && !saves_on_card) say("saves: the module on the card can't serve them (an earlier one?): swapped with the title's instead\n");
         }
-        else say(G->kind == 4 ? "the service stand-in isn't put in a 32-bit game (it is 64-bit code): a service the title doesn't allow is refused\n"
+        else say(G->kind == 2 ? "the service stand-in isn't put in a native game (one closed at its start with it): a service the title doesn't "
+                                "allow is refused, and the saves are swapped with the title's\n"
+                 : G->kind == 4 ? "the service stand-in isn't put in a 32-bit game (it is 64-bit code): a service the title doesn't allow is refused\n"
                               : "the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
     }
     // (nx2-layered's name filter stand-in: when the game's folder has ngc-sdk.nso (nx2-layered's install makes it: the game's sdk
