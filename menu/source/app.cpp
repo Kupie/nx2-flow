@@ -654,6 +654,15 @@ Request App::Update(const Input& in, float dt) {
         }
     } watch{*this, in, update_depth == 0 ? SoundNow() : SoundState{}};
     ++update_depth;
+    if (update_depth == 1 && !styles.empty() && !CurStyle().music_per_game.empty()) {
+        // (a style with each game's own music: changed once the selection has stayed a moment)
+        const std::string now = Selected() ? Selected()->path : std::string{};
+        music_wait = now == music_for ? 0.0f : music_wait + dt;
+        if (music_wait > 0.6f) {
+            music_wait = 0.0f;
+            ApplySound();
+        }
+    }
     return UpdateInner(in, dt);
 }
 
@@ -3771,7 +3780,24 @@ void App::DrawShelfScreen(Canvas& c) {
             const char* empty = "An empty place: hold A on a game to move it";
             font.Draw(c, (W - font.Measure(empty, 19)) / 2, title_y, empty, 19, kColTextDim);
         } else if (!look || look->show_title) {
-            font.Draw(c, (W - font.Measure(title, title_size)) / 2, title_y, title, title_size, kColText);
+            const u32 tcolor = look && look->title_color ? look->title_color : kColText;
+            const std::string talign = look ? look->title_align : std::string{"center"};
+            const int tx = look && look->title_x >= 0 ? look->title_x : W / 2;
+            std::vector<std::string> lines{title};
+            if (look && look->title_width > 0 && look->title_lines > 1) {
+                lines = WrapLines(font, game.title, title_size, look->title_width);
+                if (static_cast<int>(lines.size()) > look->title_lines) {
+                    lines.resize(static_cast<std::size_t>(look->title_lines));
+                    lines.back() = font.Truncate(lines.back() + "...", title_size, look->title_width);
+                }
+            }
+            int ly = title_y;
+            for (const std::string& l : lines) {
+                const int lw = font.Measure(l, title_size);
+                const int lx = talign == "left" ? tx : talign == "right" ? tx - lw : tx - lw / 2;
+                font.Draw(c, lx, ly, l, title_size, tcolor);
+                ly += title_size * 6 / 5;
+            }
         }
         std::string under = game.publisher;
         if (!game.version.empty()) {
@@ -3785,7 +3811,11 @@ void App::DrawShelfScreen(Canvas& c) {
         }
         under = font.Truncate(under, sub_size, text_w);
         if ((!look || look->show_subtitle) && !on_empty && carry < 0) {
-            font.Draw(c, (W - font.Measure(under, sub_size)) / 2, sub_y, under, sub_size, game.error.empty() ? kColTextDim : kColError);
+            const int sw = font.Measure(under, sub_size);
+            const int sx = look && look->subtitle_x >= 0 ? look->subtitle_x : W / 2;
+            const std::string salign = look ? look->subtitle_align : std::string{"center"};
+            const u32 scolor = !game.error.empty() ? kColError : look && look->subtitle_color ? look->subtitle_color : kColTextDim;
+            font.Draw(c, salign == "left" ? sx : salign == "right" ? sx - sw : sx - sw / 2, sub_y, under, sub_size, scolor);
         }
 
         if (mode == Mode::Shelf && (!look || look->show_pills)) {
@@ -3860,22 +3890,23 @@ void App::DrawShelfScreen(Canvas& c) {
         } kIcons[] = {{"gear", Icon::Gear}, {"power", Icon::Power}, {"link", Icon::Link}, {"info", Icon::Info}, {"shelf", Icon::Shelf},
                       {"flip", Icon::Flip}, {"check", Icon::Check}, {"search", Icon::Search}, {"refresh", Icon::Refresh},
                       {"back", Icon::Back}, {"left", Icon::Left}, {"right", Icon::Right}, {"mail", Icon::Mail},
-                      {"play", Icon::Play}, {"user", Icon::User}, {"warning", Icon::Warning}};
+                      {"play", Icon::Play}, {"user", Icon::User}, {"warning", Icon::Warning}, {"more", Icon::More}};
         for (Style::Button& b : look->buttons) {
-            const float half = b.size / 2;
-            hits.push_back({b.x - half, b.y - half, b.x + half, b.y + half, -1, -1, b.action});
-            const float r = b.shape == "circle" ? half : b.shape == "rounded" ? b.size * 0.24f : 2.0f;
+            const float bw = b.w > 0 ? b.w : b.size, bh = b.h > 0 ? b.h : b.size;
+            const float half = std::min(bw, bh) / 2, hw = bw / 2, hh = bh / 2;
+            hits.push_back({b.x - hw, b.y - hh, b.x + hw, b.y + hh, -1, -1, b.action});
+            const float r = b.shape == "circle" ? half : b.shape == "rounded" ? std::min(bw, bh) * 0.24f : 2.0f;
             if (Focused(b.x, b.y)) {
-                FillRoundRectShaded(c, b.x - half - 5, b.y - half - 5, b.size + 10, b.size + 10, r + 5, kColAccent, kColAccent);
+                FillRoundRectShaded(c, b.x - hw - 5, b.y - hh - 5, bw + 10, bh + 10, r + 5, kColAccent, kColAccent);
             }
             if (b.shadow) {
-                FillRoundRectShaded(c, b.x - half + 1, b.y - half + 3, b.size, b.size, r, 0x22000000u, 0x22000000u);
+                FillRoundRectShaded(c, b.x - hw + 1, b.y - hh + 3, bw, bh, r, 0x22000000u, 0x22000000u);
             }
             if (b.ring != 0u && b.ring_width > 0.0f) {
                 const float rw = b.ring_width;
-                FillRoundRectShaded(c, b.x - half - rw, b.y - half - rw, b.size + 2 * rw, b.size + 2 * rw, r + rw, b.ring, b.ring);
+                FillRoundRectShaded(c, b.x - hw - rw, b.y - hh - rw, bw + 2 * rw, bh + 2 * rw, r + rw, b.ring, b.ring);
             }
-            FillRoundRectShaded(c, b.x - half, b.y - half, b.size, b.size, r, b.background, b.background);
+            FillRoundRectShaded(c, b.x - hw, b.y - hh, bw, bh, r, b.background, b.background);
             if (const Image* img = StylePicture(*look, b.file, b.img, b.loaded)) {
                 const float in = b.size * 0.14f;
                 if (GpuSink* gpu = GpuFor(c)) {
@@ -3894,15 +3925,15 @@ void App::DrawShelfScreen(Canvas& c) {
             if (!b.text.empty()) {
                 const std::string said = StyleWords(b.text);
                 const int ts = static_cast<int>(b.text_size);
-                const bool under = !b.icon.empty() || !b.file.empty();
+                const bool under = (!b.icon.empty() || !b.file.empty()) && bw <= bh * 1.5f;
                 font.Draw(c, static_cast<int>(b.x) - font.Measure(said, ts) / 2,
-                          static_cast<int>(under ? b.y + b.size * 0.32f : b.y + ts * 0.36f), said, ts, b.color);
+                          static_cast<int>(under ? b.y + bh * 0.32f : b.y + ts * 0.36f), said, ts, b.color);
             }
             if (const std::string key = b.hint && Labels() ? KeyFor(b.action) : std::string{}; !key.empty()) {
                 // (the pad's button that does its work, on a small badge)
                 const int tw = std::max(22, font.Measure(key, 14) + 12);
-                c.FillRoundRect(static_cast<int>(b.x + half - tw + 6), static_cast<int>(b.y - half - 8), tw, 20, 10, kColBadge);
-                font.Draw(c, static_cast<int>(b.x + half - tw + 6 + (tw - font.Measure(key, 14)) / 2), static_cast<int>(b.y - half + 7), key, 14,
+                c.FillRoundRect(static_cast<int>(b.x + hw - tw + 6), static_cast<int>(b.y - hh - 8), tw, 20, 10, kColBadge);
+                font.Draw(c, static_cast<int>(b.x + hw - tw + 6 + (tw - font.Measure(key, 14)) / 2), static_cast<int>(b.y - hh + 7), key, 14,
                           kColText);
             }
         }
@@ -4919,7 +4950,20 @@ void App::ApplySound() {
         }
     }
     Sound::UseEffects(files, st.sounds_volume);
-    Sound::Music(!base.empty() && !st.music.empty() && music_level > 0 ? OnCard(base + st.music) : std::string{}, st.music_volume, st.music_loop);
+    std::string music = !base.empty() && !st.music.empty() ? OnCard(base + st.music) : std::string{};
+    if (!st.music_per_game.empty()) {
+        // (the selected game's own, when its folder has one: <title id>.wav, else <its name>.wav)
+        if (const Game* g = Selected()) {
+            for (const std::string& name : {g->id, g->title}) {
+                if (!name.empty() && Exists(st.music_per_game + "/" + name + ".wav")) {
+                    music = OnCard(st.music_per_game + "/" + name + ".wav");
+                    break;
+                }
+            }
+        }
+        music_for = Selected() ? Selected()->path : std::string{};
+    }
+    Sound::Music(music_level > 0 ? music : std::string{}, st.music_volume, st.music_loop);
     if (const std::string problems = Sound::Problems(); !problems.empty()) {
         if (std::FILE* f = std::fopen(OnCard("/nx2-flow/style-log.txt").c_str(), "a")) {
             std::fprintf(f, "%s: %s", st.id.c_str(), problems.c_str());

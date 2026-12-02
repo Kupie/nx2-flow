@@ -150,6 +150,8 @@ private:
     // Sounds: the menu's levels (0 off, 1 low, 2 medium, 3 high), and what the screen was at the start of an Update, to tell
     // which effect its change calls for
     int sound_level{2}, music_level{2};
+    std::string music_for;  // (the game whose own music plays, in a style that has each game's)
+    float music_wait{};
     std::string sound_why;
     int update_depth{};
     struct SoundState {

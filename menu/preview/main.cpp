@@ -609,7 +609,7 @@ int main(int argc, char** argv) {
     scripts.Shot("53-views");
     scripts.Press(Key('b'), 30);
     scripts.Press(Key('b'), 30);
-    for (const char* id : {"cartridges", "pixel-list", "super", "pastel", "cards", "details", "boxes", "channels", "glass"}) {
+    for (const char* id : {"cartridges", "pixel-list", "super", "pastel", "cards", "details", "boxes", "channels", "glass", "front"}) {
         scripts.app.UseStyleNamed(id);
         scripts.Press({}, 120);
         scripts.Shot((std::string{"54-"} + id).c_str());
