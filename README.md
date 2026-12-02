@@ -43,18 +43,18 @@
 
 By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an installed game's code and files with any game on your SD card.
 
-- **Choosing a host ("donor") title:** Switch 1 games run in place of an installed Switch 1 game, native Switch 2 games run in place of an installed native Switch 2 game, and Switch 2 Editions can use either (64-bit Switch 1 or Switch 2 Edition). Press **Y** on a game to pick a specific title or leave it on *Automatic*.
+- **Choosing a donor title:** Switch 1 games run in place of an installed Switch 1 game, native Switch 2 games run in place of an installed native Switch 2 game, and Switch 2 Editions can use either (64-bit Switch 1 or Switch 2 Edition). Press **Y** on a game to pick a specific title or leave it on *Automatic*.
   - *Tip:* *Automatic* prefers the game you held **R** on when compatible, so pick a separate donor title in **Y** to keep its folder unlocked when returning to the menu.
-- **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder, and the source archive is deleted afterward (multi-game `.xci` files are kept). `.nup` files can be run directly without unpacking via **Y → Start → With the game loader** (which also preserves `.nup` DLC).
+- **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder, and the source archive is deleted afterward (multi-game `.xci` files are kept). `.nup` files can be run directly without unpacking via the game loader (**Y → Start**), which also preserves `.nup` DLC.
 - **SD card saves:** For 64-bit Switch 1 games, saves are read and written directly in `/nx2-flow/<title-id>/` on your SD card, leaving the donor game's saves untouched. For Switch 2 games, Switch 2 Editions, and 32-bit Switch 1 games (or when **Saves on the card** is set to *Off*), `nx2-flow` swaps saves with the donor and restores everything next time `nx2-flow` opens. Do not launch that donor game normally before reopening `nx2-flow`.
 - **Mods & patches:** Place layered files in `/nx2-flow/<title-id>/mods/`, toggleable mod packs in `/nx2-flow/<title-id>/modsets/<name>/`, and `<build-id>.ips` / `.ips32` patches in `/nx2-flow/<title-id>/exefs_patches/`.
-- **FAT32 cards:** LayeredFS needs **exFAT** if an unpacked `romfs.bin` is 4 GB or larger. On FAT32, split `.nup` files over 4 GB into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc., or send them via **Settings → Receive files from a computer** to split automatically) and start them **With the game loader**.
+- **FAT32 cards:** LayeredFS needs **exFAT** if an unpacked `romfs.bin` is 4 GB or larger. On FAT32, split `.nup` files over 4 GB into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc., or send them via **Settings → Receive files from a computer** to split automatically) and start them with the game loader (**Y → Start**).
 
 ---
 
 ## Features
 
-- **24 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Press **X** in **Settings → Style** to export any built-in style to `/nx2-flow/styles/<id>-copy/`, edit `style.json` + `layout.js`, and press **Y** to reload.
+- **24 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Open **Settings → Style** and press **X** to export any built-in style to `/nx2-flow/styles/<id>-copy/`, edit `style.json` + `layout.js`, and press **Y** to reload.
 - **Gamepad, touch & Joy-Con 2 mouse:** Navigate with standard controls, touch gestures, or slide a Joy-Con 2 as a pointer.
 - **Game card backup:** Dump your own physical game cards to `.xci` or directly to an unpacked LayeredFS folder.
 - **Desktop Companion App:** Optional Windows/macOS/Linux app to batch-download SteamGridDB covers/icons, manage styles and views, and transfer files over FTP or SD card.
