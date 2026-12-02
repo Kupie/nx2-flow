@@ -358,10 +358,10 @@ static void game_npdm(void) {
 // The services the game uses that the title doesn't allow its process (it runs with the title's main.npdm), into out; how many.
 // 0 when either list isn't known, and for the game itself. ngc:u isn't needed with the name filter's stand-in.
 #define STANDIN_NSO "sdmc:/nx2-flow/standin.nso"  // (the service stand-in, the kaiHEN fork's standin/: standin_in, lfs_core.h)
-// The stand-in module goes only in a 64-bit game of the earlier console (kinds 1 and 3). Not in a 32-bit one (it is 64-bit
-// code), and not in a native game: one closed with an error as it started with the module in, with the saves on the card
-// and without (2026-12-01), and started well without it.
-static int standin_fits(int kind) { return kind == 1 || kind == 3; }
+// The stand-in module isn't put in a 32-bit game (it is 64-bit code). For the others the game's options say (G->standin): on
+// by default for a game of the earlier console, off for a native game and an enhanced edition: a native game closed with an
+// error as it started with the module in, with the saves on the card and without (2026-12-01), and started well without it.
+static int standin_fits(int kind) { return kind != 4; }
 static int game_services_missing(u64 donor, char *out, size_t size) {
     out[0] = 0;
     if (is_self(donor) || !game_sac[0]) return 0;
@@ -777,7 +777,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     // (kaiHEN 20261201: the title's main.npdm with the game's system resource size and stack, and the service stand-in; for a
     // title other than the game itself. lfs_core.h)
     if (!is_self(donor) && is_dir(ex)) {
-        if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags_for(donor) : -1, game_gpu) && !is_32bit(donor)) {
+        if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags_for(donor) : -1, 0 /* (game_gpu: not until it is tried with a game) */) && !is_32bit(donor)) {
             say("a 32-bit game in a 64-bit title's place needs the title's main.npdm made 32-bit, and it couldn't be: nothing started\n");
             flow_put_back();
             return -1;
@@ -793,10 +793,9 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
             saves_on_card = standin_in(at, STANDIN_NSO, title_services(donor), sv, G->title) == 2;
             if (sv && !saves_on_card) say("saves: the module on the card can't serve them (an earlier one?): swapped with the title's instead\n");
         }
-        else say(G->kind == 2 ? "the service stand-in isn't put in a native game (one closed at its start with it): a service the title doesn't "
-                                "allow is refused, and the saves are swapped with the title's\n"
-                 : G->kind == 4 ? "the service stand-in isn't put in a 32-bit game (it is 64-bit code): a service the title doesn't allow is refused\n"
-                              : "the service stand-in: off (game.cfg): a service the title doesn't allow is refused, as the console does\n");
+        else say(G->kind == 4 ? "the service stand-in isn't put in a 32-bit game (it is 64-bit code): a service the title doesn't allow is refused\n"
+                              : "the service stand-in: off (the game's options): a service the title doesn't allow is refused, as the console "
+                                "does, and the saves are swapped with the title's\n");
     }
     // (nx2-layered's name filter stand-in: when the game's folder has ngc-sdk.nso (nx2-layered's install makes it: the game's sdk
     // with its ProfanityFilter answering without the ngc:u service) and the game's options allow it, it goes in as the game's sdk,

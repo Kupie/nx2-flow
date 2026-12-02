@@ -119,6 +119,13 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 // The mods checked for a start through LayeredFS (game.cfg's modson: names of folders of modsets/, a | between them).
 constexpr int kSheetModItem = 200;  // (a row for each mod set: kSheetModItem + its place in mod_sets)
 constexpr int kSheetSdSaves = 150;  // (the game's saves straight on the card, or swapped with the title's)
+constexpr int kSheetStandin = 151;  // (the service stand-in module, put in the game's code or not)
+// The service stand-in (game.cfg's standin=on|off): by default on for a game of the earlier console, and off for a native game
+// and an enhanced edition, where it kept a game from starting. Never for a 32-bit game (the module is 64-bit code).
+static bool standin_default(int kind) { return kind != 2 && kind != 3 && kind != 4; }
+static bool standin_on(const std::string& said, int kind) {
+    return kind != 4 && (said == "on" || (said != "off" && standin_default(kind)));
+}
 static std::vector<std::string> mods_checked(const std::string& said) {
     std::vector<std::string> names;
     std::size_t at = 0;
@@ -1374,8 +1381,8 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     }
     s.card_save = CardSave(game);
     s.ngc = Value(cfg, "ngc") != "off";
-    s.standin = Value(cfg, "standin") != "off";  // (game.cfg's standin=off: refused as the console does)
-    s.sdsaves = Value(cfg, "sdsaves") != "off";  // (the game's options: Saves on the card)
+    s.standin = standin_on(Value(cfg, "standin"), s.kind);  // (the game's options: Service stand-in)
+    s.sdsaves = s.standin && Value(cfg, "sdsaves") != "off";  // (Saves on the card: done by the stand-in)
     return s;
 }
 
@@ -2122,12 +2129,22 @@ std::vector<App::Row> App::SheetRows() {
         rows[k].id = static_cast<int>(k); // (pushed in SheetRow's order)
     }
     // (through LayeredFS: the game's saves read and written straight in its slot on the card, or swapped with the title's)
-    Row sd_saves{"Saves on the card", Value(game_cfg, "sdsaves") == "off" ? "Off" : "On",
+    const int game_kind = game->kind ? game->kind : 1;
+    const bool standin_now = standin_on(Value(game_cfg, "standin"), game_kind);
+    Row standin_row{"Service stand-in",
+                    game_kind == 4 ? "Off (not for a 32-bit game)" : standin_now ? "On" : "Off",
+                    "Helps many Switch games start and run in place of another title, and is what keeps their saves on the card. "
+                    "It can keep a Switch 2 game (or a Switch 2 Edition) from starting, so it is off for those by default, and on "
+                    "for Switch games. Off also turns Saves on the card off.",
+                    game_kind != 4};
+    standin_row.id = kSheetStandin;
+    Row sd_saves{"Saves on the card",
+                 !standin_now ? "Off (needs the service stand-in)" : Value(game_cfg, "sdsaves") == "off" ? "Off" : "On",
                  "On (the default): started through LayeredFS, the game reads and writes its saves straight in its slot on the card, and "
                  "the saves of the title it runs in place of are never touched. It takes kaiHEN 20261201 or later and the service "
                  "stand-in (/nx2-flow/standin.nso); not for a 32-bit game. Off: the slot's saves are swapped with the title's while the "
                  "game runs, as before. The saves are the same either way: switch whenever a game has trouble saving.",
-                 true};
+                 standin_now};
     sd_saves.id = kSheetSdSaves;
     // (a row for each mod set, to check several at once for a start through LayeredFS)
     std::vector<Row> mod_rows;
@@ -2147,7 +2164,8 @@ std::vector<App::Row> App::SheetRows() {
         }
     }
     if (!sheet_layered) {
-        rows.push_back(sd_saves);
+        // (first of all: they decide how the game starts through LayeredFS)
+        rows.insert(rows.begin(), {standin_row, sd_saves});
         for (const Row& mod : mod_rows) {
             rows.push_back(mod);
         }
@@ -2186,7 +2204,7 @@ std::vector<App::Row> App::SheetRows() {
                            "/). Left/Right: another slot; A opens the slots, to make or copy one. An empty slot starts the game anew.";
             }
         }
-        only.push_back(sd_saves);
+        only.insert(only.begin(), {standin_row, sd_saves});  // (first of all, as in the game's options)
         for (const Row& mod : mod_rows) {
             only.push_back(mod);
         }
@@ -2223,7 +2241,25 @@ void App::ChangeSheet(int row, int dir, bool press) {
     if (!game) {
         return;
     }
+    if (row == kSheetStandin) {
+        const int kind = game->kind ? game->kind : 1;
+        if (kind == 4) {
+            return;
+        }
+        // (the other of what it is now; said in game.cfg only when it isn't the default for the game's kind)
+        const bool to = !standin_on(Value(game_cfg, "standin"), kind);
+        if (to == standin_default(kind)) {
+            game_cfg.erase("standin");
+        } else {
+            game_cfg["standin"] = to ? "on" : "off";
+        }
+        WriteGameCfg();
+        return;
+    }
     if (row == kSheetSdSaves) {
+        if (!standin_on(Value(game_cfg, "standin"), game->kind ? game->kind : 1)) {
+            return;  // (locked while the stand-in is off)
+        }
         if (Value(game_cfg, "sdsaves") == "off") {
             game_cfg.erase("sdsaves");
         } else {
