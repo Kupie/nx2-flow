@@ -221,7 +221,7 @@ bool StartDownload(const std::vector<Flow::Game>& games) {
         return false;
     }
     if (!Platform::HasNetwork()) {
-        SetStatus("No internet access here: covers can be fetched on a computer (tools/fetch_covers.py)");
+        SetStatus("No internet connection (or fetch covers on PC with tools/fetch_covers.py)");
         return false;
     }
     std::vector<Request> requests;
@@ -238,8 +238,8 @@ bool StartDownload(const std::vector<Flow::Game>& games) {
         }
     }
     if (requests.empty()) {
-        SetStatus(unknown ? std::to_string(unknown) + (unknown == 1 ? " game has" : " games have") +
-                                " no GameTDB code in covers/ids.txt: nothing to ask for"
+        SetStatus(unknown ? std::to_string(unknown) + (unknown == 1 ? " game missing" : " games missing") +
+                                " GameTDB ID in /nx2-flow/covers/ids.txt"
                           : "Every game has its cover");
         return false;
     }

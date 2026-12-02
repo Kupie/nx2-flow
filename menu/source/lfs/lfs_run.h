@@ -69,7 +69,7 @@ typedef struct {
     int note;                // how the game's save size is known: 0 its control data, 1 its saves on the card, 2 not at all
     uint64_t save, journal;  // the title's save (0 0: none yet)
     uint64_t need, need_journal;  // the game's (or, with small 2, a size most games fit in: what Y enlarges it to)
-    char why[300];
+    char why[400];
 } LfsPreview;
 /// 0, or -1 with `why`. A save found small (or of unknown size) can then be enlarged with lfs_enlarge.
 int lfs_preview(const LfsGame* g, LfsPreview* out);

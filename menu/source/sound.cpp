@@ -78,17 +78,17 @@ bool ReadHeader(std::FILE* f, Wav& w, std::string& why) {
         }
     }
     if (!fmt || w.data_at <= 0) {
-        why = "a WAV file with no sound in it";
+        why = "empty or incomplete WAV file";
         return false;
     }
     const bool pcm = w.format == 1 && (w.bits == 16 || w.bits == 8);
     const bool adpcm = w.format == 0x11 && w.bits == 4 && w.block > 0 && w.per_block > 1;
     if (!pcm && !adpcm) {
-        why = "a WAV file of a kind this doesn't play (16- or 8-bit PCM, or IMA ADPCM, only)";
+        why = "unsupported WAV encoding (requires 8/16-bit PCM or IMA ADPCM)";
         return false;
     }
     if (w.channels < 1 || w.channels > 2 || w.rate < 8000 || w.rate > 192000) {
-        why = "a WAV file of more than two channels, or of an odd rate";
+        why = "unsupported WAV channels or sample rate";
         return false;
     }
     return true;
@@ -135,7 +135,7 @@ struct Source {
     bool Open(const std::string& path, std::string& why) {
         f = std::fopen(path.c_str(), "rb");
         if (!f) {
-            why = "can't be opened";
+            why = "could not open file";
             return false;
         }
         if (!ReadHeader(f, w, why)) {
@@ -457,7 +457,7 @@ bool Start(std::string& why) {
     }
     if (R_FAILED(rc)) {
         char text[64];
-        std::snprintf(text, sizeof text, "the audio output can't be had (%04u-%04u)", 2000 + R_MODULE(rc), R_DESCRIPTION(rc));
+        std::snprintf(text, sizeof text, "could not initialize audio output (%04u-%04u)", 2000 + R_MODULE(rc), R_DESCRIPTION(rc));
         why = text;
         return false;
     }
@@ -482,7 +482,7 @@ bool Start(std::string& why) {
     g_thread = std::thread{Run};
     return true;
 #else
-    why = "no audio output here";
+    why = "audio disabled in preview build";
     std::lock_guard lock{g_mutex};
     g_own = OwnEffects();
     return false;

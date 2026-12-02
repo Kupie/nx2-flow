@@ -2,7 +2,7 @@
   "folders": true,
   "name": "Pastel",
   "author": "nx2-flow",
-  "description": "Light tiles in white frames on pages, soft shapes drifting behind, the buttons down both sides and the time and battery in boxes of their own: a style that places its own buttons and boxes (style.json's panels and buttons.items).",
+  "description": "Paged light grid with side buttons.",
   "endless": false,
   "arrange": {
     "columns": 5,

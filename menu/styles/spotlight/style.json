@@ -1,7 +1,7 @@
 {
   "name": "Spotlight",
   "author": "nx2-flow",
-  "description": "One large case, the rest small along the floor.",
+  "description": "Large center cover with small neighbors.",
   "native": "spotlight",
   "endless": true
 }

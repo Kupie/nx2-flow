@@ -10,6 +10,7 @@
 #    (preview/transfer_test.cpp, against itself: it opens the receiver's port on this PC for a moment).
 # Ends with 0 when both held.
 set -e
+python tools/embed_styles.py --check
 DKP_SHELL=${DKP_SHELL:-C:/devkitPro/msys2/usr/bin}
 HERE=$(pwd)
 if [ -x "$DKP_SHELL/bash.exe" ]; then

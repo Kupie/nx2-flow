@@ -1,7 +1,7 @@
 {
   "name": "Showcase",
   "author": "nx2-flow",
-  "description": "The chosen game large on the left, everything known of it on the right, the rest in a strip below.",
+  "description": "Large cover with full metadata panel.",
   "endless": false,
   "navigation": {
     "type": "line"

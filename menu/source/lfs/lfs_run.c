@@ -32,7 +32,7 @@ void lfs_support(LfsSupport *o) {
     o->phase = -1;
     const Handle ro_handle = smGetServiceOverride(smEncodeName("ldr:ro"));
     if (ro_handle == INVALID_HANDLE) {
-        snprintf(o->why, sizeof o->why, "This wasn't started by kaiHEN's homebrew loader, so kaiHEN can't be asked of LayeredFS.");
+        snprintf(o->why, sizeof o->why, "Not launched under kaiHEN's homebrew loader (ldr:ro unavailable).");
         return;
     }
     Service ro;
@@ -43,7 +43,7 @@ void lfs_support(LfsSupport *o) {
     Result rc = serviceDispatchIn(&ro, RO_GET_HOMEBREW_SESSION, pid, .in_send_pid = true,
                                   .out_handle_attrs = {SfOutHandleAttr_HipcCopy}, .out_handles = &hen_handle);
     if (R_FAILED(rc)) {
-        snprintf(o->why, sizeof o->why, "kaiHEN didn't answer (%x): games start with the game loader.", rc);
+        snprintf(o->why, sizeof o->why, "Could not open kaiHEN session (%x).", rc);
         return;
     }
     Service hen;
@@ -55,15 +55,14 @@ void lfs_support(LfsSupport *o) {
     } status = {0};
     rc = serviceDispatchOut(&hen, HEN_GET_STATUS, status);
     if (R_FAILED(rc)) {
-        snprintf(o->why, sizeof o->why, "kaiHEN didn't say what it is (%x): games start with the game loader.", rc);
+        snprintf(o->why, sizeof o->why, "Could not query kaiHEN status (%x).", rc);
         serviceClose(&hen);
         return;
     }
     o->answered = 1;
     o->protocol = (int)status.protocol_version;
     if (o->protocol < PROTOCOL_LAYEREDFS) {
-        snprintf(o->why, sizeof o->why, "This kaiHEN is older than 20261128.1 (its protocol is %d), which has no LayeredFS. Games start "
-                 "with the game loader; update kaiHEN to start them through LayeredFS.", o->protocol);
+        snprintf(o->why, sizeof o->why, "Requires kaiHEN 20261128.1+ (found protocol %d).", o->protocol);
         serviceClose(&hen);
         return;
     }
@@ -75,21 +74,23 @@ void lfs_support(LfsSupport *o) {
     rc = serviceDispatchOut(&hen, HEN_GET_LAYEREDFS_STATUS, lfs);
     serviceClose(&hen);
     if (R_FAILED(rc)) {
-        snprintf(o->why, sizeof o->why, "kaiHEN didn't say how its LayeredFS is (%x): games start with the game loader.", rc);
+        snprintf(o->why, sizeof o->why, "Could not query kaiHEN LayeredFS (%x).", rc);
         return;
     }
     o->phase = (int)lfs.phase;
     if (o->phase == PHASE_READY) {
         o->usable = 1;
     } else if (o->phase == PHASE_DISABLED) {
-        snprintf(o->why, sizeof o->why, lfs.detail == 1 ? "kaiHEN's LayeredFS is turned off (sdmc:/kaihen/layeredfs/disabled is there): games "
-                 "start with the game loader." : "kaiHEN turned its LayeredFS off for now (reason %llu): games start with the game loader. "
-                 "Restarting kaiHEN may bring it back.", (unsigned long long)lfs.detail);
+        if (lfs.detail == 1) {
+            snprintf(o->why, sizeof o->why, "LayeredFS is disabled (sdmc:/kaihen/layeredfs/disabled exists).");
+        } else {
+            snprintf(o->why, sizeof o->why, "LayeredFS is temporarily disabled (reason %llu).", (unsigned long long)lfs.detail);
+        }
     } else if (o->phase == PHASE_FAILED || o->phase == PHASE_UNSAFE) {
-        snprintf(o->why, sizeof o->why, "kaiHEN's LayeredFS couldn't be set up on this console (%s, %x): games start with the game loader. "
-                 "sdmc:/kaihen/layeredfs/status.txt says more.", o->phase == PHASE_UNSAFE ? "unsafe" : "failed", lfs.result);
+        snprintf(o->why, sizeof o->why, "LayeredFS setup %s (%x); see sdmc:/kaihen/layeredfs/status.txt.",
+                 o->phase == PHASE_UNSAFE ? "unsafe" : "failed", lfs.result);
     } else {
-        snprintf(o->why, sizeof o->why, "kaiHEN is still setting up its LayeredFS (step %d). Open the menu again in a moment.", o->phase);
+        snprintf(o->why, sizeof o->why, "LayeredFS is still initializing (phase %d).", o->phase);
     }
 }
 
@@ -273,10 +274,8 @@ int lfs_put_back(char *msg, size_t size) {
     u64 clash = 0;
     if (states_clash(&clash)) {
         snprintf(msg, size,
-                 "Both nx2-flow (sdmc:/nx2-flow/.layered) and nx2-layered (" STATE ") say they put a game in the place of %016llx, "
-                 "so one of them is out of date. Nothing was moved and no game starts through LayeredFS until this is settled: put it "
-                 "back from the program that started the game last (nx2-layered's own menu, if it was that one), then delete the "
-                 "other's file.",
+                 "Conflicting LayeredFS state in sdmc:/nx2-flow/.layered and " STATE " for title %016llx. Restore files using whichever "
+                 "launcher started the game last, then delete the stale state file.",
                  (unsigned long long)clash);
         return -1;
     }
@@ -287,8 +286,7 @@ int lfs_put_back(char *msg, size_t size) {
     const int b = put_back();  // (nx2-layered's own: a game it left in a title's place)
     if (log_file) fclose(log_file), log_file = NULL;
     if (a < 0 || b < 0) {
-        snprintf(msg, size, "What an earlier start moved couldn't all be put back, so no game is started through LayeredFS now. "
-                 "sdmc:/nx2-flow/layered-restore.txt says what is left.");
+        snprintf(msg, size, "Could not restore all files from the previous LayeredFS session. See sdmc:/nx2-flow/layered-restore.txt.");
         return -1;
     }
     return 0;
@@ -370,22 +368,22 @@ int lfs_left_back(const char *home, char *msg, size_t size) {
     char at[256], from[400], to[400];
     left_at(at, sizeof at);
     if (!left_folder || !is_dir(at)) {
-        snprintf(msg, size, "Nothing is left in that title's place now.");
+        snprintf(msg, size, "No leftover game files found for that title.");
         return -1;
     }
     if (lfs_in_place()) {
-        snprintf(msg, size, "A game is recorded as in a title's place already: open nx2-flow again (it puts that one back) and then try this.");
+        snprintf(msg, size, "Another LayeredFS session is already recorded; reopen nx2-flow to restore it first.");
         return -1;
     }
     if (!lfs_left_fits(home)) {
-        snprintf(msg, size, "%s has code or files of its own already: choose a folder without them, or a new one.", home);
+        snprintf(msg, size, "%s already contains game files. Choose an empty folder or create a new one.", home);
         return -1;
     }
     snprintf(to, sizeof to, "%s/x", home);
     mkdirs_for(to);
     mkdir(home, 0777);
     if (!is_dir(home)) {
-        snprintf(msg, size, "The folder %s couldn't be made.", home);
+        snprintf(msg, size, "Could not create folder %s.", home);
         return -1;
     }
     mkdir("sdmc:/nx2-flow", 0777);
@@ -414,19 +412,19 @@ int lfs_left_back(const char *home, char *msg, size_t size) {
     else result = flow_put_back();
     if (log_file) fclose(log_file), log_file = NULL;
     if (result < 0) {
-        snprintf(msg, size, "The game couldn't all be put back into %s. sdmc:/nx2-flow/layered-restore.txt says what is left.", home);
+        snprintf(msg, size, "Could not restore all files into %s. See sdmc:/nx2-flow/layered-restore.txt.", home);
         return -1;
     }
     left_folder = 0;
-    snprintf(msg, size, "The game that was in that title's place is back in %s. The title's saves were left as they are: if that game's "
-             "saves had been put in them, the title's own are copied in sdmc:/nx2/.donor-saves/%016llx.", home, (unsigned long long)s.folder);
+    snprintf(msg, size, "Restored game files to %s. Donor saves were left unchanged (any prior donor backup is in "
+             "sdmc:/nx2/.donor-saves/%016llx).", home, (unsigned long long)s.folder);
     return 0;
 }
 
 // ---------------------------------------------------------------- the donor
 static const LfsGame *G;
 static u64 host;
-static char why[300];
+static char why[400];
 static u64 need_save, need_journal;
 static int save_first;
 
@@ -533,19 +531,18 @@ static u64 pick(void) {
     const int passes = G->kind == 3 || G->kind == 4 ? 2 : 1;
     if (G->mode == MODE_CURRENT || G->mode == MODE_TITLE) {
         const u64 d = G->mode == MODE_CURRENT ? host : G->chosen;
-        const char *what = G->mode == MODE_CURRENT ? "The title the homebrew menu was opened over" : "The title chosen in the game's options";
+        const char *what = G->mode == MODE_CURRENT ? "Current host title" : "Selected donor title";
         if (!d || !has(d)) {
-            snprintf(why, sizeof why, "%s isn't one this console lists. Choose another in the game's options.", what);
+            snprintf(why, sizeof why, "%s is not installed on this console. Choose another donor title.", what);
             return 0;
         }
         if (!allowed(d, 0)) {
-            if (never_donor(d)) snprintf(why, sizeof why, "%s is never used as a title to run a game in place of. Choose another.", what);
-            else if (is_self(d)) snprintf(why, sizeof why, "%s is the game itself, which its options say it may not replace.", what);
+            if (never_donor(d)) snprintf(why, sizeof why, "%s cannot be used as a donor title. Choose another.", what);
+            else if (is_self(d)) snprintf(why, sizeof why, "%s is this game's own installed copy (disabled in Options).", what);
             else if (!srs_fits(d))
-                snprintf(why, sizeof why, "%s keeps %lld KB of system memory for a game's process, and %s needs %u KB: in its place it "
-                         "would close as it starts. Choose a title that keeps as much, or turn Whole RomFS on (a kaiHEN fork).", what,
-                         title_srs(d) >> 10, G->name, (unsigned)(lfs_srs >> 10));
-            else snprintf(why, sizeof why, "%s is %s title, and %s %s Open the menu over another title, or change the game's options.",
+                snprintf(why, sizeof why, "%s provides %lld KB of system resources, but %s requires %u KB. Choose another donor title or "
+                         "enable Whole RomFS (a kaiHEN fork).", what, title_srs(d) >> 10, G->name, (unsigned)(lfs_srs >> 10));
+            else snprintf(why, sizeof why, "%s (%s) is incompatible with %s. %s Choose another donor title.",
                           what, kind_of_title(d), G->name, kind_rule(G->kind));
             return 0;
         }
@@ -582,12 +579,12 @@ static u64 pick(void) {
     save_first = 0;
     const u64 card = a_card();
     if (!card)
-        snprintf(why, sizeof why, "This console has no title to run it in place of: it runs in place of %s%s. Insert any such game card "
-                 "and start it once from HOME (the console then knows it), or install such a game.",
-                 G->kind == 1 ? "a compatibility-mode title" : G->kind == 2 ? "a native title"
-                 : G->kind == 4 ? "a 32-bit compatibility-mode title with the same address space"
-                 : "an enhanced edition, or any 64-bit compatibility-mode title (a game of the earlier console)",
-                 G->self ? "" : " other than the game itself");
+        snprintf(why, sizeof why, "No compatible donor title found (requires %s%s). Install a matching title, or insert its game card "
+                 "and launch it once from HOME.",
+                 G->kind == 1 ? "a Switch 1 title" : G->kind == 2 ? "a native Switch 2 title"
+                 : G->kind == 4 ? "a 32-bit Switch 1 title with matching address space"
+                 : "a Switch 2 Edition or 64-bit Switch 1 title",
+                 G->self ? "" : " other than this game itself");
     return card;
 }
 
@@ -812,7 +809,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     const int image = exists(from), loose = is_dir(to);
     if (!code || (!image && !loose)) {
         say("the game's code or files aren't in %s (exefs/main or exefs.nsp; romfs.bin or romfs/)\n", G->home);
-        snprintf(move_why, sizeof move_why, "its code or files aren't in its folder, %s (exefs/main or exefs.nsp; romfs.bin or romfs/)", G->home);
+        snprintf(move_why, sizeof move_why, "missing game code or RomFS in %s (requires exefs/main or exefs.nsp, and romfs.bin or romfs/)", G->home);
         return -1;
     }
     if (exists("sdmc:/kaihen/layeredfs/disabled")) say("NOTE: sdmc:/kaihen/layeredfs/disabled is there: kaiHEN won't serve the game\n");
@@ -842,7 +839,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
         snprintf(to, sizeof to, "%s.kept", at);
         if (exists(to) || rename(at, to)) {
             say("%s is there (the donor's own mods) and can't be set aside: nothing moved\n", at);
-            snprintf(move_why, sizeof move_why, "the title's own mods, %s, couldn't be set aside (is there a %s.kept already?)", at, at);
+            snprintf(move_why, sizeof move_why, "could not move existing donor mods %s aside (check if %s.kept already exists)", at, at);
             return -1;
         }
         s->kept = 1;
@@ -851,7 +848,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     mkdir(at, 0777);
     if (flow_state_write(s)) {
         say("the state file can't be written: nothing moved\n");
-        snprintf(move_why, sizeof move_why, "sdmc:/nx2-flow/.layered couldn't be written (is the card full, or read-only?)");
+        snprintf(move_why, sizeof move_why, "could not write sdmc:/nx2-flow/.layered (check SD card free space)");
         rmdir(at);
         if (s->kept) snprintf(to, sizeof to, "%s.kept", at), rename(to, at);
         return -1;
@@ -880,7 +877,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
         snprintf(to, sizeof to, "%s/%s", at, parts[k]);
         if (rename(from, to)) {
             say("the game's %s not moved to %s\n", parts[k], to);
-            snprintf(move_why, sizeof move_why, "its %s couldn't be moved to %s", parts[k], at);
+            snprintf(move_why, sizeof move_why, "could not move %s to %s", parts[k], at);
             flow_put_back();
             return -1;
         }
@@ -917,7 +914,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     if (!is_self(donor) && is_dir(ex)) {
         if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags_for(donor) : -1, 0 /* (game_gpu: not until it is tried with a game) */) && !is_32bit(donor)) {
             say("a 32-bit game in a 64-bit title's place needs the title's main.npdm made 32-bit, and it couldn't be: nothing started\n");
-            snprintf(move_why, sizeof move_why, "it is a 32-bit game, and the title's main.npdm couldn't be made 32-bit");
+            snprintf(move_why, sizeof move_why, "could not patch donor main.npdm for 32-bit game");
             flow_put_back();
             return -1;
         }
@@ -950,7 +947,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
         } else say("the name filter: the game's sdk with a filter that needs no service (ngc-sdk.nso)\n");
     }
     // the mods, COPIED where kaiHEN's LayeredFS reads a title's mods: their files as loose files in romfs/ (kaiHEN takes them
-    // before romfs.bin's). A set laid out as AtmosphÃƒÂ¨re's (a romfs/ folder in it) gives that folder; else the set itself is the
+    // before romfs.bin's). A set laid out as Atmosphere's (a romfs/ folder in it) gives that folder; else the set itself is the
     // RomFS's files (nx2-flow's mods/ as the game loader reads it), less its Code/ (the game loader's hooks). Its exefs/, if it has
     // one, isn't taken: it would be written over the game's own program. The copy is deleted when everything is put back; the
     // set itself is never touched. Not for a game whose own files are loose: they would be mixed.
@@ -977,8 +974,8 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
                 flow_state_write(s);
             } else {
                 copy_tree(src, to, atmosphere ? NULL : "Code", 0);
-                say("the mods (%s%s): %d files copied to %s%s\n", src, atmosphere ? ", laid out as AtmosphÃƒÂ¨re's" : "", mods_files, to,
-                    mods_errors ? " WITH ERRORS (the card full?): some are missing" : "");
+                say("mods (%s%s): %d files copied to %s%s\n", src, atmosphere ? ", Atmosphere layout" : "", mods_files, to,
+                    mods_errors ? " (WITH ERRORS; check SD card space)" : "");
             }
         }
     }
@@ -1011,7 +1008,7 @@ static char small_log[300];
 int lfs_enlarge(char *msg, size_t size) {
     msg[0] = 0;
     if (!small_donor) {
-        snprintf(msg, size, "No title's save was found too small.");
+        snprintf(msg, size, "No donor save requires expansion.");
         return -1;
     }
     const u64 donor = small_donor;
@@ -1061,9 +1058,10 @@ int lfs_enlarge(char *msg, size_t size) {
     }
     appletEndBlockingHomeButton();
     fits_forget();
-    snprintf(msg, size, "%d user(s)' save enlarged to %llu KB (journal %llu KB)%s%s.%s", done, (unsigned long long)(need >> 10),
-             (unsigned long long)(jneed >> 10), already ? ", the others were large enough" : "", bad ? "; SOME COULDN'T BE (the game's layered-log.txt says why)" : "",
-             done ? " The copies taken first are in /nx2/.donor-saves/<title>/before-enlarge/." : "");
+    snprintf(msg, size, "Expanded save data for %d %s to %llu KB (journal %llu KB)%s%s.%s", done,
+             done == 1 ? "user" : "users", (unsigned long long)(need >> 10), (unsigned long long)(jneed >> 10),
+             already ? " (others already large enough)" : "", bad ? "; some failed (see layered-log.txt)" : "",
+             done ? " Backups saved to /nx2/.donor-saves/<title>/before-enlarge/." : "");
     if (log_file) fclose(log_file), log_file = NULL;
     small_donor = 0;
     return bad ? -1 : 0;
@@ -1115,7 +1113,7 @@ int lfs_preview(const LfsGame *g, LfsPreview *o) {
     memset(o, 0, sizeof *o);
     log_file = NULL;  // (nothing of this is logged)
     if (R_FAILED(nsInitialize())) {
-        snprintf(o->why, sizeof o->why, "The console's list of games can't be read.");
+        snprintf(o->why, sizeof o->why, "Could not read installed titles from the console.");
         return -1;
     }
     titles_read();
@@ -1137,7 +1135,7 @@ int lfs_preview(const LfsGame *g, LfsPreview *o) {
     }
     o->donor = donor;
     name_of(donor, o->name, sizeof o->name);
-    if (!o->name[0]) snprintf(o->name, sizeof o->name, "the title %016llx", (unsigned long long)donor);
+    if (!o->name[0]) snprintf(o->name, sizeof o->name, "%016llx", (unsigned long long)donor);
     o->self = is_self(donor);
     o->random = g->mode == MODE_RANDOM;
     o->card_out = !usable(donor);
@@ -1173,13 +1171,13 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     if (lfs_in_place()) {
         say("putting back what an earlier start moved\n");
         if (flow_put_back() < 0 || put_back() < 0) {
-            snprintf(msg, size, "What an earlier start moved couldn't all be put back, so nothing more is done. The game's "
-                     "layered-log.txt says what is left.");
+            snprintf(msg, size, "Could not restore all files from the previous LayeredFS session. See layered-log.txt in the game's "
+                     "data folder.");
             goto end;
         }
     }
     if (R_FAILED(nsInitialize())) {
-        snprintf(msg, size, "The console's list of games can't be read: nothing was done.");
+        snprintf(msg, size, "Could not read installed titles from the console.");
         goto end;
     }
     titles_read();
@@ -1204,14 +1202,13 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     }
     char dname[256] = {0};
     name_of(donor, dname, sizeof dname);
-    if (!dname[0]) snprintf(dname, sizeof dname, "the title %016llx", (unsigned long long)donor);
+    if (!dname[0]) snprintf(dname, sizeof dname, "%016llx", (unsigned long long)donor);
     // a 32-bit game in place of a title whose kind can't be read (chosen by hand): asked twice before (nx2-layered's), since in
     // place of a 64-bit title the console closes the game with an error as it starts
     if (g->kind == 4 && !is_self(donor) && !is_32bit(donor) && !(lfs_bits_swap && !bits_unknown(donor)) && !g->bits_ok) {
         say("the donor's kind can't be read: it may be 64-bit\n");
-        snprintf(msg, size, "Careful: whether %s is a 32-bit game can't be read on this console. This game is 32-bit, and runs only in "
-                 "place of a 32-bit title: in place of a 64-bit one it won't start (the console closes it with an error; nothing is "
-                 "damaged, and opening nx2-flow again puts everything back).", dname);
+        snprintf(msg, size, "Could not verify whether %s is 32-bit. Running this 32-bit game over a 64-bit donor will close on launch "
+                 "(no data is harmed; reopening nx2-flow restores all files).", dname);
         nsExit();
         result = 3;
         goto end;
@@ -1221,9 +1218,8 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     char missing_svc[400];
     if (!g->svc_ok && game_services_missing(donor, missing_svc, sizeof missing_svc)) {
         say("services the game uses that %016llx doesn't allow: %s\n", (unsigned long long)donor, missing_svc);
-        snprintf(msg, size, "%s doesn't allow services this game uses: %s. The game runs with that title's permissions, so it is refused "
-                 "them, and it may close with an error when it uses one (ngc:u, for one, is the check of a name as it is entered).",
-                 dname, missing_svc);
+        snprintf(msg, size, "%s lacks permissions for services used by this game: %s. The game may close with an error if it calls a "
+                 "refused service.", dname, missing_svc);
         nsExit();
         result = 4;
         goto end;
@@ -1236,16 +1232,14 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
         if (warn == 1) {
             say("the donor's save is smaller than the game's: %llu/%llu KB, journal %llu/%llu KB\n", (unsigned long long)(sz >> 10),
                 (unsigned long long)(need_save >> 10), (unsigned long long)(jn >> 10), (unsigned long long)(need_journal >> 10));
-            snprintf(msg, size, "%s's save%s is smaller than this game's asks for (%llu KB, journal %llu KB%s). The game saves into it and "
-                     "can't make it larger: saving may fail, or the game may close when it saves.", dname, has_,
-                     (unsigned long long)(need_save >> 10), (unsigned long long)(need_journal >> 10),
-                     save_note == 1 ? ", as taken from its saves on the card" : "");
+            snprintf(msg, size, "Save data for %s%s is smaller than this game requires (%llu KB, journal %llu KB%s). Saving may fail or "
+                     "close the game.", dname, has_, (unsigned long long)(need_save >> 10), (unsigned long long)(need_journal >> 10),
+                     save_note == 1 ? ", estimated from SD card saves" : "");
         } else {
             say("the game's save size isn't known: said before it starts (enlarging offered: %llu KB, journal %llu KB)\n",
                 (unsigned long long)(small_need >> 10), (unsigned long long)(small_journal >> 10));
-            snprintf(msg, size, "How large a save this game needs isn't known (its files have no control data, and it has no saves on the "
-                     "card yet). It saves into %s's%s: if that is too small, the game closes with an error when it saves. Enlarging "
-                     "makes it %llu MB, journal %llu MB, which most games fit in.", dname, has_, (unsigned long long)(small_need >> 20),
+            snprintf(msg, size, "Required save size is unknown (no control metadata or SD card saves found). Saving into %s%s may fail if "
+                     "too small. Expanding sets it to %llu MB (journal %llu MB).", dname, has_, (unsigned long long)(small_need >> 20),
                      (unsigned long long)(small_journal >> 20));
         }
         nsExit();
@@ -1265,13 +1259,13 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     FlowState s;
     if (move_in(run, donor, &s) < 0) {
         if (left_folder) {
-            snprintf(msg, size, "%s already has another game in its place (kaiHEN's folder of %016llx), left by an earlier start with no "
-                     "record of it, so nothing was moved over it.", dname, (unsigned long long)left_folder);
+            snprintf(msg, size, "%s already has unrecorded LayeredFS files in kaiHEN's %016llx folder from an earlier session.",
+                     dname, (unsigned long long)left_folder);
             result = 5;
             goto end;
         }
-        snprintf(msg, size, "The game couldn't be put in place: %s. Nothing was started. (%s/layered-log.txt has the whole log.)",
-                 move_why[0] ? move_why : "its code or files couldn't be moved", g->data);
+        snprintf(msg, size, "Could not stage game files: %s. See %s/layered-log.txt.",
+                 move_why[0] ? move_why : "files 4 GB or larger require an exFAT SD card", g->data);
         goto end;
     }
     if (slot && saves_on_card) {
@@ -1291,9 +1285,9 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
         say("saves: the console's own (the game runs in place of itself; no slot chosen for that): nothing swapped\n");
     }
     if (card_out) {
-        snprintf(msg, size, "%s is set up in place of %s, which isn't here now. In this order:\n1. Close this title: HOME, then X. Don't take "
-                 "any game card out before it is closed.\n2. Insert the game card of %s (or download it).\n3. Start %s from HOME: it "
-                 "starts %s.\nTo undo it instead, open nx2-flow again: it puts everything back.", g->name, dname, dname, dname, g->name);
+        snprintf(msg, size, "%s is staged in place of %s. 1) Close this title (HOME, then X) before removing any game card. 2) Insert the "
+                 "%s game card (or download it). 3) Start %s from HOME to launch %s (or reopen nx2-flow to undo).",
+                 g->name, dname, dname, dname, g->name);
         result = 1;
         goto end;
     }
@@ -1308,8 +1302,8 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     }
     if (R_FAILED(rc)) {
         say("not started: the game stays in the donor's place\n");
-        snprintf(msg, size, "%s is set up in place of %s, which couldn't be started from here. Close this title (HOME, then X), then start "
-                 "%s from HOME: it starts %s. To undo it instead, open nx2-flow again.", g->name, dname, dname, g->name);
+        snprintf(msg, size, "%s is staged in place of %s, which could not be launched automatically. Close this title (HOME, then X), "
+                 "then start %s from HOME to launch %s (or reopen nx2-flow to undo).", g->name, dname, dname, g->name);
         result = 1;
         goto end;
     }

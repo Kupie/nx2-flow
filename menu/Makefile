@@ -10,6 +10,7 @@
 #   make partstest       a PC program that checks how games kept in parts are listed and read
 #                        (tools/test_parts.sh builds both, makes their pretend cards and runs them)
 #   make font            source/font_baked.h again (tools/bake_font.py)
+#   make stylecheck      check that source/styles_builtin.h matches styles/
 #   make clean
 
 ifeq ($(strip $(DEVKITPRO)),)
@@ -74,7 +75,7 @@ $(OUT)/zstd/%.o: $(ZSTD)/%.c
 HOSTCXX  ?= g++
 PYTHON   ?= python
 
-.PHONY: all clean preview nettest partstest nacptest copytest diagtest healthtest lz4btest font
+.PHONY: all clean preview nettest partstest nacptest copytest diagtest healthtest lz4btest font stylecheck
 all: $(OUT)/$(TARGET).nro
 
 $(OUT):
@@ -150,6 +151,9 @@ lz4btest:
 
 font:
 	$(PYTHON) tools/bake_font.py
+
+stylecheck:
+	$(PYTHON) tools/embed_styles.py --check
 
 clean:
 	rm -rf $(OUT)

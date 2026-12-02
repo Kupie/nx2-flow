@@ -231,14 +231,14 @@ HealthReport CheckHealth(const std::vector<Part>& parts, std::uint64_t zstd_warn
         if (parts[k].path.empty() || stat(parts[k].path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
             const std::string label = parts.size() > 1 ? "Part " + std::to_string(k + 1) : "The NUP file";
             MarkError(r, label + " cannot be opened",
-                      label + " is missing or unreadable on the card.",
-                      "Check that all files of this container are present on the card, or transfer it again.");
+                      label + " is missing or unreadable on the SD card.",
+                      "Check that all files of this container are present on the SD card, or transfer it again.");
             return r;
         }
         const u64 sz = st.st_size > 0 ? static_cast<u64>(st.st_size) : 0ull;
         if (offset > std::numeric_limits<u64>::max() - sz) {
             MarkError(r, "Container size overflows", "Combined part sizes exceed 64-bit range.",
-                      "Verify the container files on the card.");
+                      "Verify the container files on the SD card.");
             return r;
         }
         live.push_back({parts[k].path, offset, sz});
@@ -299,7 +299,7 @@ HealthReport CheckHealth(const std::vector<Part>& parts, std::uint64_t zstd_warn
                         : "The copy was cut short, or this is part 1 of a split container whose other parts are missing.";
         MarkError(r, "Container is incomplete",
                   "Table of contents ends at " + FormatBytes(toc_end) + " but only " + FormatBytes(r.total_size) +
-                      " is on the card (" + FormatBytes(r.missing_bytes) + " missing).",
+                      " is on the SD card (" + FormatBytes(r.missing_bytes) + " missing).",
                   part_hint + " Transfer or copy the container again.");
         return r;
     }
@@ -468,7 +468,7 @@ HealthReport CheckHealth(const std::vector<Part>& parts, std::uint64_t zstd_warn
                         : "The copy was cut short, or other split parts are missing beside this file.";
         MarkError(r, "Container is incomplete",
                   "File data reaches " + FormatBytes(r.furthest_data) + " but only " + FormatBytes(r.total_size) +
-                      " is on the card (" + FormatBytes(r.missing_bytes) + " missing).",
+                      " is on the SD card (" + FormatBytes(r.missing_bytes) + " missing).",
                   part_hint + " Transfer or copy the container again.");
     }
     if (r.unknown_codec_files > 0) {
@@ -498,7 +498,7 @@ HealthReport CheckHealth(const std::vector<Part>& parts, std::uint64_t zstd_warn
             r.summary = "Large compressed file (" + FormatBytes(r.largest_zstd_unpacked) + ")";
             r.advice = "The loader unpacks Zstandard files whole into memory. Entries over " +
                        FormatBytes(zstd_warn_bytes) +
-                       " can run out of memory at runtime; repack uncompressed or raise Room in Advanced options.";
+                       " can run out of memory at runtime; repack uncompressed or raise Loader memory reserve in Advanced options.";
         }
     }
     if (r.mismatched_part > 0) {
@@ -508,7 +508,7 @@ HealthReport CheckHealth(const std::vector<Part>& parts, std::uint64_t zstd_warn
         if (r.status == HealthStatus::Ok) {
             r.status = HealthStatus::Warning;
             r.summary = "Split part size mismatch";
-            r.advice = "Split parts of one cut normally share the same size except the last. Verify your copy if "
+            r.advice = "All split parts except the last should share the same size. Verify your copy if "
                        "the game fails to load.";
         }
     }

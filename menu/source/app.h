@@ -82,6 +82,8 @@ public:
             }
         }
     }
+    /// Focuses the first row matching `label` (exact or prefix) in the active list screen (the PC's previews).
+    bool SelectRow(std::string_view label);
 
 private:
     enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups, Styles, Views,
@@ -413,6 +415,7 @@ private:
     std::string address;
     float address_age{};
     std::uint32_t transfer_files_before{};
+    std::uint64_t transfer_bytes_before{};
     std::uint64_t transfer_seen{};
     float transfer_speed{}; // Bytes a second, smoothed.
     float transfer_since{};

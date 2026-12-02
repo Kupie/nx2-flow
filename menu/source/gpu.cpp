@@ -212,7 +212,7 @@ GLuint Compile(GLenum kind, const char* source, std::string& why) {
     if (!ok) {
         char log[512] = {};
         glGetShaderInfoLog(s, sizeof log, nullptr, log);
-        why = std::string{"a shader didn't compile: "} + log;
+        why = std::string{"shader compile failed: "} + log;
         glDeleteShader(s);
         return 0;
     }
@@ -239,7 +239,7 @@ bool Link(Program& p, const char* fragment, std::string& why) {
     if (!ok) {
         char log[512] = {};
         glGetProgramInfoLog(p.id, sizeof log, nullptr, log);
-        why = std::string{"the shaders didn't link: "} + log;
+        why = std::string{"shader link failed: "} + log;
         return false;
     }
     p.screen = glGetUniformLocation(p.id, "u_screen");
@@ -441,11 +441,11 @@ bool Start(std::string& why) {
     g_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     Log("eglGetDisplay: %p (error %#x)\n", g_display, eglGetError());
     if (g_display == EGL_NO_DISPLAY) {
-        return Failed(why, "EGL has no display");
+        return Failed(why, "EGL display unavailable");
     }
     EGLint major = 0, minor = 0;
     if (!eglInitialize(g_display, &major, &minor)) {
-        return Failed(why, "EGL didn't start");
+        return Failed(why, "EGL initialization failed");
     }
     Log("EGL %d.%d: %s, %s\nclient APIs: %s\nextensions: %s\n", major, minor, eglQueryString(g_display, EGL_VENDOR),
         eglQueryString(g_display, EGL_VERSION), eglQueryString(g_display, EGL_CLIENT_APIS), eglQueryString(g_display, EGL_EXTENSIONS));
@@ -456,17 +456,17 @@ bool Start(std::string& why) {
     EGLConfig config;
     EGLint n = 0;
     if (!eglChooseConfig(g_display, attributes, &config, 1, &n) || n < 1) {
-        return Failed(why, "EGL has no fitting configuration");
+        return Failed(why, "no compatible EGL config");
     }
     nwindowSetDimensions(nwindowGetDefault(), kPanelW, kPanelH);
     g_surface = eglCreateWindowSurface(g_display, config, reinterpret_cast<EGLNativeWindowType>(nwindowGetDefault()), nullptr);
     if (g_surface == EGL_NO_SURFACE) {
-        return Failed(why, "EGL couldn't draw to the screen");
+        return Failed(why, "EGL window surface creation failed");
     }
     const EGLint context[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
     g_context = eglCreateContext(g_display, config, EGL_NO_CONTEXT, context);
     if (g_context == EGL_NO_CONTEXT || !eglMakeCurrent(g_display, g_surface, g_surface, g_context)) {
-        return Failed(why, "OpenGL ES didn't start");
+        return Failed(why, "OpenGL ES context creation failed");
     }
     Log("GL: %s, %s, %s\n", (const char*)glGetString(GL_VENDOR), (const char*)glGetString(GL_RENDERER), (const char*)glGetString(GL_VERSION));
     eglSwapInterval(g_display, 1);
@@ -491,7 +491,7 @@ bool Start(std::string& why) {
     glEnable(GL_BLEND);
     glViewport(0, 0, kPanelW, kPanelH);
     if (glGetError() != GL_NO_ERROR) {
-        return Failed(why, "OpenGL ES failed as it was set up");
+        return Failed(why, "OpenGL ES setup error");
     }
     Log("started\n");
     g_gpu = &g_sink;

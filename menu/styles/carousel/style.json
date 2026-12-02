@@ -1,7 +1,7 @@
 {
   "name": "Carousel",
   "author": "nx2-flow",
-  "description": "Flat, shrinking with distance.",
+  "description": "Flat covers scaled by distance.",
   "native": "carousel",
   "endless": true
 }

@@ -105,14 +105,14 @@ bool Open(Line& line, const std::string& host, bool tls, std::string& error) {
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* found = nullptr;
     if (getaddrinfo(host.c_str(), tls ? "443" : "80", &hints, &found) != 0 || !found) {
-        error = "the site's address wasn't found";
+        error = "could not resolve host";
         return false;
     }
     line.sock = socket(found->ai_family, found->ai_socktype, found->ai_protocol);
     const bool connected = line.sock >= 0 && connect(line.sock, found->ai_addr, found->ai_addrlen) == 0;
     freeaddrinfo(found);
     if (!connected) {
-        error = "the site didn't answer";
+        error = "connection failed";
         line.Close();
         return false;
     }
@@ -125,13 +125,13 @@ bool Open(Line& line, const std::string& host, bool tls, std::string& error) {
     }
     int taken = -1;
     if (!ssl_ready || R_FAILED(sslCreateContext(&line.context, SslVersion_Auto))) {
-        error = "no secure connection could be made";
+        error = "TLS setup failed";
         line.Close();
         return false;
     }
     line.context_open = true;
     if (R_FAILED(sslContextCreateConnection(&line.context, &line.connection))) {
-        error = "no secure connection could be made";
+        error = "TLS setup failed";
         line.Close();
         return false;
     }
@@ -139,7 +139,7 @@ bool Open(Line& line, const std::string& host, bool tls, std::string& error) {
     if (R_FAILED(sslConnectionSetSocketDescriptor(&line.connection, line.sock, &taken)) ||
         R_FAILED(sslConnectionSetHostName(&line.connection, host.c_str(), static_cast<u32>(host.size()))) ||
         R_FAILED(sslConnectionDoHandshake(&line.connection, nullptr, nullptr, nullptr, 0))) {
-        error = "the secure connection was refused";
+        error = "TLS handshake failed";
         line.Close();
         return false;
     }
@@ -164,7 +164,7 @@ int Get(const std::string& url, const std::string& to_file, std::string& moved, 
     }
     const std::string request = "GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: covers/1.0\r\nConnection: close\r\n\r\n";
     if (!line.Send(request.data(), request.size())) {
-        error = "the request couldn't be sent";
+        error = "failed to send HTTP request";
         line.Close();
         return -1;
     }
@@ -176,7 +176,7 @@ int Get(const std::string& url, const std::string& to_file, std::string& moved, 
     for (;;) {
         const int n = line.Receive(block, sizeof block);
         if (n < 0) {
-            error = "the answer was cut short";
+            error = "connection closed unexpectedly";
             break;
         }
         if (n == 0) {
@@ -190,7 +190,7 @@ int Get(const std::string& url, const std::string& to_file, std::string& moved, 
             const std::size_t end = head.find("\r\n\r\n");
             if (end == std::string::npos) {
                 if (head.size() > 0x4000) {
-                    error = "not an answer this reads";
+                    error = "invalid HTTP response";
                     break;
                 }
                 continue;
@@ -208,13 +208,13 @@ int Get(const std::string& url, const std::string& to_file, std::string& moved, 
             if (status != 200) {
                 result = status >= 300 && status < 500 ? 0 : -1;
                 if (result < 0) {
-                    error = "the site answered " + std::to_string(status);
+                    error = "HTTP " + std::to_string(status);
                 }
                 break;
             }
             out = std::fopen((to_file + ".part").c_str(), "wb");
             if (!out) {
-                error = "the card couldn't be written to";
+                error = "could not write to SD card";
                 break;
             }
             const std::string rest = head.substr(end + 4);
@@ -376,7 +376,7 @@ static void ProgressEnd() {
 
 bool PutBackLayered(std::string& message) {
     char msg[600];
-    ProgressBegin("Putting back what the last start moved");
+    ProgressBegin("Restoring previous session...");
     const bool ok = lfs_put_back(msg, sizeof msg) == 0;
     ProgressEnd();
     message = msg;
@@ -413,7 +413,7 @@ static LfsGame GameOf(const LayeredStart& start) {
 int StartLayered(const LayeredStart& start, std::string& message) {
     const LfsGame g = GameOf(start);
     static char msg[1400];
-    ProgressBegin("Putting the game in place, with its mods and saves");
+    ProgressBegin("Starting game...");
     const int rc = lfs_launch(&g, msg, sizeof msg);
     ProgressEnd();
     message = msg;
@@ -456,7 +456,7 @@ bool LeftFits(const std::string& card_path) {
 }
 bool PutLeftBack(const std::string& card_path, std::string& message) {
     static char msg[900];
-    ProgressBegin("Putting the game back in its folder");
+    ProgressBegin("Restoring game files...");
     const bool ok = lfs_left_back(("sdmc:" + card_path).c_str(), msg, sizeof msg) == 0;
     ProgressEnd();
     message = msg;
@@ -694,9 +694,9 @@ int main(int, char**) {
         std::rename(kGpuStarting, kGpuFailed);
     }
     if (choice == "software") {
-        not_gpu = "the settings say software";
+        not_gpu.clear();
     } else if (choice != "gpu" && FileThere(kGpuFailed)) {
-        not_gpu = "the GPU stopped the menu the last time it was tried (Settings > Renderer > GPU tries it again)";
+        not_gpu = "GPU failed on previous launch; select GPU to retry";
     } else {
         if (FILE* f = std::fopen(kGpuStarting, "wb")) {
             std::fclose(f);
@@ -793,7 +793,7 @@ int main(int, char**) {
             const std::string nro = Flow::OnCard(request.nup);
             const std::string args = "\"" + nro + "\"";
             if (!envHasNextLoad() || R_FAILED(envSetNextLoad(nro.c_str(), args.c_str()))) {
-                Say(fb, *canvas, pad, "This homebrew loader can't start another program after this one.");
+                Say(fb, *canvas, pad, "This homebrew loader cannot chain-load another NRO (envSetNextLoad unavailable).");
                 continue;
             }
             break;
@@ -811,7 +811,7 @@ int main(int, char**) {
                 args += " \"room=" + request.room + "\"";
             }
             if (!envHasNextLoad() || R_FAILED(envSetNextLoad(loader.c_str(), args.c_str()))) {
-                Say(fb, *canvas, pad, "This homebrew loader can't start another program after this one, so the game can't be started from here.");
+                Say(fb, *canvas, pad, "This homebrew loader cannot chain-load the game loader (envSetNextLoad unavailable).");
                 continue;
             }
             break;

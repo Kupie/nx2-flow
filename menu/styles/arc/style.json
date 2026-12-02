@@ -1,7 +1,7 @@
 {
   "name": "Arc",
   "author": "nx2-flow",
-  "description": "Flat, rising towards the sides like the rim of a bowl.",
+  "description": "Curved horizontal row.",
   "native": "arc",
   "endless": true
 }

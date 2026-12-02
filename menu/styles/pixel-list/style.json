@@ -1,7 +1,7 @@
 {
   "name": "Pixel List",
   "author": "nx2-flow",
-  "description": "A list in big white letters on blue, as a game's own menu of 1987 was: the home menu an 8-bit console might have had.",
+  "description": "Retro 8-bit text list.",
   "endless": false,
   "navigation": {
     "type": "vertical"

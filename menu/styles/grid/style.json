@@ -2,7 +2,7 @@
   "folders": true,
   "name": "Grid",
   "author": "nx2-flow",
-  "description": "The covers in rows, six across.",
+  "description": "6-column cover grid.",
   "endless": false,
   "navigation": {
     "type": "grid",

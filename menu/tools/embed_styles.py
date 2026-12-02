@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""source/styles_builtin.h from styles/: each folder's style.json and layout.js, built into the menu (make styles)."""
+"""source/styles_builtin.h from styles/: each folder's style.json and layout.js, built into the menu.
+
+    python tools/embed_styles.py           (regenerate source/styles_builtin.h)
+    python tools/embed_styles.py --check   (verify source/styles_builtin.h matches styles/)
+"""
 import os
 import sys
 
@@ -18,7 +22,7 @@ def raw(text):
     return 'R"' + tag + '(' + text + ')' + tag + '"'
 
 
-def main():
+def build():
     found = sorted(d for d in os.listdir(STYLES) if os.path.isfile(os.path.join(STYLES, d, 'style.json')))
     ids = [d for d in ORDER if d in found] + [d for d in found if d not in ORDER]
     lines = ['// Made by tools/embed_styles.py from styles/: not to be edited.', '#pragma once', '',
@@ -31,9 +35,26 @@ def main():
             lay = f.read()
         lines.append('    {"%s",\n     %s,\n     %s},' % (sid, raw(js), raw(lay)))
     lines.append('};')
+    return ids, '\n'.join(lines) + '\n'
+
+
+def main():
+    check = '--check' in sys.argv[1:]
+    ids, expected = build()
+    if check:
+        try:
+            with open(OUT, encoding='utf-8') as f:
+                current = f.read()
+        except OSError:
+            current = None
+        if current != expected:
+            print('styles_builtin.h is out of date; run: python tools/embed_styles.py', file=sys.stderr)
+            return 1
+        return 0
     with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\n'.join(lines) + '\n')
+        f.write(expected)
     print('styles_builtin.h:', ', '.join(ids))
+    return 0
 
 
 if __name__ == '__main__':

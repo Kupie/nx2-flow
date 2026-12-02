@@ -416,7 +416,7 @@ bool ParseStyle(const std::string& text, Style& out) {
     if (!ok) {
         JSValue e = JS_GetException(ctx);
         const char* s = JS_ToCString(ctx, e);
-        out.problem = std::string{"style.json isn't JSON: "} + (s ? s : "?");
+        out.problem = std::string{"invalid JSON in style.json: "} + (s ? s : "?");
         JS_FreeCString(ctx, s);
         JS_FreeValue(ctx, e);
     } else {
@@ -1284,12 +1284,12 @@ std::vector<Style> LoadStyles() {
                 if (const BuiltinStyle* b = Builtin(s.layout_name.substr(8))) {
                     s.layout_source = b->layout;
                 } else {
-                    s.problem = "its layout, " + s.layout_name + ", isn't one of the menu's";
+                    s.problem = "unknown built-in layout: " + s.layout_name;
                 }
             } else {
                 s.layout_source = ReadText(folder + "/" + s.layout_name);
                 if (s.layout_source.empty()) {
-                    s.problem = s.layout_name + " isn't in its folder";
+                    s.problem = "missing layout file: " + s.layout_name;
                 }
             }
         }
@@ -1307,7 +1307,7 @@ std::vector<Style> LoadStyles() {
 bool CopyStyle(const Style& style, std::string& to, std::string& error) {
     const BuiltinStyle* b = style.builtin ? Builtin(style.id) : nullptr;
     if (!b) {
-        error = "only the menu's own styles are copied: a style on the card is already a folder of files";
+        error = "Custom styles are already in /nx2-flow/styles/";
         return false;
     }
     MakeFolders(kStyles);
@@ -1325,7 +1325,7 @@ bool CopyStyle(const Style& style, std::string& to, std::string& error) {
         json.erase(at, end == std::string::npos ? std::string::npos : end - at + 1);
     }
     if (!WriteText(to + "/style.json", json) || !WriteText(to + "/layout.js", b->layout)) {
-        error = "the card couldn't be written to";
+        error = "Could not write to SD card";
         return false;
     }
     return true;
@@ -1447,7 +1447,7 @@ bool StyleScript::Load(const Style& style, std::string& error) {
     impl->layout = JS_GetPropertyStr(impl->ctx, global, "layout");
     JS_FreeValue(impl->ctx, global);
     if (!JS_IsFunction(impl->ctx, impl->layout)) {
-        error = name + " has no function layout(ctx)";
+        error = name + ": missing layout(ctx) function";
         Unload();
         return false;
     }
@@ -1458,7 +1458,7 @@ bool StyleScript::Load(const Style& style, std::string& error) {
 bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, std::string& error) {
     out.clear();
     if (!impl->ctx) {
-        error = "no layout is loaded";
+        error = "no layout script loaded";
         return false;
     }
     JSContext* ctx = impl->ctx;
@@ -1503,7 +1503,7 @@ bool StyleScript::Layout(const LayoutInput& in, std::vector<LayoutItem>& out, st
     }
     if (!JS_IsArray(result)) {
         JS_FreeValue(ctx, result);
-        error = "layout() didn't give an array";
+        error = "layout() must return an array";
         return false;
     }
     int64_t n = 0;

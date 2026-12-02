@@ -12,7 +12,7 @@ inline const BuiltinStyle kBuiltinStyles[] = {
      R"NX2STYLE({
   "name": "Showroom",
   "author": "nx2-flow",
-  "description": "A row of cases, each turned towards the one in the middle.",
+  "description": "3D cases angled toward the center.",
   "native": "showroom",
   "endless": true
 }
@@ -57,7 +57,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Coverflow",
   "author": "nx2-flow",
-  "description": "The side covers turn away from you and close ranks.",
+  "description": "3D angled cover flow.",
   "native": "coverflow",
   "endless": true
 }
@@ -103,7 +103,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Shelf",
   "author": "nx2-flow",
-  "description": "Upright cases side by side, the outer ones turned a little towards the middle.",
+  "description": "Upright 3D cases on a reflective floor.",
   "native": "shelf",
   "endless": true
 }
@@ -149,7 +149,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Carousel",
   "author": "nx2-flow",
-  "description": "Flat, shrinking with distance.",
+  "description": "Flat covers scaled by distance.",
   "native": "carousel",
   "endless": true
 }
@@ -196,7 +196,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Arc",
   "author": "nx2-flow",
-  "description": "Flat, rising towards the sides like the rim of a bowl.",
+  "description": "Curved horizontal row.",
   "native": "arc",
   "endless": true
 }
@@ -243,7 +243,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Stack",
   "author": "nx2-flow",
-  "description": "A fanned hand of cards.",
+  "description": "Fanned card stack.",
   "native": "stack",
   "endless": true
 }
@@ -290,7 +290,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Spotlight",
   "author": "nx2-flow",
-  "description": "One large case, the rest small along the floor.",
+  "description": "Large center cover with small neighbors.",
   "native": "spotlight",
   "endless": true
 }
@@ -337,7 +337,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Bookshelf",
   "author": "nx2-flow",
-  "description": "A row of spines that never moves aside; the selected game is lifted out and turned to show its front.",
+  "description": "Row of 3D spines; selected case pulls out.",
   "native": "bookshelf",
   "endless": true
 }
@@ -386,7 +386,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Pile",
   "author": "nx2-flow",
-  "description": "Cases lying flat one on another; the selected game is drawn out of the pile and stood up beside it.",
+  "description": "Stacked cases with selected cover beside it.",
   "native": "pile",
   "endless": false
 }
@@ -440,7 +440,7 @@ function layout(ctx) {
   "folders": true,
   "name": "Channels",
   "author": "nx2-flow",
-  "description": "Four by three channels in grey frames on fine white lines, a curved bar with the clock and two round buttons: in the manner of a well-known home console's menu of 2006.",
+  "description": "Paged 4x3 channel grid with pointer bar.",
   "endless": false,
   "arrange": {
     "columns": 4,
@@ -692,7 +692,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Waves",
   "author": "nx2-flow",
-  "description": "A list down the screen over a slowly waving ribbon of light: in the manner of a well-known console's menu of 2006.",
+  "description": "Vertical list over animated wave ribbon.",
   "endless": false,
   "navigation": {
     "type": "vertical"
@@ -810,7 +810,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Tiles",
   "author": "nx2-flow",
-  "description": "A row of square tiles over the selected game's own picture: in the manner of a well-known console's menu of 2013.",
+  "description": "Square tile strip over hero artwork.",
   "endless": false,
   "navigation": {
     "type": "line"
@@ -941,7 +941,7 @@ function layout(ctx) {
   "folders": true,
   "name": "Glass",
   "author": "nx2-flow",
-  "description": "Five by three tiles with white glassy edges on a faint grid, a white top bar and a row of round buttons below: in the manner of a well-known console's menu of 2012.",
+  "description": "Paged 5x3 glossy tile grid.",
   "endless": false,
   "arrange": {
     "columns": 5,
@@ -1254,7 +1254,7 @@ function layout(ctx) {
   "folders": true,
   "name": "Pastel",
   "author": "nx2-flow",
-  "description": "Light tiles in white frames on pages, soft shapes drifting behind, the buttons down both sides and the time and battery in boxes of their own: a style that places its own buttons and boxes (style.json's panels and buttons.items).",
+  "description": "Paged light grid with side buttons.",
   "endless": false,
   "arrange": {
     "columns": 5,
@@ -1493,7 +1493,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Home",
   "author": "nx2-flow",
-  "description": "A row of square tiles, a ring round the chosen one and its name over it, round buttons under them, the time and the battery at the top: in the manner of this console's own HOME menu.",
+  "description": "Horizontal square icon row.",
   "endless": false,
   "navigation": {
     "type": "line"
@@ -1567,7 +1567,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "List",
   "author": "nx2-flow",
-  "description": "One game a line: its icon, its name, its maker and version.",
+  "description": "Compact vertical list.",
   "endless": false,
   "navigation": {
     "type": "vertical"
@@ -1618,7 +1618,7 @@ function layout(ctx) {
   "folders": true,
   "name": "Grid",
   "author": "nx2-flow",
-  "description": "The covers in rows, six across.",
+  "description": "6-column cover grid.",
   "endless": false,
   "navigation": {
     "type": "grid",
@@ -1668,7 +1668,7 @@ function layout(ctx) {
   "folders": true,
   "name": "Cards",
   "author": "nx2-flow",
-  "description": "A grid of cards, three across: each game's icon, its name, maker, version, size, what it is and its saved data.",
+  "description": "3-column info cards.",
   "endless": false,
   "navigation": {
     "type": "grid",
@@ -1753,7 +1753,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Details",
   "author": "nx2-flow",
-  "description": "A list of wide rows: each game's icon, name and maker on the left, what it is, its size and saved data on the right.",
+  "description": "Full-width list with file details.",
   "endless": false,
   "navigation": {
     "type": "vertical"
@@ -1823,7 +1823,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Showcase",
   "author": "nx2-flow",
-  "description": "The chosen game large on the left, everything known of it on the right, the rest in a strip below.",
+  "description": "Large cover with full metadata panel.",
   "endless": false,
   "navigation": {
     "type": "line"
@@ -1906,7 +1906,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Cartridges",
   "author": "nx2-flow",
-  "description": "Grey cartridges on black, a blinking PUSH START and big pixels: the home menu an 8-bit console of 1985 might have had.",
+  "description": "8-bit 3D cartridges with pixel text.",
   "endless": false,
   "navigation": {
     "type": "grid",
@@ -2420,7 +2420,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Pixel List",
   "author": "nx2-flow",
-  "description": "A list in big white letters on blue, as a game's own menu of 1987 was: the home menu an 8-bit console might have had.",
+  "description": "Retro 8-bit text list.",
   "endless": false,
   "navigation": {
     "type": "vertical"
@@ -2519,7 +2519,7 @@ function layout(ctx) {
      R"NX2STYLE({
   "name": "Super",
   "author": "nx2-flow",
-  "description": "Wide grey cartridges in a row over a moving lavender check, purple words in pixels: the home menu a 16-bit console of 1990 might have had.",
+  "description": "16-bit cartridges over scrolling checkerboard.",
   "endless": true,
   "navigation": {
     "type": "line"
@@ -2912,7 +2912,7 @@ function layout(ctx) {
   "folders": true,
   "name": "Boxes",
   "author": "nx2-flow",
-  "description": "A grid of near-square boxes, five across, going down without pages: in each, the game's picture and under it its name, maker, version and what it is.",
+  "description": "5-column cover grid with metadata.",
   "endless": false,
   "navigation": {
     "type": "grid",
