@@ -13,7 +13,7 @@
 The companion is a program for your computer (Windows, macOS, Linux) that gets the SD card ready for nx2-flow: the games'
 pictures, styles, views and settings, and games unpacked for LayeredFS. It works with the card in a reader or over the local
 network; the console needs no internet connection. Its source is at
-[nx2-flow-companion](https://github.com/Olmectron/nx2-flow-companion). This page is about version 0.4.0.
+[nx2-flow-companion](https://github.com/Olmectron/nx2-flow-companion). This page is about version 0.4.1.
 
 ![The styles page](images/companion-styles.png)
 

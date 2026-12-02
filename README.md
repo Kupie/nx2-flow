@@ -32,7 +32,7 @@ in 0.3.0 and has been tried very little yet.
 - **Sounds**: the menu's own as it is used, and a style's own effects and music (Settings > Sounds, Music).
 - **The Joy-Con 2 as a pointer** and **the touch screen**: tap, slide, hold a game to move it.
 - **Back up a game card** to an XCI file, or straight into a game folder for LayeredFS.
-- A **companion program** for the computer: see [The companion program](#the-companion-program) below.
+- A **companion program** for the computer ([download](https://github.com/Olmectron/nx2-flow-companion/releases/latest)): see [The companion program](#the-companion-program) below.
 
 The guides are in [`docs/wiki/`](docs/wiki/Home.md): using the menu, settings, views and folders, LayeredFS and its risks, and
 everything a style can say ([Styles](docs/wiki/Styles.md), [a style's files](docs/wiki/Style-files-guide.md)).
@@ -62,18 +62,23 @@ folder can be installed with the companion program.
 
 ## The companion program
 
+### ⬇️ [Download nx2-flow companion](https://github.com/Olmectron/nx2-flow-companion/releases/latest) · [its guide, with pictures](docs/wiki/Companion-app.md)
+
 **nx2-flow companion** is a program for your computer (Windows, macOS and Linux; a normal double-click program, nothing else to
 install) that prepares the menu's card and sends it what it needs, with the card in a reader or over FTP to the console:
 
 - **Pictures from SteamGridDB**, by hand or for every game at once, following the styles you have on: full case wraps (front,
   spine and back), covers, square icons and backgrounds (your own SteamGridDB key, kept on your computer).
 - **Your games** as the menu lists them (NUP, NSP, XCI, game folders, homebrew), with the pictures each one has.
-- **Styles**: turn them on and off in the L/R cycle, choose the one in use, install one from a `.zip` or a folder, remove it; a
-  style's sounds can be made smaller (IMA ADPCM) as it is installed.
+- **Styles**: turn them on and off in the L/R cycle, choose the one in use, see each one's preview, install one from a `.zip` or a
+  folder, remove it; a style's sounds can be made smaller (IMA ADPCM) as it is installed. The styles people share at
+  [nx2-flow-styles](https://github.com/Olmectron/nx2-flow-styles) are installed from here too, and yours can be shared.
 - **Views and folders**: edit them, and give a folder its picture (a file, a game's icon, or one from SteamGridDB).
 - **The menu's settings** (`menu.cfg`), and a queue of what is sent, with its progress.
-
-It is published on its own; [Companion app](docs/wiki/Companion-app.md) has its guide.
+- **Unpack (LayeredFS)**: a NUP, NSP or XCI made into the game folder the menu starts through LayeredFS, and sent to the card in a
+  reader, by FTP or to the menu's own receiver (an NSP or XCI needs your own console's `prod.keys`, which stays on your computer).
+- **Compress NUP**: a NUP file repacked as LZ4B, which the game loader reads a piece at a time. The format and the original
+  repacker are [hellmew](https://github.com/hellmew)'s work ([#69](https://github.com/Olmectron/nx2-flow/pull/69)): thank you!
 
 ## The two programs
 
