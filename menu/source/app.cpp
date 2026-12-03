@@ -120,6 +120,13 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 constexpr int kSheetModItem = 200;  // (a row for each mod set: kSheetModItem + its place in mod_sets)
 constexpr int kSheetSdSaves = 150;  // (the game's saves straight on the card, or swapped with the title's)
 constexpr int kSheetStandin = 151;  // (the service stand-in module, put in the game's code or not)
+constexpr int kSheetGpu = 152;      // (graphics memory, main.npdm's word 0x10: the game's own, or forced; LayeredFS)
+// (Graphics memory, forced: the numbers offered, in MB; 0 the game's own)
+constexpr int kGpuChoices[] = {0, 32, 48, 64, 96, 128, 192, 256, 384, 512};
+int GpuForced(const std::string& said) {
+    const int mb = std::atoi(said.c_str());
+    return mb > 0 && mb <= 4096 ? mb : 0;
+}
 // The service stand-in (game.cfg's standin=on|off): on by default (since the module loads in native games too: tried with
 // several, 2026-12-01), and to be turned off for a game that closes as it starts. Never for a 32-bit game (the module is
 // 64-bit code).
@@ -1562,6 +1569,7 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     s.ngc = Value(cfg, "ngc") != "off";
     s.standin = standin_on(Value(cfg, "standin"), s.kind);  // (the game's options: Service stand-in)
     s.sdsaves = s.standin && Value(cfg, "sdsaves") != "off";  // (Saves on the card: done by the stand-in)
+    s.gpu_mb = static_cast<unsigned>(GpuForced(Value(cfg, "gpu")));  // (the game's options: Graphics memory)
     s.usb_image = game.usb_image, s.usb_code = game.usb_code;
     return s;
 }
@@ -2853,6 +2861,17 @@ std::vector<App::Row> App::SheetRows() {
     if (!sheet_layered) {
         // (first of all: they decide how the game starts through LayeredFS)
         rows.insert(rows.begin(), {standin_row, sd_saves});
+        // (advanced, LayeredFS: graphics memory, after Whole RomFS. Not on the screen before a start)
+        const int gpu = GpuForced(Value(game_cfg, "gpu"));
+        Row gpu_row{"Graphics memory (LayeredFS, advanced)",
+                    !layered ? "(through LayeredFS only)" : gpu ? "Forced: " + std::to_string(gpu) + " MB" : std::string{"The game's own"},
+                    "Through LayeredFS, the title's main.npdm gets the game's graphics memory (its word 0x10) where the game's is "
+                    "larger: the game's own, the default. Forced: exactly that many MB, larger or smaller, in any title's place "
+                    "(kaiHEN 20261201 or later). Too little closes the game as it starts (at 1 MB a game did); nothing else is harmed.",
+                    layered};
+        gpu_row.id = kSheetGpu;
+        auto at_whole = std::find_if(rows.begin(), rows.end(), [](const Row& r) { return r.id == kSheetWhole; });
+        rows.insert(at_whole == rows.end() ? rows.end() : at_whole + 1, gpu_row);
         for (const Row& mod : mod_rows) {
             rows.push_back(mod);
         }
@@ -2938,6 +2957,22 @@ std::vector<App::Row> App::SheetRows() {
 void App::ChangeSheet(int row, int dir, bool press) {
     Game* game = Selected();
     if (!game) {
+        return;
+    }
+    if (row == kSheetGpu) {
+        constexpr int n = static_cast<int>(sizeof kGpuChoices / sizeof *kGpuChoices);
+        const int now = GpuForced(Value(game_cfg, "gpu"));
+        int k = 0;
+        while (k < n && kGpuChoices[k] != now) {
+            ++k;
+        }
+        const int to = kGpuChoices[((k == n ? 0 : k) + (dir < 0 ? n - 1 : 1)) % n];
+        if (to) {
+            game_cfg["gpu"] = std::to_string(to);
+        } else {
+            game_cfg.erase("gpu");
+        }
+        WriteGameCfg();
         return;
     }
     if (row == kSheetStandin) {

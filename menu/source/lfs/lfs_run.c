@@ -969,6 +969,7 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     // (kaiHEN 20261201 serves a main.npdm in exefs/ with the title's own ACID and ACI0 in its own place too: there, the title's with
     // the game's system resource size, stack and graphics memory where they are larger, as in another title's place. The srs mark
     // above is only for the earlier nx2 fork's kaiHEN)
+    lfs_gpu_forced = G->gpu_mb ? (u32)G->gpu_mb << 20 : 0;  // (the game's options: Graphics memory, forced)
     if (is_self(donor) && is_dir(ex)) npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, -1, game_gpu);
     // (kaiHEN 20261201: the title's main.npdm with the game's system resource size, stack and graphics memory (word 0x10, honoured:
     // at 1 MB a title closed as it started, 2026-12-03), and the service stand-in; for a title other than the game itself. lfs_core.h)

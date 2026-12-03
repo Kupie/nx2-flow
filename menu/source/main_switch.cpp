@@ -407,6 +407,7 @@ static LfsGame GameOf(const LayeredStart& start) {
     g.standin = start.standin ? 1 : 0;
     g.sdsaves = start.sdsaves ? 1 : 0;
     g.svc_ok = start.svc_ok ? 1 : 0;
+    g.gpu_mb = start.gpu_mb;
     return g;
 }
 

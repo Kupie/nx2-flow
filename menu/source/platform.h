@@ -45,6 +45,7 @@ struct LayeredStart {
     bool standin{true};     // the service stand-in (sdmc:/nx2-flow/standin.nso), when it is on the card
     bool sdsaves{true};     // its saves read and written straight in its slot on the card (by that module), not swapped
     bool svc_ok{};          // told the title doesn't allow services the game uses, and goes on
+    unsigned gpu_mb{};      // graphics memory (main.npdm's word 0x10) forced to this many MB; 0: the game's own
     // (a game on a USB drive: its RomFS image there, "usb:/<path>", named so in the title's nx2.ini; and its exefs/ folder there,
     // copied into `home` before the start when its code isn't in it yet. Empty: a game of the card)
     std::string usb_image, usb_code;
