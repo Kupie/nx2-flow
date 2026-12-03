@@ -5,13 +5,14 @@
 // instead. This reads both, the ini first, the marker as the fall-back for an older kaiHEN. Everything is static and self-contained
 // so it can be built and checked on a PC (menu/preview/kaihen_ini_test.cpp), like lfs_core.h.
 // The ini is read as kaiHEN itself reads it (hen/source/config.cpp): sections and keys are case-sensitive, a line that starts
-// with ';' or '#' is a comment and so is the rest of a line after a ';' that follows a space, and a value that is not 1, true,
-// 0 or false leaves the default (on).
+// with ';' or '#' is a comment and so is the rest of a line after a ';' that follows a space. Only 1, true, 0 and false
+// change the setting.
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // (each program uses some of these functions; the test only links a few)
@@ -53,7 +54,7 @@ static IniText ini_line(const char* begin, const char* end) {
     return (IniText){begin, n};
 }
 
-// kaiHEN's parseBool: 1 and true are on, 0 and false are off, anything else isn't a value (the default stays).
+// kaiHEN's parseBool: 1 and true are on, 0 and false are off. Other values leave the setting unchanged.
 static int ini_bool(IniText v, int* out) {
     if (ini_equals(v, "1") || ini_equals(v, "true")) {
         *out = 1;
@@ -68,26 +69,32 @@ static int ini_bool(IniText v, int* out) {
 
 // Parse one file as the ini. Sets `enabled` and `note`. Returns 1 when a [layeredfs] section with an `enabled` key that has a
 // value kaiHEN reads was found, 0 when the file was read and has no such key (LayeredFS then stays on, kaiHEN's default), -1
-// when the file isn't there. A key of a section that comes after [layeredfs] never undoes the one found in it: the section a
-// key is in is the only place it counts, and the last [layeredfs] section's key is the answer.
+// when the file couldn't be read. The last valid assignment in [layeredfs] wins, even across repeated sections.
 static int kaihen_ini_parse(const char* path, int* enabled, char* note, size_t n) {
     FILE* f = fopen(path, "rb");
     if (!f) return -1;
+    // Match kaiHEN's 16 KiB read limit without splitting individual lines.
+    char* buffer = (char*)malloc(0x4000);
+    if (!buffer) {
+        fclose(f);
+        return -1;
+    }
+    const size_t size = fread(buffer, 1, 0x4000, f);
+    const int failed = ferror(f);
+    fclose(f);
+    if (failed) {
+        free(buffer);
+        return -1;
+    }
     int in_section = 0, found_section = 0, got_key = 0;
-    char line[256];
-    while (fgets(line, sizeof line, f)) {
-        size_t len = strlen(line);
-        if (len && line[len - 1] == '\n') line[--len] = 0;
-        // (a line longer than the buffer is read in pieces: its first piece is looked at, the rest skipped)
-        if (len + 1 == sizeof line && line[len - 1] != '\r') {
-            int c;
-            while ((c = fgetc(f)) != EOF && c != '\n') {
-            }
-        }
-        const IniText text = ini_line(line, line + len);
+    const char* const end = buffer + size;
+    for (const char* line = buffer; line < end;) {
+        const char* newline = (const char*)memchr(line, '\n', (size_t)(end - line));
+        const IniText text = ini_line(line, newline ? newline : end);
+        line = newline ? newline + 1 : end;
         if (!text.n || text.at[0] == '#') continue;
         if (text.at[0] == '[') {
-            // (a section header whose line doesn't end with ']' is malformed for kaiHEN: it sets no section)
+            // kaiHEN ignores a malformed header and keeps the current section.
             if (text.at[text.n - 1] == ']') {
                 const char* name = text.at + 1;
                 const char* name_end = text.at + text.n - 1;
@@ -95,12 +102,7 @@ static int kaihen_ini_parse(const char* path, int* enabled, char* note, size_t n
                 while (name_end > name && ini_space(name_end[-1])) name_end--;
                 const IniText section = {name, (size_t)(name_end - name)};
                 in_section = ini_equals(section, "layeredfs");
-                if (in_section) {
-                    found_section = 1;
-                    got_key = 0, *enabled = 1;  // (this section's own answer starts from the default)
-                }
-            } else {
-                in_section = 0;
+                if (in_section) found_section = 1;
             }
             continue;
         }
@@ -116,10 +118,9 @@ static int kaihen_ini_parse(const char* path, int* enabled, char* note, size_t n
         while (val < val_end && ini_space(*val)) val++;
         while (val_end > val && ini_space(val_end[-1])) val_end--;
         if (!ini_equals((IniText){key, (size_t)(key_end - key)}, "enabled")) continue;
-        // (a value that isn't one kaiHEN reads keeps the default, as a missing key does)
-        got_key = ini_bool((IniText){val, (size_t)(val_end - val)}, enabled);
+        if (ini_bool((IniText){val, (size_t)(val_end - val)}, enabled)) got_key = 1;
     }
-    fclose(f);
+    free(buffer);
     if (!got_key) {
         snprintf(note, n, found_section ? "kaihen.ini's [layeredfs] section has no enabled key that says otherwise: LayeredFS is on"
                                         : "kaihen.ini has no [layeredfs] enabled key: LayeredFS is on");

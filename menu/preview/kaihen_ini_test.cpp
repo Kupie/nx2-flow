@@ -213,6 +213,20 @@ int main() {
         Check(o.enabled == 1, "[layeredfs]x is a malformed line: on");
     }
 
+    // Only a valid assignment changes the last valid value.
+    Write(ini, "[layeredfs]\nenabled = 0\n[layeredfs]\n");
+    Check(Read(ini, dis).enabled == 0, "an empty repeated section keeps the earlier value");
+    Write(ini, "[layeredfs]\nenabled = 0\nenabled = invalid\n");
+    Check(Read(ini, dis).enabled == 0, "an invalid value keeps the earlier value");
+    Write(ini, "[layeredfs]\n[malformed\nenabled = 0\n");
+    Check(Read(ini, dis).enabled == 0, "a malformed header keeps the current section");
+    const std::string spaced = "[layeredfs]\n" + std::string(300, ' ') + "enabled = 0\n";
+    Write(ini, spaced.c_str());
+    Check(Read(ini, dis).enabled == 0, "a long line is read whole");
+    const std::string beyond = std::string(0x4000, '\n') + "[layeredfs]\nenabled = 0\n";
+    Write(ini, beyond.c_str());
+    Check(Read(ini, dis).enabled == 1, "bytes beyond the reference parser limit are ignored");
+
     // Windows line ends and no line end at all.
     Write(ini, "[layeredfs]\r\nenabled = 0\r\n[modules]\r\nattach = 0\r\n");
     {

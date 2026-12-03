@@ -16,12 +16,13 @@
 #include "extract.h"
 #include "library.h"
 #include "nup_health.h"
+#include "parts.h"
 #include "platform.h"
 #include "style.h"
 
 namespace Flow {
 
-inline constexpr const char* kVersion = "0.5.0";
+inline constexpr const char* kVersion = "0.6.5";
 
 /// What was pressed since the last frame (a direction held repeats: the caller sees to it).
 struct Input {
@@ -85,10 +86,11 @@ public:
 
 private:
     enum class Mode { Shelf, Sheet, Advanced, Saves, Settings, Picker, Transfer, LogViewer, Health, Unpack, PickGame, Dups, Styles, Views,
-                      Place };
+                      Place, PickFolder, Files, Cutting };
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
-                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff };
+                     Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff, LeftGame,
+                     DeleteFile, DeleteFileSure, Cut, Join };
 
     struct Row {
         std::string label;
@@ -96,6 +98,7 @@ private:
         std::string help;
         bool arrows{}; // Left and right change it.
         bool check{};  // Marked as the one in use.
+        bool primary{}; // The action of its screen: a button in the accent colour, its label in the middle.
         int id{-1};    // Which row it is (a game's options: SheetRow), where some are left out.
     };
 
@@ -149,6 +152,8 @@ private:
     // Sounds: the menu's levels (0 off, 1 low, 2 medium, 3 high), and what the screen was at the start of an Update, to tell
     // which effect its change calls for
     int sound_level{2}, music_level{2};
+    std::string music_for;  // (the game whose own music plays, in a style that has each game's)
+    float music_wait{};
     std::string sound_why;
     int update_depth{};
     struct SoundState {
@@ -165,6 +170,12 @@ private:
     void DrawUnpack(SwitchFrontend::Ui::Canvas& c);
     void LookAtDonors();
     void UpdatePickGame(const Input& in);
+    // A game an earlier start left in a title's place with no record: asked about, put back into its folder or a chosen one.
+    void AskLeftGame(const std::string& said);
+    void OpenPickFolder();
+    void UpdatePickFolder(const Input& in);
+    void DrawPickFolder(SwitchFrontend::Ui::Canvas& c);
+    void PutLeftBackTo(const std::string& card_path);
     void DrawPickGame(SwitchFrontend::Ui::Canvas& c);
     /// A game's slots of saved data as its start has them: the game loader's (save/, saves/<slot>/), or LayeredFS's
     /// (lfs-save/, lfs-saves/<slot>/, a folder for each user in each).
@@ -176,6 +187,32 @@ private:
     void UpdateDups(const Input& in);
     void DrawDups(SwitchFrontend::Ui::Canvas& c);
     void DeleteMarked();
+    // The extraction screen (the settings, or a button's "extraction"): the NUP, NSP and game card files on the card, each
+    // unpacked, cut in parts or joined, or deleted; and a work of cutting or joining (Mode::Cutting).
+    struct FileRow {
+        Game game;
+        std::string folder; // (the game folder it was unpacked into already; empty when it isn't)
+    };
+    std::vector<FileRow> files_list;
+    int files_cursor{};
+    bool files_return{};  // (an unpacking begun there goes back there)
+    bool unpack_keep{};   // (menu.cfg's "unpack_keep": a file is kept once it is unpacked)
+    bool romfs_parts{};   // (menu.cfg's "romfs_parts=always": a game folder's romfs.bin always in parts, not only on FAT32)
+    int card_kind{-1};    // (Parts::CardKind, asked when the screen is first opened)
+    Game cutting;         // (the file being cut or joined)
+    Mode files_back{Mode::Settings}; // (where B goes from the screen)
+    float cut_since{};
+    void OpenFiles();
+    void UpdateFiles(const Input& in);
+    void DrawFiles(SwitchFrontend::Ui::Canvas& c);
+    void BeginCut(bool join);
+    void ResumeCut();
+    /// The card's kind and size, as far as it is known, written to /nx2-flow/cache/card.txt (for the companion, by FTP) and told
+    /// by the receiver's PING. `ask`: found out (a file of 4 GB tried) if card.txt doesn't say it of a card of this size.
+    void NoteCard(bool ask);
+    void UpdateCutting(const Input& in);
+    void FinishCutting(const Parts::Progress& p);
+    void DrawCutting(SwitchFrontend::Ui::Canvas& c);
 
     void OpenSheet();
     void OpenLogViewer(bool crash);
@@ -218,7 +255,8 @@ private:
     /// `visible`: how many rows fit; more than that scroll, the focused one kept in sight.
     void DrawRows(SwitchFrontend::Ui::Canvas& c, int x, int y, int w, const std::vector<Row>& rows, int cursor, int visible = 0);
     void DrawHelp(SwitchFrontend::Ui::Canvas& c, int x, int y, int w, const std::string& text);
-    void DrawHints(SwitchFrontend::Ui::Canvas& c, const std::vector<std::pair<const char*, const char*>>& hints);
+    /// `primary`: which of them is the action to use, drawn in the accent colour (-1: none).
+    void DrawHints(SwitchFrontend::Ui::Canvas& c, const std::vector<std::pair<const char*, const char*>>& hints, int primary = -1);
     void DrawNotice(SwitchFrontend::Ui::Canvas& c);
     const SwitchFrontend::Ui::Image* MadeCover(Game& game);
 
@@ -449,6 +487,10 @@ private:
     std::uint64_t unpack_want{};
     int unpack_games{1};
     std::vector<Extract::Title> pick_games;
+    std::string left_home;                  // The folder the left game was told to be of ("" not told).
+    std::vector<std::string> left_folders;  // Mode::PickFolder: the game folders of the card (the first row is a new one).
+    std::vector<bool> left_fits;            // Which of them can take the game: empty, or without the parts it has.
+    int left_cursor{};
     int pick_cursor{};
     // The game's options shown for its start through LayeredFS only (from the game card message).
     bool sheet_layered{};

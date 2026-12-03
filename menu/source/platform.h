@@ -43,6 +43,7 @@ struct LayeredStart {
     std::uint64_t card_save{}; // the game's saves on the card, the largest user's of any slot (bytes)
     bool ngc{true};         // the name filter's stand-in (the folder's ngc-sdk.nso, nx2-layered's), when there is one
     bool standin{true};     // the service stand-in (sdmc:/nx2-flow/standin.nso), when it is on the card
+    bool sdsaves{true};     // its saves read and written straight in its slot on the card (by that module), not swapped
     bool svc_ok{};          // told the title doesn't allow services the game uses, and goes on
 };
 
@@ -56,6 +57,7 @@ struct LayeredPreview {
     std::string services;   // the services the game uses that the title doesn't allow; empty: none, or not known
     int small{};            // 1 the title's save is smaller than the game's; 2 the game's size isn't known
     int note{};             // the game's size: 0 from its control data, 1 from its saves on the card, 2 not known
+    int standin_old{};  // The stand-in module on the card is an earlier one: 1 it is; 2 and this game isn't started with it.
     std::uint64_t save{}, journal{}, need{}, need_journal{};
     std::string why;
 };
@@ -63,8 +65,22 @@ struct LayeredPreview {
 LayeredPreview PreviewLayered(const LayeredStart& start);
 /// 0: the title is starting, the menu is to end at once; 1: set up, it is to be started from HOME (`message`); 2: the title's
 /// save is smaller than the game's (`message`; again with `warned` to go on); 3: a 32-bit game over a title whose kind can't be
-/// read (`bits_ok`); 4: the title doesn't allow services the game uses (`svc_ok`); -1: not started (`message`).
+/// read (`bits_ok`); 4: the title doesn't allow services the game uses (`svc_ok`); 5: the title has another game in its place,
+/// left by an earlier start with no record of it (LeftInPlace says what is known of it); -1: not started (`message`).
 int StartLayered(const LayeredStart& start, std::string& message);
+/// The game the last start found left in the title's place (StartLayered's 5): the title's folder in kaiHEN's, the game's own
+/// id when its main.npdm there tells it (else 0), and its folder (a path of the card) when the nx2.ini there names it.
+struct LeftGame {
+    bool found{};
+    std::uint64_t folder{}, title{};
+    std::string home;
+};
+LeftGame LeftInPlace();
+/// Whether a folder (a path of the card) can take that game: it holds none of the parts the game has, or isn't there yet.
+bool LeftFits(const std::string& card_path);
+/// That game moved into the folder (made if need be), and the title's own mods back in their place. `message` says what was
+/// done, or why not.
+bool PutLeftBack(const std::string& card_path, std::string& message);
 /// The save of the title the last start found too small (StartLayered's 2), made as large as the game asks, each copied to
 /// the card first. False, with `message`, when not every one could be.
 bool EnlargeSave(std::string& message);

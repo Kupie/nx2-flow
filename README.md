@@ -32,7 +32,7 @@ in 0.3.0 and has been tried very little yet.
 - **Sounds**: the menu's own as it is used, and a style's own effects and music (Settings > Sounds, Music).
 - **The Joy-Con 2 as a pointer** and **the touch screen**: tap, slide, hold a game to move it.
 - **Back up a game card** to an XCI file, or straight into a game folder for LayeredFS.
-- A **companion program** for the computer: see [The companion program](#the-companion-program) below.
+- A **companion program** for the computer ([download](https://github.com/Olmectron/nx2-flow-companion/releases/latest)): see [The companion program](#the-companion-program) below.
 
 The guides are in [`docs/wiki/`](docs/wiki/Home.md): using the menu, settings, views and folders, LayeredFS and its risks, and
 everything a style can say ([Styles](docs/wiki/Styles.md), [a style's files](docs/wiki/Style-files-guide.md)).
@@ -62,18 +62,23 @@ folder can be installed with the companion program.
 
 ## The companion program
 
+### ⬇️ [Download nx2-flow companion](https://github.com/Olmectron/nx2-flow-companion/releases/latest) · [its guide, with pictures](docs/wiki/Companion-app.md)
+
 **nx2-flow companion** is a program for your computer (Windows, macOS and Linux; a normal double-click program, nothing else to
 install) that prepares the menu's card and sends it what it needs, with the card in a reader or over FTP to the console:
 
 - **Pictures from SteamGridDB**, by hand or for every game at once, following the styles you have on: full case wraps (front,
   spine and back), covers, square icons and backgrounds (your own SteamGridDB key, kept on your computer).
 - **Your games** as the menu lists them (NUP, NSP, XCI, game folders, homebrew), with the pictures each one has.
-- **Styles**: turn them on and off in the L/R cycle, choose the one in use, install one from a `.zip` or a folder, remove it; a
-  style's sounds can be made smaller (IMA ADPCM) as it is installed.
+- **Styles**: turn them on and off in the L/R cycle, choose the one in use, see each one's preview, install one from a `.zip` or a
+  folder, remove it; a style's sounds can be made smaller (IMA ADPCM) as it is installed. The styles people share at
+  [nx2-flow-styles](https://github.com/Olmectron/nx2-flow-styles) are installed from here too, and yours can be shared.
 - **Views and folders**: edit them, and give a folder its picture (a file, a game's icon, or one from SteamGridDB).
 - **The menu's settings** (`menu.cfg`), and a queue of what is sent, with its progress.
-
-It is published on its own; [Companion app](docs/wiki/Companion-app.md) has its guide.
+- **Unpack (LayeredFS)**: a NUP, NSP or XCI made into the game folder the menu starts through LayeredFS, and sent to the card in a
+  reader, by FTP or to the menu's own receiver (an NSP or XCI needs your own console's `prod.keys`, which stays on your computer).
+- **Compress NUP**: a NUP file repacked as LZ4B, which the game loader reads a piece at a time. The format and the original
+  repacker are [hellmew](https://github.com/hellmew)'s work ([#69](https://github.com/Olmectron/nx2-flow/pull/69)): thank you!
 
 ## The two programs
 
@@ -132,7 +137,7 @@ makes one the first time a game is started, after asking:
 | a game card dump (`.xci`) | the same; a card of several games asks which one, and is kept |
 | a game folder | nothing: copied from a computer, or one of nx2-layered's (`/nx2/<name>/`), it is read where it is |
 
-A file of 4 GB or more in the folder needs an **exFAT** card. A game on the card twice (its folder and its file) is shown once;
+On a FAT32 card a `romfs.bin` of 4 GB or more is written as a folder of parts (kaiHEN 20261201 or later; not tried on a FAT32 card yet). A game on the card twice (its folder and its file) is shown once;
 starting it asks whether to delete the file, and Settings > **Check for duplicates** lists them all to delete at once.
 
 ### The title it runs in place of (the "donor")
@@ -151,9 +156,15 @@ knows the game as that title, so:
   the right kind, else another that can start now, the game itself last), *the title the menu is opened over*, *at random*, or
   one title. **May replace its own copy** says whether the game may run in place of its own installed copy (it then gets that
   copy's update, add-on content and saves).
-- **Saves.** The game saves into the donor's saves. Each time it starts, the donor's saves (every user's) are copied to the
+- **Saves on the card** (a row of the game's options and of the screen before its start; on by default. It needs the row *Service stand-in*, on by default too: set that one to Off for a game that closes with an error as it starts). The game reads and
+  writes its saves straight in its slot on the card, through the service stand-in module (`/nx2-flow/standin.nso`), and the
+  donor's saves on the console are never touched; nothing is swapped. It takes kaiHEN 20261201 or later with the modified HEN,
+  and isn't used for a 32-bit game. A card has no journal as the console's saves have: a game closed in the middle of a save
+  can leave it half written. Only the account's saves are served this way.
+- **Saves, the earlier way** (the row set to Off, for a game that has trouble saving, or when the above can't be used): the
+  game saves into the donor's saves. Each time it starts, the donor's saves (every user's) are copied to the
   card, and each user's is given the game's own from the card; the next time nx2-flow is opened, the game's are copied back to
-  its slot and the donor's own put back. The donor's saves are also kept once, the first time it is used, in
+  its slot and the donor's own put back. The saves are the same files either way, so the row can be changed at any time. The donor's saves are also kept once, the first time it is used, in
   `/nx2/.donor-saves/<title>/` (shared with nx2-layered). **Back up your saves before using this.** Don't play the donor as
   itself before opening nx2-flow again.
 - **Start settings.** Before a game starts through LayeredFS, a screen shows what the start will do: the donor, the slot of
