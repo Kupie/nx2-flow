@@ -61,6 +61,8 @@ struct UsbEntry {
 bool UsbOpen(std::string& why);
 /// The drive let go: HEN opens it itself to read a game's RomFS.
 void UsbClose();
+// The USB read form measured fastest when the drive was opened (4 KiB x 4 until then): for HEN, in nx2.ini.
+void UsbReadForm(unsigned& urb_size, unsigned& urbs);
 // True when a USB drive was put in or taken out since the last call (cheap: checked twice a second on the shelf). The
 // caller lets go (UsbClose) and lists the drive again.
 bool UsbChanged();

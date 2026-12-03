@@ -23,6 +23,8 @@ std::string g_why;
 std::FILE* g_log = nullptr;
 
 Result g_open_rc = 0;
+// The read form HEN is told to use: the fastest one measured (4 KiB x 4, the form known to work, until then).
+u32 g_urb = 0x1000, g_urbs = 4;
 
 Result OpenUsbHs(Service* out) {
     return g_open_rc = smGetService(out, "usb:hs");
@@ -38,6 +40,66 @@ void Log(const char* line) {
         std::fprintf(g_log, "%s\n", line);
         std::fflush(g_log);
     }
+}
+
+// MiB/s of 8 MiB read in pieces of 256 KiB from the partition's start, at the form set; -1 when a read failed.
+double Measure() {
+    const UsbmsInfo* info = usbms_info();
+    const u32 piece = 0x40000, blocks = piece / info->block_size;
+    std::vector<u8> buf(piece);
+    u32 lba = info->partition_lba;
+    const u64 start = armGetSystemTick();
+    for (u32 done = 0; done < (8u << 20); done += piece, lba += blocks) {
+        if (lba + blocks > info->block_count || usbms_read_blocks(lba, blocks, buf.data())) {
+            return -1;
+        }
+    }
+    const u64 ns = armTicksToNs(armGetSystemTick() - start);
+    return ns ? 8.0 * 1e9 / (double)ns : 0;
+}
+
+// Takes the drive with room for the largest form, measures the forms and keeps the fastest. 0: mounted.
+int AttachMeasured() {
+    static const u32 forms[][2] = {{0x1000, 4}, {0x4000, 4}, {0x10000, 4}};
+    g_urb = 0x1000, g_urbs = 4;
+    int attach = usbms_attach(0x10000, 4);
+    if (attach != 0 || usbms_mount()) {
+        return attach != 0 ? attach : -1;
+    }
+    char line[300];
+    int length = std::snprintf(line, sizeof line, "speed:");
+    double best = 0;
+    bool failed = false;
+    for (const auto& form : forms) {
+        if (usbms_set_transfer(form[0], form[1])) {
+            break;
+        }
+        const double mbs = Measure();
+        if (mbs < 0) {
+            length += std::snprintf(line + length, sizeof line - length, " %ux%uK failed (%s);", form[1], form[0] >> 10,
+                                    usbms_error());
+            failed = true;
+            break;
+        }
+        length += std::snprintf(line + length, sizeof line - length, " %ux%uK %.1f MB/s;", form[1], form[0] >> 10, mbs);
+        if (mbs > best * 1.05) {  // (a larger form only when it is really faster)
+            best = mbs, g_urb = form[0], g_urbs = form[1];
+        }
+    }
+    if (failed) {
+        // a failed transfer leaves the drive taking no more: again, at the form known to work
+        g_urb = 0x1000, g_urbs = 4;
+        usbms_close();
+        if (usbms_open(OpenUsbHs, Log, 3000) || (attach = usbms_attach(0x1000, 4)) != 0 || usbms_mount()) {
+            Log(line);
+            return attach != 0 ? attach : -1;
+        }
+    } else {
+        usbms_set_transfer(g_urb, g_urbs);
+    }
+    std::snprintf(line + length, sizeof line - length, " HEN is told %ux%uK", g_urbs, g_urb >> 10);
+    Log(line);
+    return 0;
 }
 
 struct Listing {
@@ -58,9 +120,9 @@ bool UsbOpen(std::string& why) {
         usbms_close();
         g_watching = false;
     }
-    // (4 KiB x 4 a read: the form known to work on Switch 2)
+    // (the forms of a read measured, the fastest kept: 4 KiB x 4 is the one known to work on Switch 2)
     int attach = 0;
-    if (usbms_open(OpenUsbHs, Log, 3000) || (attach = usbms_attach(0x1000, 4)) != 0 || usbms_mount()) {
+    if (usbms_open(OpenUsbHs, Log, 3000) || (attach = AttachMeasured()) != 0) {
         g_why = usbms_error();
         if (g_why.empty()) {
             g_why = "no USB drive answered";
@@ -89,6 +151,10 @@ bool UsbOpen(std::string& why) {
     Log(line);
     g_mounted = true;
     return true;
+}
+
+void UsbReadForm(unsigned& urb_size, unsigned& urbs) {
+    urb_size = g_urb, urbs = g_urbs;
 }
 
 void UsbClose() {

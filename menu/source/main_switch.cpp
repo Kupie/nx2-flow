@@ -462,6 +462,7 @@ int StartLayered(const LayeredStart& start, std::string& message) {
     static char msg[1400];
     lfs_usb_image = start.usb_image.empty() ? nullptr : start.usb_image.c_str();
     lfs_usb_urb = 0x1000, lfs_usb_urbs = 4;
+    Platform::UsbReadForm(lfs_usb_urb, lfs_usb_urbs);
     ProgressBegin("Putting the game in place, with its mods and saves");
     const int rc = lfs_launch(&g, msg, sizeof msg);
     ProgressEnd();
