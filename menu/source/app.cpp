@@ -461,6 +461,14 @@ void App::SetSource(bool usb) {
     if (!usb) {
         Platform::UsbClose();
     }
+    // (listing a drive can take a few seconds: said first, done the next frame)
+    Notice(usb ? "Reading the USB drive..." : "Reading the SD card...");
+    source_pending = true;
+}
+
+void App::FinishSource() {
+    source_pending = false;
+    const bool usb = source_usb;
     Rescan();
     if (usb && !usb_why.empty()) {
         Notice("USB drive: " + usb_why, true);
@@ -876,6 +884,10 @@ Request App::UpdateInner(const Input& in, float dt) {
         DoLayeredStart(); // (the frame that says "putting it in place" has been shown)
         return {};
     }
+    if (source_pending) {
+        FinishSource(); // (the frame that says "reading" has been shown)
+        return {};
+    }
     if (mode == Mode::Unpack && ask == Ask::None) {
         UpdateUnpack(in);
         return {};
@@ -899,8 +911,8 @@ Request App::UpdateInner(const Input& in, float dt) {
         usb_watch = 0.5f;
         if (Platform::UsbChanged()) {
             Platform::UsbClose();
-            Rescan();
-            Notice(usb_why.empty() ? "USB drive: " + Count(games.size(), "game", "games") : "USB drive: " + usb_why, !usb_why.empty());
+            Notice("Reading the USB drive...");
+            source_pending = true;
             return {};
         }
     }
@@ -2763,7 +2775,7 @@ std::vector<App::Row> App::SheetRows() {
     }
     const char* kind_rule = game->kind == 2   ? "A native game runs in place of a native title."
                             : game->kind == 3 ? "An enhanced edition (or a game for the earlier console with improvements for this one) runs in place of an enhanced edition, or of any 64-bit title of the earlier console."
-                            : game->kind == 4 ? "A 32-bit game runs in place of a 32-bit compatibility-mode title with the same address space."
+                            : game->kind == 4 ? "A 32-bit game runs in place of a title of the earlier console: a 32-bit one with the same address space first, else a 64-bit one whose main.npdm has been read (with kaiHEN 20261201 or later, made 32-bit). Never in place of a native title or an enhanced edition."
                                               : "A game run in the compatibility mode runs in place of another such title.";
     rows.push_back({"In place of", layered ? donor_said : "(through LayeredFS only)",
                     std::string{"The installed title the game runs in place of: its saves are swapped with the game's while it runs, and put "

@@ -485,6 +485,8 @@ private:
     bool donors_asked{};
     // A start through LayeredFS about to be made: on the frame after the one that says so.
     bool layered_pending{};
+    bool source_pending{}; // (the games to be listed again from the source chosen, once "Reading ..." has been shown)
+    void FinishSource();
     bool enlarge_pending{}; // The title's save is to be enlarged first (asked, in red).
     Platform::LayeredStart layered_start;
     // A game being unpacked: a copy of it as it was listed, and the folder made of it.
