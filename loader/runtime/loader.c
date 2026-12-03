@@ -284,7 +284,21 @@ void *nx2_plt_called(u32 i, u64 from) {
     // program from the start, as this was, such a game ended at that call (report, 2026-11-25).
     if (plt[i].target == (void *)unresolved) {
         void *v = nx2_symbol(plt[i].name);
-        if (!v && manual_lookup) v = (void *)((u64 (*)(const char *))manual_lookup)(plt[i].name);
+        if (!v && manual_lookup) {
+            // nn::ro's public lookup searches the modules loaded at run time. Its internal manual lookup also takes a
+            // RoModule pointer before the name, so calling that pointer with only a name leaves the SDK reading an
+            // unrelated second argument.
+            u32 (*ro_lookup)(u64 *, const char *) = (u32 (*)(u64 *, const char *))nx2_symbol("_ZN2nn2ro12LookupSymbolEPmPKc");
+            if (ro_lookup) {
+                u64 address = 0;
+                const u32 result = ro_lookup(&address, plt[i].name);
+                nx2_log("[load] nn::ro::LookupSymbol(%s): result %x, address %p, manual callback %p\n", plt[i].name,
+                        (u64)result, address, (u64)manual_lookup);
+                if (!result) v = (void *)address;
+            } else {
+                v = (void *)((u64 (*)(const char *))manual_lookup)(plt[i].name);  // older SDKs
+            }
+        }
         if (v) {
             nx2_log("[load] %s, which no module had at the start, is in a module loaded since: bound now" "\n", plt[i].name);
             plt[i].target = v;
