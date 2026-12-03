@@ -1630,14 +1630,20 @@ void App::AskUnpack(const Game& game) {
                   (romfs_parts ? " (Extraction says always)" : ", since this card (FAT32) takes no file of 4 GB or more") +
                   ": kaiHEN 20261201 or later reads them as one. Not tried on a FAT32 card yet."
             : std::string{};
-    const std::string what = card ? (unpack_games > 1 ? "game card's dump (it holds other games: it is kept)" : "game card's dump")
+    // (the same choice BeginUnpack's end makes: a dump of several games, or Extraction's "Keep the file")
+    const bool keep = (card && unpack_games > 1) || unpack_keep;
+    const std::string what = card ? "game card's dump"
                              : nsp ? (game.update.empty() ? "NSP file" : "NSP file and its update's")
                                    : "NUP file";
+    const std::string after =
+        keep ? (card && unpack_games > 1 ? what + " is kept (it holds other games)." : what + " is kept (Extraction says so).")
+             : what + " is deleted, to keep room" + (nsp ? "" : ", and with it the game's added content") +
+                   " (Extraction can say to keep it).";
     PutQuestion(Ask::Unpack, "Unpack it for LayeredFS?",
                 "Started through kaiHEN's LayeredFS, a game runs as on its own console, in place of a title installed on it. For that, "
                 "this game is unpacked once into a folder of its own: " + HumanSize(size) + ", a few minutes. When it is whole, the " +
-                    what + " is deleted, to keep room" + (nsp ? "" : ", and with it the game's added content") +
-                    ". Not unpacked, it starts with the game loader: its options can say so." + in_parts,
+                    after + (nsp ? std::string{} : std::string{" Not unpacked, it starts with the game loader: its options can say so."}) +
+                    in_parts,
                 "Unpack", "Back");
 }
 
@@ -2054,8 +2060,10 @@ void App::OpenFiles() {
         if (g.form == Game::Form::Nup || g.form == Game::Form::Nsp) {
             files_list.push_back({g, {}});
         }
+        // (a folder deleted since the games were read: its files are not unpacked any more)
+        const bool folder_there = g.dups.empty() || Exists(g.path);
         for (const Game& d : g.dups) {
-            files_list.push_back({d, g.path});
+            files_list.push_back({d, folder_there ? g.path : std::string{}});
         }
     }
     std::stable_sort(files_list.begin(), files_list.end(), [](const FileRow& a, const FileRow& b) {
@@ -2088,7 +2096,8 @@ void App::UpdateFiles(const Input& in) {
                 romfs_parts = !romfs_parts;
                 Extract::SetRomfsAlwaysInParts(romfs_parts);
             }
-            settings_changed = true;
+            // (written now: a menu closed with HOME never gets to Finish)
+            SaveSettings();
         }
         return;
     }
@@ -2759,6 +2768,11 @@ std::vector<App::Row> App::SheetRows() {
                            "/). Left/Right: another slot; A opens the slots, to make or copy one. An empty slot starts the game anew.";
             }
         }
+        if (preview.ok && preview.self) {
+            // (in place of itself neither is put in: lfs_run.c's move_in skips the stand-in for the game's own title)
+            standin_row.value = "Not used (in place of itself)";
+            sd_saves.value = "Not used (in place of itself)";
+        }
         only.insert(only.begin(), {standin_row, sd_saves});  // (first of all, as in the game's options)
         for (const Row& mod : mod_rows) {
             only.push_back(mod);
@@ -2783,9 +2797,13 @@ std::vector<App::Row> App::SheetRows() {
                           : "Starts the game in place of itself (its installed copy) with the slot above: the console's saves are copied "
                             "aside, the slot's put in their place, and it is started.";
         } else {
+            // (Saves on the card: the slot is read in place, the title's own saves stay; else they are swapped while it runs)
+            const bool saves_on_card = game_kind != 4 && standin_now && Value(game_cfg, "sdsaves") != "off";
             go.help = "Starts the game with these settings: its code and files are put in place of " + preview.name +
-                      (preview.random ? " (or another taken at random)" : "") + ", its saves (the slot above) in that title's, and the "
-                      "title is started.";
+                      (preview.random ? " (or another taken at random)" : "") +
+                      (saves_on_card ? ", its saves read and written in the slot above on the card (the title's own aren't touched), "
+                                       "and the title is started."
+                                     : ", its saves (the slot above) in that title's, and the title is started.");
         }
         only.push_back(std::move(go));
         return only;
