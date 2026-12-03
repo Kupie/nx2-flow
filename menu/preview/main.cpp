@@ -139,6 +139,7 @@ bool StartXci(const std::string&, std::string& error) {
     return false;
 }
 void CardDone() {}
+void SetRomfsAlwaysInParts(bool) {}
 void Cancel() {}
 void Clear() {}
 std::uint64_t FreeSpace(const std::string&) {
@@ -154,6 +155,7 @@ bool NupSize(const std::vector<Nup::Part>& parts, std::uint64_t& size, std::stri
 } // namespace Extract
 
 namespace Transfer {
+void SetCardKind(const std::string&) {}
 void Start(const Tuning& tuning) {
     g_transfer.running = g_transfer.listening = true;
     g_transfer.queue_size = tuning.queue;
@@ -392,6 +394,20 @@ int main(int argc, char** argv) {
     run.Shot("23-no-cover");
     run.Wait();
 
+    // the extraction screen: the NUP, NSP and game card files; an NSP in parts, its joining asked; back to the shelf
+    run.Act("extraction", 30);
+    run.Shot("23b-extraction");
+    run.Press(Key('D'), 2, 20);
+    run.Shot("23c-extraction-file");
+    for (int k = 0; k < 2; ++k) { // (down to the NSP in parts)
+        run.Press(Key('D'), 10);
+    }
+    run.Shot("23d-extraction-parts");
+    run.Press(Key('x'), 30);
+    run.Shot("23e-extraction-join-question");
+    run.Press(Key('b'), 30);
+    run.Press(Key('b'), 30);
+
     // the menu's own settings, and the folder picker
     run.Act("settings");
     run.Shot("24-settings");
@@ -493,7 +509,7 @@ int main(int argc, char** argv) {
     diag.out = argv[2];
     diag.app.Start();
     diag.Press({}, 120);
-    diag.Press(Key('R'), 60); // second game (has crash.txt and log.txt)
+    diag.Act("select:0400f00000001000", 60); // Lantern Harbor (has crash.txt and log.txt)
     diag.Act("options");
     diag.Shot("46-sheet-host-warning");
     diag.ToRow("View crash log", 10);
@@ -611,7 +627,7 @@ int main(int argc, char** argv) {
     scripts.app.Start();
     scripts.Press({}, 60);
     scripts.Press(Key('R'), 2, 90);
-    for (int k = 0; k < 24; ++k) {
+    for (int k = 0; k < 25; ++k) {
         char name[64];
         std::snprintf(name, sizeof name, "50-script-%02d", k);
         scripts.Press({}, 400);
@@ -637,7 +653,7 @@ int main(int argc, char** argv) {
     scripts.Shot("53-views");
     scripts.Press(Key('b'), 30);
     scripts.Press(Key('b'), 30);
-    for (const char* id : {"cartridges", "pixel-list", "super", "pastel", "cards", "details", "boxes", "channels", "glass"}) {
+    for (const char* id : {"cartridges", "pixel-list", "super", "pastel", "cards", "details", "boxes", "channels", "glass", "front"}) {
         scripts.app.UseStyleNamed(id);
         scripts.Press({}, 120);
         scripts.Shot((std::string{"54-"} + id).c_str());
