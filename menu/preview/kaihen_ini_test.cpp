@@ -69,7 +69,7 @@ int main() {
     Remove(dis);
 
     // A modern ini saying enabled = yes.
-    Write(ini, "[layeredfs]\nenabled = yes\n");
+    Write(ini, "[layeredfs]\nenabled = 1\n");
     {
         KaihenIni o = Read(ini, dis);
         Check(o.present == 1, "ini yes: present");
@@ -77,16 +77,16 @@ int main() {
         Check(o.from_ini == 1, "ini yes: from ini");
     }
 
-    // enabled = no turns it off.
-    Write(ini, "[layeredfs]\nenabled = no\n");
+    // enabled = 0 turns it off.
+    Write(ini, "[layeredfs]\nenabled = 0\n");
     {
         KaihenIni o = Read(ini, dis);
-        Check(o.enabled == 0, "ini no: off");
-        Check(o.from_ini == 1, "ini no: from ini");
+        Check(o.enabled == 0, "ini 0: off");
+        Check(o.from_ini == 1, "ini 0: from ini");
     }
 
-    // Case-insensitive key and value, spaces around, a comment after the value.
-    Write(ini, "; a comment line\n[LAYEREDFS]\n  Enabled   =  OFF   ; turned off here\n");
+    // Spaces around the key and the value, and a comment after the value.
+    Write(ini, "; a comment line\n[layeredfs]\n  enabled   =  0   ; turned off here\n");
     {
         KaihenIni o = Read(ini, dis);
         Check(o.present == 1, "spaced off: present");
@@ -97,7 +97,7 @@ int main() {
     Write(ini, "[modules]\nattach = 1\n[layeredfs]\nenabled = false\n");
     {
         KaihenIni o = Read(ini, dis);
-        Check(o.enabled == 0, "false under modules ignored, layeredfs false: off");
+        Check(o.enabled == 0, "attach under modules ignored, layeredfs false: off");
         Check(o.from_ini == 1, "from ini");
     }
 
@@ -117,10 +117,112 @@ int main() {
     }
 
     // A later [layeredfs] overrides an earlier one (last write wins).
-    Write(ini, "[layeredfs]\nenabled = yes\n[other]\nx = 1\n[layeredfs]\nenabled = no\n");
+    Write(ini, "[layeredfs]\nenabled = 1\n[other]\nx = 1\n[layeredfs]\nenabled = 0\n");
     {
         KaihenIni o = Read(ini, dis);
         Check(o.enabled == 0, "last section wins: off");
+    }
+
+    // kaiHEN's own layout (hen/README.md's example): [layeredfs] first, then the other sections. The key in the
+    // section it belongs to is still the answer: a section that follows must not make it look as if it wasn't there.
+    Write(ini, "[layeredfs]\nenabled = 0\n[modules]\nattach = 0\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 0, "enabled = 0 followed by [modules]: off");
+        Check(o.from_ini == 1, "enabled = 0 followed by [modules]: from ini");
+    }
+
+    // The same with a game's own section after it, and with a game section before it.
+    Write(ini, "[layeredfs]\nenabled = 0\n[game.0400486024dec000]\nattach = 1\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 0, "enabled = 0 followed by a game section: off");
+    }
+    Write(ini, "[game.0400486024dec000]\nattach = 1\n[layeredfs]\nenabled = 0\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 0, "a game section before enabled = 0: off");
+    }
+
+    // A key under another section never counts, whatever it is called.
+    Write(ini, "[modules]\nenabled = 0\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "enabled under [modules]: ignored, on");
+    }
+
+    // A key that isn't followed by '=' is no key at all (kaiHEN counts the line as malformed and keeps the default).
+    Write(ini, "[layeredfs]\nenabled\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "enabled with no value: on");
+    }
+
+    // kaiHEN's parser is case-sensitive for sections and keys (config.hpp): [LayeredFS] and Enabled are other names.
+    Write(ini, "[LayeredFS]\nenabled = 0\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "[LayeredFS] is another section: on");
+    }
+    Write(ini, "[layeredfs]\nEnabled = 0\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "Enabled is another key: on");
+    }
+
+    // kaiHEN reads a value as 1/true or 0/false only: anything else keeps the default (on).
+    Write(ini, "[layeredfs]\nenabled = no\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "enabled = no: not a value kaiHEN reads, on");
+    }
+    Write(ini, "[layeredfs]\nenabled = OFF\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "enabled = OFF: not a value kaiHEN reads, on");
+    }
+    Write(ini, "[layeredfs]\nenabled = true\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "enabled = true: on");
+    }
+
+    // A comment runs from a ';' that follows a space (kaiHEN: config.cpp's withoutComment). Without the space the
+    // ';' is part of the value, which then isn't one kaiHEN reads.
+    Write(ini, "[layeredfs]\nenabled = 0 ; mods off for now\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 0, "enabled = 0 ; comment: off");
+    }
+    Write(ini, "[layeredfs]\nenabled=0;off\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "enabled=0;off: the value is 0;off, on");
+    }
+
+    // The section's name is what is between the brackets, trimmed: "[ layeredfs ]" is [layeredfs], but
+    // "[layeredfs]x" is not a section at all.
+    Write(ini, "[ layeredfs ]\nenabled = 0\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 0, "[ layeredfs ]: off");
+    }
+    Write(ini, "[layeredfs]x\nenabled = 0\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 1, "[layeredfs]x is a malformed line: on");
+    }
+
+    // Windows line ends and no line end at all.
+    Write(ini, "[layeredfs]\r\nenabled = 0\r\n[modules]\r\nattach = 0\r\n");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 0, "CRLF lines: off");
+    }
+    Write(ini, "[layeredfs]\nenabled = 0");
+    {
+        KaihenIni o = Read(ini, dis);
+        Check(o.enabled == 0, "no line end at the end: off");
     }
 
     Remove(ini);
