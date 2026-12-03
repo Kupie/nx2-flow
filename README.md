@@ -48,16 +48,16 @@ By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an
 - **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder, and the source archive is deleted afterward (multi-game `.xci` files are kept). `.nup` files can be run directly without unpacking via the game loader (**Y → Start**), which also preserves `.nup` DLC.
 - **SD card saves:** By default, 64-bit games read and write saves directly in `/nx2-flow/<title-id>/` on your SD card via **Service stand-in**, leaving the donor game's saves untouched (if a game closes with an error on launch, set **Service stand-in** to *Off*). For 32-bit games, or when **Saves on the card** is set to *Off*, `nx2-flow` swaps saves with the donor and restores everything next time `nx2-flow` opens. Do not launch that donor game normally before reopening `nx2-flow`.
 - **Mods & patches:** Place layered files in `/nx2-flow/<title-id>/mods/`, toggleable mod packs in `/nx2-flow/<title-id>/modsets/<name>/`, and `<build-id>.ips` / `.ips32` patches in `/nx2-flow/<title-id>/exefs_patches/`.
-- **FAT32 cards:** LayeredFS needs **exFAT** if an unpacked `romfs.bin` is 4 GB or larger. On FAT32, split `.nup` files over 4 GB into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc., or send them via **Settings → Receive files from a computer** to split automatically) and start them with the game loader (**Y → Start**).
+- **FAT32 cards:** Archives over 4 GB (`.nup`, `.nsp`, `.xci`) can be split into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc., or sent via **Settings → Receive files from a computer** / the Companion App to split automatically). On FAT32, an unpacked `romfs.bin` of 4 GB or more is written as a folder of parts (requires kaiHEN `20261201+`; experimental).
 
 ---
 
 ## Features
 
-- **24 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Open **Settings → Style** and press **X** to export any built-in style to `/nx2-flow/styles/<id>-copy/`, edit `style.json` + `layout.js`, and press **Y** to reload.
+- **25 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Open **Settings → Style** and press **X** to export any built-in style to `/nx2-flow/styles/<id>-copy/`, edit `style.json` + `layout.js`, and press **Y** to reload, or install community styles from [`nx2-flow-styles`](https://github.com/Olmectron/nx2-flow-styles).
 - **Gamepad, touch & Joy-Con 2 mouse:** Navigate with standard controls, touch gestures, or slide a Joy-Con 2 as a pointer.
 - **Game card backup:** Dump your own physical game cards to `.xci` or directly to an unpacked LayeredFS folder.
-- **Desktop Companion App:** Optional Windows/macOS/Linux app to batch-download SteamGridDB covers/icons, manage styles and views, and transfer files over FTP or SD card.
+- **[Desktop Companion App](https://github.com/Olmectron/nx2-flow-companion/releases/latest):** Optional Windows/macOS/Linux app to batch-download SteamGridDB covers/icons, unpack games for LayeredFS, repack `.nup` files with LZ4B compression, install shared styles, and send files over SD card, FTP, or Wi-Fi.
 
 ---
 

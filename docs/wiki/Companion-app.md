@@ -10,10 +10,14 @@
 | **Linux** | [**AppImage**](https://github.com/Olmectron/nx2-flow-companion/releases/latest/download/nx2-flow-companion-linux-x86_64.AppImage) | Make it executable (`chmod +x`), then double-click it. |
 | **Linux**, as a folder | [**.tar.gz**](https://github.com/Olmectron/nx2-flow-companion/releases/latest/download/nx2-flow-companion-linux-x86_64.tar.gz) | Unpack it and run `nx2-flow-companion`. |
 
+**To try: [0.5.0, a pre-release](https://github.com/Olmectron/nx2-flow-companion/releases/tag/v0.5.0)**: [Send a game](#send-a-game-050-pre-release), files
+in parts for a FAT32 card, the card's type found by itself, and `prod.keys` sent to the console. Parts of it need a nx2-flow newer
+than 0.6.4.
+
 The companion is a program for your computer (Windows, macOS, Linux) that gets the SD card ready for nx2-flow: the games'
 pictures, styles, views and settings, and games unpacked for LayeredFS. It works with the card in a reader or over the local
 network; the console needs no internet connection. Its source is at
-[nx2-flow-companion](https://github.com/Olmectron/nx2-flow-companion). This page is about version 0.4.0.
+[nx2-flow-companion](https://github.com/Olmectron/nx2-flow-companion). This page is about version 0.4.1, and 0.5.0 (a pre-release) where it says so.
 
 ![The styles page](images/companion-styles.png)
 
@@ -26,6 +30,7 @@ network; the console needs no internet connection. Its source is at
 | [Views](#views-and-folders) | Edits the menu's views and folders, and the folders' pictures. |
 | [Menu settings](#menu-settings) | Edits the menu's settings. |
 | [Transfers](#transfers) | What is being sent, with its progress. |
+| [Send a game](#send-a-game-050-pre-release) | Puts a NUP, NSP, XCI or game folder in the games folder, ready to play (0.5.0). |
 | [Unpack (LayeredFS)](#unpack-layeredfs) | Makes a NUP, NSP or XCI into a game folder for LayeredFS. |
 | [Compress NUP](#compress-nup) | Repacks a NUP file as LZ4B. |
 
@@ -121,6 +126,31 @@ music, the games folder and how games start. Keys the companion doesn't know are
 Pictures and styles go to the card through a queue with its progress, on the **Transfers** page; a failed file can be sent
 again. Games from Unpack show their progress on that page instead.
 
+## Send a game (0.5.0, pre-release)
+
+Puts a game in the menu's games folder as it is, ready to be listed: a NUP, NSP or XCI file (whole, or its parts together, which
+are joined), or a game folder already unpacked for LayeredFS. It goes to the same places as [Unpack](#unpack-layeredfs): SD card,
+FTP, nx2-flow's Transfer screen or a folder. Nothing on the card is written over, and a send that is stopped or fails leaves
+nothing behind.
+
+- **In parts for a FAT32 card.** A FAT32 card takes no file of 4 GB or more, so such a file goes in parts of 4,294,901,760 bytes:
+  `Game.nup.001`, `Game.nsp.001`, `Game.xci.001`... A game folder's `romfs.bin` goes as a folder of parts, `romfs.bin/00`, `01`...,
+  which kaiHEN reads as one file (Unpack does the same). **As the card needs** cuts them only on a FAT32 card; **Always in parts**
+  and **Whole** are there too.
+- **The card's type** is found by itself: the computer says it of a card put in it; for the console's card, nx2-flow's Transfer
+  screen says it, and over FTP the companion reads `/nx2-flow/cache/card.txt`, which the menu writes each time it starts. Where
+  nothing says it, you are asked when it matters.
+- **An NSP or XCI** is unpacked by the menu on the console, which needs your console's keys at `/switch/prod.keys`: the page
+  offers to send them there (see [your keys](#your-keys)).
+
+Needs a nx2-flow newer than 0.6.4: the card's type from the console, NSP and XCI files in parts, and game folders whose
+`romfs.bin` is in parts. NUP files in parts are read by 0.6.4 already.
+
+> [!NOTE]
+> On a console, `romfs.bin` in two and three parts was read by kaiHEN and the game ran; a NUP in three parts was read by the game
+> loader; NSP and XCI parts were read by the coming nx2-flow. Not tried yet: a real FAT32 card, and games sent to the console by
+> the companion itself.
+
 ## Unpack (LayeredFS)
 
 ![Unpack a game for LayeredFS](images/companion-unpack.png)
@@ -144,14 +174,18 @@ that the console doesn't have to. It is **for LayeredFS only**: the game loader 
 4. Press **Unpack**. The game is sent as it is unpacked, so it takes no room on the computer. **Stop** deletes what was sent.
 
 - The file you give is never changed or deleted (the menu deletes its own once it is unpacked). Added content isn't put in.
-- Files of 4 GB or more need an **exFAT** card.
+- Files of 4 GB or more need an **exFAT** card in 0.4.1. From 0.5.0, a `romfs.bin` that large goes in parts on a FAT32 card.
 - A game folder that is already there is never written over: the new one gets the title id after its name.
 - A NUP file's contents are checked against the SHA-256 sums it has.
 - Not read, as in the menu: sparse RomFS, NCA2, and tickets tied to one console.
 
+### Your keys
+
 > [!IMPORTANT]
-> Your keys stay on your computer: `prod.keys` is read where it is, only its place is remembered, and it is never copied, sent
-> or shown. Use only your own console's keys and games you own, and never share keys.
+> `prod.keys` is read where it is, only its place is remembered, and it is never shown. It is sent nowhere, except, from 0.5.0,
+> to your own card or console when you press **Send** beside it: it goes in `/switch/prod.keys`, where nx2-flow reads it to
+> unpack an NSP, an XCI or a game card. Other keys there are replaced only if you say so. Use only your own console's keys and
+> games you own, and never share keys.
 
 > [!NOTE]
 > New in 0.4.0. It was checked against nx2-layered's tools, with real NUP files and with NSP and XCI files made for the tests;
