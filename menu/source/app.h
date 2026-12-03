@@ -289,6 +289,7 @@ private:
     // drive couldn't be read, the last time it was looked at.
     bool source_usb{};
     std::string usb_why;
+    float usb_watch{}; // (seconds to the next look for a drive put in or taken out)
     std::vector<Game> ScanUsbGames();
     void SetSource(bool usb);
     int style{};                 // (its index in styles)

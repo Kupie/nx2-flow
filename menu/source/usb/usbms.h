@@ -41,7 +41,8 @@ typedef struct {
     u64 commands;
 } UsbmsInfo;
 
-/* Opens usb:hs and waits up to wait_ms for a drive to be offered. Zero, or
+/* Opens usb:hs and waits up to wait_ms for a drive to be offered (at least
+ * 2 s; 0: no wait, to watch for one with usbms_changed). Zero, or
  * -1. log may be NULL. One usb:hs session per process: a failed open
  * is not retried (one closed by usbms_close may be opened again). */
 int usbms_open(UsbmsOpenService open_service, UsbmsLog log, u32 wait_ms);
@@ -53,6 +54,12 @@ int usbms_open(UsbmsOpenService open_service, UsbmsLog log, u32 wait_ms);
  * choose the largest form this attach may use (usbms_set_transfer can then
  * only shrink it). Then INQUIRY, TEST UNIT READY and READ CAPACITY. */
 int usbms_attach(u32 urb_size, u32 urbs);
+/* -2 from usbms_attach: no drive is offered. */
+#define USBMS_NO_DRIVE (-2)
+
+/* 1 when usb:hs said a drive was offered or let go since the last call
+ * (or since usbms_open): a drive put in or taken out. Never waits. */
+int usbms_changed(void);
 
 /* Changes the READ(10) form within what usbms_attach bound. -1 when larger. */
 int usbms_set_transfer(u32 urb_size, u32 urbs);

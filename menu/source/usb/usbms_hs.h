@@ -23,7 +23,7 @@ void hs_logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 
 /* The session and its client object; waits up to wait_ms for a drive. */
 int hs_open(UsbmsOpenService open_service, u32 wait_ms);
-/* Takes the offered drive's interface; the IN buffer holds in_data bytes of
+/* Takes the offered drive's interface (-2: none is offered); the IN buffer holds in_data bytes of
  * data then a page for the CSW. */
 int hs_attach(u32 in_data, HsDrive* drive);
 /* Sends size bytes (at most a page) on the OUT endpoint. */
@@ -36,3 +36,5 @@ int hs_receive_csw(u8* csw);
 const u8* hs_in_data(void);
 void hs_detach(void);
 void hs_close(void);
+/* 1 when the state event fired since the last look (never waits). */
+int hs_changed(void);

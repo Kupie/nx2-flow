@@ -60,6 +60,9 @@ struct UsbEntry {
 bool UsbOpen(std::string& why);
 /// The drive let go: HEN opens it itself to read a game's RomFS.
 void UsbClose();
+// True when a USB drive was put in or taken out since the last call (cheap: checked twice a second on the shelf). The
+// caller lets go (UsbClose) and lists the drive again.
+bool UsbChanged();
 /// What a folder of the drive holds ("/" its root); empty when it isn't there.
 std::vector<UsbEntry> UsbList(const std::string& path);
 /// The size of an image of the drive, one file or a folder of parts 00, 01, ...; 0 when it isn't there.

@@ -164,8 +164,10 @@ int usbms_attach(u32 urb_size, u32 urbs) {
     HsDrive d;
     memset(&g_info, 0, sizeof(g_info));
     g_bound_data = urb_size * urbs;
-    if (hs_attach(g_bound_data, &d)) {
-        fail("no USB drive (or it could not be taken)");
+    const int hs = hs_attach(g_bound_data, &d);
+    if (hs) {
+        fail(hs == -2 ? "no USB drive" : "the USB drive could not be taken");
+        if (hs == -2) result = USBMS_NO_DRIVE;
         goto out;
     }
     g_info.vid = d.vid, g_info.pid = d.pid, g_info.speed = d.speed;
@@ -309,6 +311,13 @@ void usbms_close(void) {
     g_mounted = false, g_ready = false;
     hs_close();
     mutexUnlock(&g_lock);
+}
+
+int usbms_changed(void) {
+    mutexLock(&g_lock);
+    const int rc = hs_changed();
+    mutexUnlock(&g_lock);
+    return rc;
 }
 
 const UsbmsInfo* usbms_info(void) { return &g_info; }

@@ -159,6 +159,8 @@ reads the game's files from the drive while it runs. With another kaiHEN the gam
 - Each gets a small folder on the card, `/nx2-flow/usb/<its folder's name>/`: its name and icon, and its code (`exefs/`,
   copied from the drive the first time it starts). Its RomFS is read from the drive.
 - A game starts through LayeredFS as any other: the title's `nx2.ini` names the image as `usb:/<path on the drive>`.
+- A drive put in, taken out or swapped while the shelf lists the drive is noticed in about half a second, and the
+  shelf lists it again. It is only read, so it needs no safe removal.
 - Leave the drive in while a game from it runs. Taken out, the game stops with an error; the drive and the console are
   fine, and the drive is read again after a restart.
 - Reads go at about 14 MB/s with the console's USB 2.0 reads of 4 KiB (a card reader, 2026-12-03).

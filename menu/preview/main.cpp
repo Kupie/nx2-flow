@@ -114,6 +114,9 @@ bool UsbOpen(std::string& why) {
     return false;
 }
 void UsbClose() {}
+bool UsbChanged() {
+    return false;
+}
 std::vector<UsbEntry> UsbList(const std::string&) {
     return {};
 }

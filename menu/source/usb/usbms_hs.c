@@ -137,7 +137,7 @@ int hs_open(UsbmsOpenService open_service, u32 wait_ms) {
     hs_logf("usb:hs state event rc=0x%x handle=0x%x", rc, g_state);
     if (g_state != INVALID_HANDLE) {
         u64 wait = (u64)wait_ms * 1000000ull;
-        if (wait < WAIT_STATE_NS) wait = WAIT_STATE_NS;
+        if (wait_ms && wait < WAIT_STATE_NS) wait = WAIT_STATE_NS;
         if (R_SUCCEEDED(svcWaitSynchronizationSingle(g_state, wait)))
             svcResetSignal(g_state);
     }
@@ -287,9 +287,9 @@ int hs_attach(u32 in_data, HsDrive* drive) {
         .buffer_attrs = {SfBufferAttr_Out | SfBufferAttr_HipcPointer |
                          SfBufferAttr_FixedSize},
         .buffers = {{g_profile, sizeof(g_profile)}});
-    if (R_FAILED(rc)) {
+    if (R_FAILED(rc) || !rd32(g_profile)) {
         hs_logf("usb:hs no drive (query rc=0x%x)", rc);
-        return -1;
+        return -2;
     }
     if (!parse_profile(drive)) {
         hs_logf("usb:hs the offered interface is not one bulk-only drive");
@@ -369,6 +369,13 @@ void hs_detach(void) {
     ep_release(&g_in);
     if (serviceIsActive(&g_iface)) serviceClose(&g_iface);
     g_attached = false;
+}
+
+int hs_changed(void) {
+    if (!g_open || g_state == INVALID_HANDLE) return 0;
+    if (R_FAILED(svcWaitSynchronizationSingle(g_state, 0))) return 0;
+    svcResetSignal(g_state);
+    return 1;
 }
 
 void hs_close(void) {

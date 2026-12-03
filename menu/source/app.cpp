@@ -895,6 +895,15 @@ Request App::UpdateInner(const Input& in, float dt) {
         }
         return UpdateAsk(in);
     }
+    if (source_usb && mode == Mode::Shelf && (usb_watch -= dt) <= 0.0f) {
+        usb_watch = 0.5f;
+        if (Platform::UsbChanged()) {
+            Platform::UsbClose();
+            Rescan();
+            Notice(usb_why.empty() ? "USB drive: " + Count(games.size(), "game", "games") : "USB drive: " + usb_why, !usb_why.empty());
+            return {};
+        }
+    }
     switch (mode) {
     case Mode::Shelf:
         return UpdateShelf(in);
