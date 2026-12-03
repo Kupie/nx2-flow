@@ -380,6 +380,7 @@ int hs_changed(void) {
 
 void hs_close(void) {
     hs_detach();
+    g_open_tried = false;  /* (an open that failed may be tried again after a close) */
     if (!g_open) return;
     if (g_state != INVALID_HANDLE) svcCloseHandle(g_state);
     g_state = INVALID_HANDLE;
