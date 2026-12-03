@@ -32,7 +32,8 @@ has LayeredFS. With an older kaiHEN, only NUP files start, with the game loader.
 
 NSP and XCI files are opened with your own console's keys. Dump them yourself (for example with Lockpick_RCM) and put them
 at `/switch/prod.keys`. The menu reads them on the console only. The [companion program](Companion-app)'s Unpack page can
-also use your own copy on the PC; it never copies or sends it.
+also use your own copy on the PC, and can send it to your own card or console (into `/switch/prod.keys`) when you press
+**Send**; it never sends it anywhere else.
 
 ### Why is my NUP (or NSP, XCI) file gone?
 

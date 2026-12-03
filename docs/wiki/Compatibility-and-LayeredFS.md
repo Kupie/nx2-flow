@@ -195,7 +195,7 @@ size and the free room, and unpacks it:
 
 - **NSP and XCI files need your console's own keys**, as `/switch/prod.keys`. The menu reads them on the console, and they never
   leave it. Without them the menu says so and does nothing. (The [companion program](Companion-app) can also unpack on the
-  PC with your own copy of the keys there; it never copies or sends them.)
+  PC with your own copy of the keys there; it sends them only to your own card or console, when you press **Send**.)
 - The folder is built under a hidden name and renamed only when it is whole. The original file is deleted only after that, so
   the room for both is needed. B stops unpacking: what was made is deleted and the file stays.
 - On a FAT32 card, a game whose files make 4 GB or more is unpacked with `romfs.bin` in parts (the question before unpacking
@@ -307,7 +307,8 @@ Logs: `/nx2-flow/<title id>/layered-log.txt` (LayeredFS start), `log.txt` and `c
 - **Don't turn the console off, put it to sleep, or take the card out** while the menu is copying saves, putting things back,
   unpacking, or enlarging a save. Enlarging can't be undone.
 - **Keys stay yours.** The menu reads `/switch/prod.keys` on the console; the companion program reads your own copy on the
-  PC, and neither copies or sends it. Never share it, and never put it in a report,
+  PC. The companion sends it only to your own card or console (into `/switch/prod.keys`), and only when you press **Send**;
+  neither sends it anywhere else. Never share it, and never put it in a report,
   an issue or a pull request.
 - **Only for games you own.** Use dumps you made yourself, of games you own. No game, key or console file is part of this
   project.
