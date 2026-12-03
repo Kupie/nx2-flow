@@ -22,6 +22,7 @@ The settings are kept in `/nx2-flow/menu.cfg`.
 | Row | Choices | What it does |
 |---|---|---|
 | Games folder | A folder of the card | Where the games are. **A** opens the folder picker (below). Default: `/nx2-flow/games`. |
+| Games from | SD card, USB drive | Where the games listed are, never both at once. **USB drive** (experimental) lists the game folders of a USB drive (below). Styles can show a button for it (the `source` action; the Channels style has one, showing `SD` or `USB`). |
 | Start games | Through LayeredFS, With the game loader | How NUP files start. Game folders, NSP and XCI files always start through LayeredFS. A game's options can say otherwise for one game. The help says whether this kaiHEN has LayeredFS. |
 | Whole RomFS | On, Off | On (default): writes a mark that a fork of kaiHEN reads, to serve the game's `romfs.bin` as its whole RomFS. A large game (many thousands of files) can then start. Stock kaiHEN ignores it. A game's options can say otherwise for one game. |
 | Style | The styles | Left and right: the next style (L and R on the shelf do the same). **A** opens the list of styles. See [Styles](Styles). |
@@ -144,3 +145,21 @@ The menu also writes `/nx2-flow/cache/card.txt` (`fs=exfat` or `fat32`, `size=`,
 and the receiver's PING says ` fs=exfat` or ` fs=fat32` after its version.
 
 `docs/layout.md` in the repository lists every key.
+
+## Games from a USB drive (experimental)
+
+With **Games from: USB drive**, the shelf lists the game folders of a USB drive plugged into the console instead of the
+card's games. It needs the **USB build of the nx2 fork's kaiHEN** (branch `nx2-usb-romfs` of Olmectron/kaihen): HEN itself
+reads the game's files from the drive while it runs. With another kaiHEN the games are listed, but don't start.
+
+- The drive: FAT32 or exFAT, its first partition. It is only read: nothing is ever written to it.
+- A game folder on it: `exefs/` and `romfs.bin`, the same as a game folder unpacked on the card. On a FAT32 drive
+  `romfs.bin` can be a folder of parts `00`, `01`, ... (each under 4 GB). `info.txt`, `control.nacp` and `icon.jpg` beside
+  them give its name and icon. They are looked for at the drive's root and a few folders down.
+- Each gets a small folder on the card, `/nx2-flow/usb/<its folder's name>/`: its name and icon, and its code (`exefs/`,
+  copied from the drive the first time it starts). Its RomFS is read from the drive.
+- A game starts through LayeredFS as any other: the title's `nx2.ini` names the image as `usb:/<path on the drive>`.
+- Leave the drive in while a game from it runs. Taken out, the game stops with an error; the drive and the console are
+  fine, and the drive is read again after a restart.
+- Reads go at about 14 MB/s with the console's USB 2.0 reads of 4 KiB (a card reader, 2026-12-03).
+

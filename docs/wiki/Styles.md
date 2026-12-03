@@ -303,6 +303,7 @@ Placeholders filled in every frame:
 | `{count}` | how many items the view shows |
 | `{index}` | the selected item's number, from 1 |
 | `{style}` | the style's name |
+| `{source}` | where the games listed are: `SD` or `USB` (Settings > Games from) |
 | `{title}`, `{publisher}` | the selected game's name and publisher |
 | `{version}` | `Version 1.2.0` |
 | `{size}` | its file size, `3.2 GB` |
@@ -361,6 +362,7 @@ The actions:
 | `views` | V | the next view | yes | yes | yes |
 | `dump` | D | back up a game card | yes | yes | yes |
 | `extraction` | | the extraction screen: unpack, cut in parts, join, delete game files | yes | yes | yes |
+| `source` | | the games of the SD card, or of a USB drive (experimental): Settings > Games from, switched | yes | yes | yes |
 | `page_prev`, `page_next` | ZL / ZR on the games | a page back or on: in an arranged style a page, elsewhere a jump of several games, as ZL / ZR | | | yes |
 | `prev`, `next` | | one game back or on (in an arranged style: a page, as `page_prev` / `page_next`) | | | yes |
 

@@ -410,12 +410,61 @@ static LfsGame GameOf(const LayeredStart& start) {
     return g;
 }
 
+// (a game on a USB drive: its code copied from the drive into its folder on the card when it isn't there yet, and the drive let
+// go before the start, as HEN opens it itself for the game's RomFS. -1 with `message` when that can't be done)
+static int UsbReady(const LayeredStart& start, std::string& message) {
+    if (!HenReadsUsb()) {
+        message = "This game is on a USB drive, and the kaiHEN on the card can't read a game's files from one: that needs the "
+                  "USB build of the nx2 fork's kaiHEN. Nothing was moved.";
+        return -1;
+    }
+    std::string home = start.home;
+    if (home.rfind("sdmc:", 0) == 0) {
+        home.erase(0, 5);  // (a path of the card)
+    }
+    if (!Flow::Exists(home + "/exefs/main") && start.usb_code.empty()) {
+        message = "The game's code isn't on the USB drive (exefs/ beside its romfs.bin) or in " + home + "/exefs. Nothing was moved.";
+        return -1;
+    }
+    if (!Flow::Exists(home + "/exefs/main")) {
+        std::string why;
+        if (!UsbOpen(why)) {
+            message = "The game's code is on the USB drive, which can't be read now: " + why + ". Nothing was moved.";
+            return -1;
+        }
+        ProgressBegin("Copying the game's code from the USB drive");
+        Flow::MakeFolders(home + "/exefs.usb");
+        bool ok = true;
+        for (const UsbEntry& e : UsbList(start.usb_code)) {
+            if (!e.folder && ok) {
+                ok = UsbCopy(start.usb_code + "/" + e.name, home + "/exefs.usb/" + e.name, why);
+            }
+        }
+        ProgressEnd();
+        Flow::RemoveFolder(home + "/exefs");  // (what a scan copied: main.npdm alone)
+        if (!ok || !Flow::Exists(home + "/exefs.usb/main") ||
+            std::rename(Flow::OnCard(home + "/exefs.usb").c_str(), Flow::OnCard(home + "/exefs").c_str()) != 0) {
+            message = "The game's code couldn't be copied from the USB drive: " + (why.empty() ? "its exefs/ has no main" : why) +
+                      ". Nothing was moved.";
+            return -1;
+        }
+    }
+    UsbClose();
+    return 0;
+}
+
 int StartLayered(const LayeredStart& start, std::string& message) {
+    if (!start.usb_image.empty() && UsbReady(start, message) != 0) {
+        return -1;
+    }
     const LfsGame g = GameOf(start);
     static char msg[1400];
+    lfs_usb_image = start.usb_image.empty() ? nullptr : start.usb_image.c_str();
+    lfs_usb_urb = 0x1000, lfs_usb_urbs = 4;
     ProgressBegin("Putting the game in place, with its mods and saves");
     const int rc = lfs_launch(&g, msg, sizeof msg);
     ProgressEnd();
+    lfs_usb_image = nullptr;
     message = msg;
     return rc;
 }

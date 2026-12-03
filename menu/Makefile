@@ -19,7 +19,7 @@ endif
 TARGET   := nx2-flow
 VERSION  := 0.6.5
 OUT      := out
-SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style sound parts
+SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style sound parts usb_switch
 # The rules for a NUP file kept in parts are the game loader's own header: one place for both.
 PARTS    := ../loader/runtime
 HEADERS  := $(wildcard source/*.h) $(PARTS)/nupparts.h $(PARTS)/nup_title.h $(PARTS)/lz4b.h
@@ -47,8 +47,10 @@ CFLAGS   := -g -O2 -Wall -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDES) -std
 # The styles' JavaScript (style/): QuickJS-ng, MIT (third_party/quickjs, its LICENSE).
 QJS      := third_party/quickjs
 QJS_C    := quickjs libregexp libunicode dtoa
-OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o) $(OUT)/lfs_run.o $(foreach z,$(ZSTD_C),$(OUT)/zstd/$(z).o) $(foreach q,$(QJS_C),$(OUT)/qjs/$(q).o)
-HEADERS  += $(wildcard source/lfs/*.h)
+# A USB drive (experimental): usb/, its reader, with FatFs (BSD-style, usb/fatfs/LICENSE.txt), read-only.
+USB_C    := usbms usbms_hs fatfs/ff fatfs/ffunicode
+OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o) $(OUT)/lfs_run.o $(foreach u,$(USB_C),$(OUT)/usb/$(u).o) $(foreach z,$(ZSTD_C),$(OUT)/zstd/$(z).o) $(foreach q,$(QJS_C),$(OUT)/qjs/$(q).o)
+HEADERS  += $(wildcard source/lfs/*.h) $(wildcard source/usb/*.h)
 .DEFAULT_GOAL := all
 
 $(OUT)/extract.o: CXXFLAGS += -I$(ZSTD)
@@ -61,6 +63,14 @@ source/styles_builtin.h: tools/embed_styles.py $(wildcard styles/*/*)
 
 $(OUT)/lfs_run.o: source/lfs/lfs_run.c $(wildcard source/lfs/*.h) | $(OUT)
 	$(CC) $(CFLAGS) -Wno-format-truncation -c $< -o $@
+
+$(OUT)/usb/fatfs/%.o: source/usb/fatfs/%.c source/usb/ffconf.h
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Isource/usb -w -c $< -o $@
+
+$(OUT)/usb/%.o: source/usb/%.c $(wildcard source/usb/*.h)
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Isource/usb -Wextra -c $< -o $@
 
 $(OUT)/qjs/%.o: $(QJS)/%.c
 	mkdir -p $(dir $@)

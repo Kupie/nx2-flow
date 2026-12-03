@@ -108,6 +108,25 @@ std::vector<std::pair<std::string, std::string>> Users() {
 void EndNow() {
     std::exit(0);
 }
+// (no USB drive on a PC)
+bool UsbOpen(std::string& why) {
+    why = "no USB drive on a PC";
+    return false;
+}
+void UsbClose() {}
+std::vector<UsbEntry> UsbList(const std::string&) {
+    return {};
+}
+std::uint64_t UsbImageSize(const std::string&) {
+    return 0;
+}
+bool UsbCopy(const std::string&, const std::string&, std::string& why) {
+    why = "no USB drive on a PC";
+    return false;
+}
+bool HenReadsUsb() {
+    return true;
+}
 std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int, int, std::uint64_t, bool) {
     return {{0x0400F00000001000ull, "A native title"}};
 }

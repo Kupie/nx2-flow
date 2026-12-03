@@ -145,7 +145,7 @@ static std::vector<std::string> mods_checked(const std::string& said) {
 }
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom, kAdvancedLearn };
-enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups, kSetFiles,
+enum SettingRow { kSetFolder, kSetSource, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups, kSetFiles,
                   kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels, kSetProgress };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
@@ -356,6 +356,7 @@ void App::LoadSettings() {
         list = comma == std::string::npos ? std::string{} : list.substr(comma + 1);
     }
     start_layered = Value(cfg, "start") != "loader";
+    source_usb = Value(cfg, "source") == "usb";
     whole_romfs = Value(cfg, "whole") != "off";
     renderer = Value(cfg, "renderer");
     if (renderer != "gpu" && renderer != "software") {
@@ -389,6 +390,7 @@ void App::SaveSettings() {
     Settings cfg = ReadSettings(kMenuCfg); // (a key this version doesn't know is kept)
     cfg["games"] = games_folder;
     cfg["start"] = start_layered ? "layered" : "loader";
+    cfg["source"] = source_usb ? "usb" : "sd";
     cfg["whole"] = whole_romfs ? "on" : "off";
     cfg["renderer"] = renderer;
     cfg["fps"] = show_fps ? "on" : "off";
@@ -431,7 +433,7 @@ void App::Finish() {
 
 void App::Rescan() {
     const std::string keep = Selected() ? Selected()->path : std::string{};
-    library = ScanGames(games_folder);
+    library = source_usb ? ScanUsbGames() : ScanGames(games_folder);
     for (Game& game : library) {
         if (!game.id.empty()) {
             game.slot = Value(ReadSettings(game.Folder() + "/game.cfg"), "save");
@@ -445,6 +447,106 @@ void App::Rescan() {
         LoadViews();
     }
     BuildView(keep);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Games on a USB drive (Settings > Games from)
+
+void App::SetSource(bool usb) {
+    if (usb == source_usb) {
+        return;
+    }
+    source_usb = usb;
+    settings_changed = true;
+    if (!usb) {
+        Platform::UsbClose();
+    }
+    Rescan();
+    if (usb && !usb_why.empty()) {
+        Notice("USB drive: " + usb_why, true);
+    } else {
+        Notice(std::string{"Games from "} + (usb ? "the USB drive: " : "the SD card: ") + Count(games.size(), "game", "games"));
+    }
+}
+
+std::vector<Game> App::ScanUsbGames() {
+    std::vector<Game> out;
+    usb_why.clear();
+    if (!Platform::UsbOpen(usb_why)) {
+        return out;
+    }
+    // the game folders: a romfs.bin (a file, or a folder of parts), with its exefs/ beside it or in its folder on the card (copied
+    // there by hand), at the drive's root and a few folders down
+    std::vector<std::pair<std::string, int>> todo{{"", 0}};
+    std::vector<std::pair<std::string, bool>> found;  // (the folder, and whether its exefs/ is there)
+    while (!todo.empty() && found.size() < 300) {
+        const auto [dir, depth] = todo.back();
+        todo.pop_back();
+        const std::vector<Platform::UsbEntry> list = Platform::UsbList(dir.empty() ? "/" : dir);
+        bool exefs = false, romfs = false;
+        for (const Platform::UsbEntry& e : list) {
+            exefs = exefs || (e.folder && e.name == "exefs");
+            romfs = romfs || e.name == "romfs.bin";
+        }
+        if (romfs && !dir.empty()) {
+            found.push_back({dir, exefs});
+            continue;
+        }
+        if (depth < 4) {
+            for (const Platform::UsbEntry& e : list) {
+                if (e.folder && !e.name.empty() && e.name[0] != '.' && e.name != "System Volume Information") {
+                    todo.push_back({dir + "/" + e.name, depth + 1});
+                }
+            }
+        }
+    }
+    std::set<std::string> names;
+    for (const auto& [dir, code_there] : found) {
+        // its folder on the card: the drive's folder's name (another of the same name gets the one above it too)
+        std::string name = FolderNameFor(dir.substr(dir.rfind('/') + 1), "game");
+        if (names.count(name)) {
+            const std::size_t up = dir.rfind('/', dir.rfind('/') - 1);
+            name = FolderNameFor(dir.substr(up + 1, dir.rfind('/') - up - 1) + " - " + name, "game");
+        }
+        names.insert(name);
+        const std::string home = std::string{kUsbGames} + "/" + name;
+        MakeFolders(home + "/exefs");
+        // what the shelf shows of it, copied once: its program's header (its id and kind), its name, its icon
+        std::string why;
+        for (const char* file : {"/exefs/main.npdm", "/info.txt", "/control.nacp", "/icon.jpg", "/icon.png"}) {
+            const std::string at = dir + file;
+            const std::string folder = at.substr(0, at.rfind('/'));
+            bool there = false;
+            std::uint64_t size = 0;
+            for (const Platform::UsbEntry& e : Platform::UsbList(folder)) {
+                if (!e.folder && "/" + e.name == at.substr(at.rfind('/'))) {
+                    there = true, size = e.size;
+                }
+            }
+            struct stat st;
+            const bool have = stat(OnCard(home + file).c_str(), &st) == 0 && static_cast<std::uint64_t>(st.st_size) == size;
+            if (there && !have) {
+                Platform::UsbCopy(at, home + file, why);
+            }
+        }
+        Game game = FolderGame(home);
+        game.usb_image = "usb:" + dir + "/romfs.bin";
+        game.usb_code = code_there ? dir + "/exefs" : std::string{};
+        game.size = Platform::UsbImageSize(dir + "/romfs.bin");
+        game.note = "On the USB drive (" + dir + ")";
+        if (!game.size && game.error.empty()) {
+            game.error = "its romfs.bin on the USB drive can't be read";
+        }
+        if (!code_there && !Exists(home + "/exefs/main") && game.error.empty()) {
+            game.error = "its code isn't on the USB drive (exefs/ beside romfs.bin) or in " + home + "/exefs";
+        }
+        out.push_back(std::move(game));
+    }
+    std::sort(out.begin(), out.end(), [](const Game& a, const Game& b) { return LowerCase(a.title) < LowerCase(b.title); });
+    if (out.empty()) {
+        usb_why = "no game folders on it (a romfs.bin and its exefs/)";
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1439,6 +1541,7 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     s.ngc = Value(cfg, "ngc") != "off";
     s.standin = standin_on(Value(cfg, "standin"), s.kind);  // (the game's options: Service stand-in)
     s.sdsaves = s.standin && Value(cfg, "sdsaves") != "off";  // (Saves on the card: done by the stand-in)
+    s.usb_image = game.usb_image, s.usb_code = game.usb_code;
     return s;
 }
 
@@ -3532,6 +3635,12 @@ std::vector<App::Row> App::SettingsRows() {
                     "The folder of the card the games are in: NUP files, NSP files, and game folders unpacked for LayeredFS. A opens the "
                     "card's folders to pick one.",
                     false});
+    rows.push_back({"Games from", source_usb ? "USB drive" : "SD card",
+                    std::string{"Where the games listed are: the card's games folder, or a USB drive's game folders (each its exefs/ and "
+                                "romfs.bin, one file or a folder of parts 00, 01...), read from there as they run. Never both at once. "
+                                "Experimental: it needs the USB build of the nx2 fork's kaiHEN."} +
+                        (source_usb && !usb_why.empty() ? " Now: " + usb_why + "." : ""),
+                    true});
     std::string start_help = "Through LayeredFS: a game runs in place of a title installed on the console, with its own code and graphics, "
                              "as on its own console (kaiHEN 20261128.1 or later; a NUP file is unpacked once for it). With the game loader: "
                              "a NUP file runs as before. A game's options can say otherwise for it. ";
@@ -3617,6 +3726,9 @@ void App::ChangeSetting(int row, int dir, bool press) {
             OpenPicker();
         }
         return;
+    case kSetSource:
+        SetSource(!source_usb);
+        break;
     case kSetStart:
         start_layered = !start_layered;
         break;
@@ -4253,7 +4365,7 @@ void App::DrawShelfScreen(Canvas& c) {
                 {"play", {"A", "Play"}}, {"flip", {"X", "Flip"}}, {"options", {"Y", "Options"}},
                 {"start_settings", {"ZR", "Start settings"}}, {"shelf", {"L R", "Style"}}, {"style", {"L R", "Style"}}, {"settings", {"-", "Settings"}},
                 {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}, {"views", {"V", "Views"}}, {"dump", {"D", "Back up a card"}},
-                {"extraction", {"E", "Extraction"}}};
+                {"extraction", {"E", "Extraction"}}, {"source", {"@source", "SD / USB"}}};
             std::vector<Pill> pills;
             if (look && !look->pills.empty()) {
                 for (const StylePill& sp : look->pills) {
@@ -4293,7 +4405,7 @@ void App::DrawShelfScreen(Canvas& c) {
                     {"options", Icon::Info, "Y"},         {"start_settings", Icon::Check, "ZR"}, {"flip", Icon::Flip, "X"},
                     {"exit", Icon::Power, "+"},           {"shelf", Icon::Shelf, "L R"}, {"play", Icon::Check, "A"},
                     {"views", Icon::Search, "V"},         {"dump", Icon::Refresh, "D"},
-                    {"extraction", Icon::More, "E"}};
+                    {"extraction", Icon::More, "E"},     {"source", Icon::Refresh, "@source"}};
         const int n = static_cast<int>(look->button_row.size());
         int bx = W / 2 - (n - 1) * look->button_row_gap / 2;
         for (const std::string& name : look->button_row) {
@@ -4679,6 +4791,10 @@ void App::AddButtonHit(float x0, float y0, float x1, float y1, const std::string
     static const std::pair<const char*, const char*> kByHint[] = {{"A", "play"},       {"X", "flip"},    {"Y", "options"}, {"ZR", "start_settings"},
                                                                   {"L R", "shelf"},     {"-", "settings"}, {"ZL", "transfer"}, {"+", "exit"},
                                                                   {"V", "views"},       {"D", "dump"},          {"E", "extraction"}};
+    if (hint.size() > 1 && hint[0] == '@') {  // (a button no pad button does the work of: its action itself)
+        hits.push_back({x0, y0, x1, y1, -1, -1, hint.substr(1)});
+        return;
+    }
     for (const auto& [h, action] : kByHint) {
         if (hint == h) {
             hits.push_back({x0, y0, x1, y1, -1, -1, action});
@@ -4846,6 +4962,8 @@ Request App::DoAction(const std::string& action) {
         PutQuestion(Ask::Exit, "Close nx2-flow?", "Back to the homebrew menu.", "Close", "Back");
     } else if (action == "extraction") {
         OpenFiles();
+    } else if (action == "source") {
+        SetSource(!source_usb);
     } else if (action == "views") {
         StepView(1);
     } else if (action == "dump") {
@@ -5029,6 +5147,8 @@ std::string App::StyleWords(const std::string& text) const {
             out += std::to_string(selected + 1);
         } else if (key == "style" && !styles.empty()) {
             out += styles[style].name;
+        } else if (key == "source") {
+            out += source_usb ? "USB" : "SD";
         } else if (!games.empty() && selected < static_cast<int>(games.size())) {
             out += GameFact(games[selected], key); // (title, publisher, version, size, kind, id, slot, start, line)
         }

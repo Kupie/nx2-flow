@@ -16,6 +16,12 @@
 
 #include <strings.h>
 
+// (a game read from a USB drive, nx2-flow's and nx2-usb's: its RomFS image there, named in nx2.ini as usb:/<path>;
+// NULL: the game's own romfs.bin)
+const char *lfs_usb_image;
+unsigned lfs_usb_urb, lfs_usb_urbs;
+int lfs_unfiltered;  // (nx2-usb: the chosen title is taken whatever its kind)
+
 #ifndef FLOW_STATE  // (lfs_core.h has it: nx2-layered refuses to start while it is there)
 #define FLOW_STATE "sdmc:/nx2-flow/.layered"
 #endif
@@ -549,6 +555,12 @@ static u64 pick(void) {
             snprintf(why, sizeof why, "%s isn't one this console lists. Choose another in the game's options.", what);
             return 0;
         }
+        if (!allowed(d, 0) && lfs_unfiltered) {
+            // (nx2-usb: any title the person chose, as asked; what nx2-flow would have said is only logged)
+            say("NOTE: nx2-flow wouldn't take %016llx for this game (%s title, %s); taken as chosen\n", (unsigned long long)d,
+                kind_of_title(d), never_donor(d) ? "never a donor" : is_self(d) ? "the game itself" : !srs_fits(d) ? "too little system memory" : "another kind");
+            return d;
+        }
         if (!allowed(d, 0)) {
             if (never_donor(d)) snprintf(why, sizeof why, "%s is never used as a title to run a game in place of. Choose another.", what);
             else if (is_self(d)) snprintf(why, sizeof why, "%s is the game itself, which its options say it may not replace.", what);
@@ -613,6 +625,22 @@ uint64_t lfs_host_title(void) {
     u64 h = 0;
     svcGetInfo(&h, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
     return h;
+}
+
+int lfs_hen_reads_usb(void) { return hen_reads_nx2ini() && hen_has("usb image:"); }
+
+int lfs_all_titles(uint64_t *ids, char (*names)[80], int max) {
+    if (R_FAILED(nsInitialize())) return -1;
+    titles_read();
+    int n = 0;
+    for (int k = 0; k < lfs_n && n < max; k++) {
+        ids[n] = lfs_ids[k];
+        name_of(lfs_ids[k], names[n], sizeof names[n]);
+        if (!names[n][0]) snprintf(names[n], sizeof names[n], "%016llx", (unsigned long long)lfs_ids[k]);
+        n++;
+    }
+    nsExit();
+    return n;
 }
 
 int lfs_titles(int kind, int aspace, uint64_t game, int self, uint64_t *ids, char (*names)[80], int max) {
@@ -798,9 +826,11 @@ static int paths_in(const char *at, int image, int loose) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     fprintf(f, "; nx2-flow: the game's files where they are (removed when it is put back)\n[romfs]\n");
-    if (image) fprintf(f, "image = %s/romfs.bin\nreplace = %d\n", G->home, G->whole ? 1 : 0);
+    if (image && lfs_usb_image)
+        fprintf(f, "image = %s\nreplace = 1\nusb_urb = %u\nusb_urbs = %u\n", lfs_usb_image, lfs_usb_urb, lfs_usb_urbs);
+    else if (image) fprintf(f, "image = %s/romfs.bin\nreplace = %d\n", G->home, G->whole ? 1 : 0);
     snprintf(p, sizeof p, "%s/romfs.layer.bin", G->home);
-    if (image && exists(p)) fprintf(f, "layer = %s\n", p);
+    if (image && !lfs_usb_image && exists(p)) fprintf(f, "layer = %s\n", p);
     for (int k = 0; k < n; k++) fprintf(f, "dir = %s\n", dirs[k]);
     if (fclose(f)) {
         remove(path);
@@ -820,7 +850,12 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     snprintf(from, sizeof from, "%s/exefs/main", G->home), snprintf(to, sizeof to, "%s/exefs.nsp", G->home);
     const int code = exists(from) || exists(to);
     snprintf(from, sizeof from, "%s/romfs.bin", G->home), snprintf(to, sizeof to, "%s/romfs", G->home);
-    const int image = exists(from), loose = is_dir(to);
+    const int image = exists(from) || lfs_usb_image, loose = !lfs_usb_image && is_dir(to);
+    if (lfs_usb_image && (!hen_reads_nx2ini() || !hen_has("usb image:"))) {
+        say("an image on a USB drive needs the USB build of the nx2 fork's HEN: nothing moved\n");
+        snprintf(move_why, sizeof move_why, "an image on a USB drive needs the nx2 fork's HEN (USB build)");
+        return -1;
+    }
     if (!code || (!image && !loose)) {
         say("the game's code or files aren't in %s (exefs/main or exefs.nsp; romfs.bin or romfs/)\n", G->home);
         snprintf(move_why, sizeof move_why, "its code or files aren't in its folder, %s (exefs/main or exefs.nsp; romfs.bin or romfs/)", G->home);
@@ -882,6 +917,12 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
         if (exists(from) && remove(from)) say("romfs.whole couldn't be deleted from %s\n", G->home);
     }
     const int by_path = paths_in(at, image, loose);
+    if (lfs_usb_image && !by_path) {
+        say("nx2.ini couldn't be written for the USB image: nothing moved\n");
+        snprintf(move_why, sizeof move_why, "nx2.ini couldn't be written in %s", at);
+        flow_put_back();
+        return -1;
+    }
     if (by_path) s->romfs_dir = 0;  // (its romfs/ stays where it is)
     static const char *const parts[] = {"exefs", "exefs.nsp", "romfs.bin", "romfs", "romfs.whole", "romfs.layer.bin"};
     for (int k = 0; k < 6; k++) {

@@ -284,6 +284,13 @@ private:
     bool ShelfLoops() const;
     float frame_rate{};
     std::string games_folder{kDefaultGames};
+    // menu.cfg's "source": the games listed are the card's (games_folder) or a USB drive's, never both (as WiiFlow's). The
+    // drive's are game folders (exefs/ and romfs.bin), each with a small folder on the card (kUsbGames); usb_why: why the
+    // drive couldn't be read, the last time it was looked at.
+    bool source_usb{};
+    std::string usb_why;
+    std::vector<Game> ScanUsbGames();
+    void SetSource(bool usb);
     int style{};                 // (its index in styles)
     std::string style_wanted;    // (menu.cfg's, until the styles are read)
     std::set<std::string> styles_off; // (the ids L and R don't go through)

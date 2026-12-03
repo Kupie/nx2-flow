@@ -45,7 +45,29 @@ struct LayeredStart {
     bool standin{true};     // the service stand-in (sdmc:/nx2-flow/standin.nso), when it is on the card
     bool sdsaves{true};     // its saves read and written straight in its slot on the card (by that module), not swapped
     bool svc_ok{};          // told the title doesn't allow services the game uses, and goes on
+    // (a game on a USB drive: its RomFS image there, "usb:/<path>", named so in the title's nx2.ini; and its exefs/ folder there,
+    // copied into `home` before the start when its code isn't in it yet. Empty: a game of the card)
+    std::string usb_image, usb_code;
 };
+
+// ---- A USB drive (experimental: usb/). Only read, never written. One drive, its first FAT32 or exFAT partition.
+struct UsbEntry {
+    std::string name;
+    bool folder{};
+    std::uint64_t size{};
+};
+/// The drive opened and mounted, when it isn't yet. False, with `why`, when none can be read.
+bool UsbOpen(std::string& why);
+/// The drive let go: HEN opens it itself to read a game's RomFS.
+void UsbClose();
+/// What a folder of the drive holds ("/" its root); empty when it isn't there.
+std::vector<UsbEntry> UsbList(const std::string& path);
+/// The size of an image of the drive, one file or a folder of parts 00, 01, ...; 0 when it isn't there.
+std::uint64_t UsbImageSize(const std::string& path);
+/// A file of the drive copied to the card (a path of the card), through a .tmp file renamed when whole. False, with `why`.
+bool UsbCopy(const std::string& from, const std::string& to_card_path, std::string& why);
+/// Whether the HEN on the card reads a RomFS image from a USB drive (the USB build of the nx2 fork of kaiHEN).
+bool HenReadsUsb();
 
 /// What a start would do, before it (lfs/lfs_run.h's LfsPreview). Nothing is moved.
 struct LayeredPreview {
