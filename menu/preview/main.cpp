@@ -133,6 +133,35 @@ bool UsbCopy(const std::string&, const std::string&, std::string& why) {
 bool HenReadsUsb() {
     return true;
 }
+// (no console's network on a PC)
+bool PcFind(std::string&, std::string& why) {
+    why = "not on a console";
+    return false;
+}
+bool PcOpen(const std::string&, std::string& why) {
+    why = "not on a console";
+    return false;
+}
+void PcClose() {}
+std::vector<UsbEntry> PcList(const std::string&) {
+    return {};
+}
+std::uint64_t PcImageSize(const std::string&) {
+    return 0;
+}
+bool PcCopy(const std::string&, const std::string&, std::string& why) {
+    why = "not on a console";
+    return false;
+}
+double PcMeasure(const std::string&) {
+    return 0;
+}
+bool PcWifi(unsigned&) {
+    return false;
+}
+bool HenReadsNet() {
+    return true;
+}
 std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int, int, std::uint64_t, bool) {
     return {{0x0400F00000001000ull, "A native title"}};
 }

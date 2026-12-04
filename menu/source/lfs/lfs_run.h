@@ -100,6 +100,7 @@ int lfs_in_place(void);
 /// and names, at most `max`. -1 when the console's list of games can't be read.
 /// Whether the HEN on the card reads a RomFS image from a USB drive (the USB build of the nx2 fork).
 int lfs_hen_reads_usb(void);
+int lfs_hen_reads_net(void);
 /// (nx2-usb) Every title on the console, unfiltered: ids and names, at most `max`; -1 when the list can't be read.
 int lfs_all_titles(uint64_t* ids, char (*names)[80], int max);
 int lfs_titles(int kind, int aspace, uint64_t game, int self, uint64_t* ids, char (*names)[80], int max);
@@ -118,6 +119,8 @@ int lfs_left_back(const char* home, char* msg, size_t size);
 /// (a game read from a USB drive) The game's RomFS image there, "usb:/<path>", written in nx2.ini with replace = 1 and the read size;
 /// NULL: the game's own romfs.bin or romfs/.
 extern const char* lfs_usb_image;
+/* (the image is on a PC, "address:port", and lfs_usb_image its path there: nx2.ini says image = net:/... and net_host) */
+extern const char* lfs_net_host;
 extern unsigned lfs_usb_urb, lfs_usb_urbs;
 /// (nx2-usb) Set: the title chosen (mode 3) is taken whatever nx2-flow would say of it (only logged).
 extern int lfs_unfiltered;

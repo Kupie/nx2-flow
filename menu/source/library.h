@@ -21,6 +21,7 @@ inline constexpr const char* kName = "nx2-flow";
 inline constexpr const char* kHome = "/nx2-flow";
 inline constexpr const char* kDefaultGames = "/nx2-flow/games";
 inline constexpr const char* kCovers = "/nx2-flow/covers";
+inline constexpr const char* kPcGames = "/nx2-flow/pc";     // (the card's side of the games on a PC: Game::net_host)
 inline constexpr const char* kUsbGames = "/nx2-flow/usb";   // (the card's side of the games on a USB drive: Game::usb_image)
 inline constexpr const char* kCache = "/nx2-flow/cache";
 inline constexpr const char* kMenuCfg = "/nx2-flow/menu.cfg";
@@ -74,6 +75,7 @@ struct Game {
     // Folder, on a USB drive (Settings > Games from): its RomFS image there ("usb:/<path>/romfs.bin") and its exefs/ there. `path`
     // is then its small folder on the card (kUsbGames/<name>): its code, name and icon, copied from the drive.
     std::string usb_image, usb_code;
+    std::string net_host;  // (a game on a PC: usb_image and usb_code are its files there, this the PC's "address:port")
     bool OnUsb() const { return !usb_image.empty(); }
 
     // The container, as a path of the card: what the game loader is given to run it, and what

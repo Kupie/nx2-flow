@@ -288,6 +288,15 @@ private:
     // drive's are game folders (exefs/ and romfs.bin), each with a small folder on the card (kUsbGames); usb_why: why the
     // drive couldn't be read, the last time it was looked at.
     bool source_usb{};
+    // (or a PC's, on the local network: listed and started as a USB drive's are. pc_host: menu.cfg's "pc_host", the PC's
+    // address, empty to have it found; pc_found: the PC whose games are listed, "address:port"; pc_wifi: the console reaches
+    // it by Wi-Fi, with pc_bars of signal)
+    bool source_pc{};
+    std::string pc_host, pc_found;
+    bool pc_wifi{};
+    unsigned pc_bars{};
+    int Source() const { return source_pc ? 2 : source_usb ? 1 : 0; }
+    bool AskPcSpeed(const Game& game);
     std::string usb_why;
     float usb_watch{}; // (seconds to the next look for a drive put in or taken out)
     // The drive is read on a thread of its own (app.cpp, ScanUsbDrive), so the menu keeps drawing: usb_found is what it found
@@ -305,7 +314,7 @@ private:
     std::string usb_ask_path;
     bool AskUsbSpeed(const Game& game);
     void UsbSpeedAccepted();
-    void SetSource(bool usb);
+    void SetSource(int which); // (0 the SD card, 1 a USB drive, 2 a PC)
     int style{};                 // (its index in styles)
     std::string style_wanted;    // (menu.cfg's, until the styles are read)
     std::set<std::string> styles_off; // (the ids L and R don't go through)

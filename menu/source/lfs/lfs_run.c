@@ -19,6 +19,7 @@
 // (a game read from a USB drive, nx2-flow's and nx2-usb's: its RomFS image there, named in nx2.ini as usb:/<path>;
 // NULL: the game's own romfs.bin)
 const char *lfs_usb_image;
+const char *lfs_net_host;
 unsigned lfs_usb_urb, lfs_usb_urbs;
 int lfs_unfiltered;  // (nx2-usb: the chosen title is taken whatever its kind)
 
@@ -630,6 +631,7 @@ uint64_t lfs_host_title(void) {
 }
 
 int lfs_hen_reads_usb(void) { return hen_reads_nx2ini() && hen_has("usb image:"); }
+int lfs_hen_reads_net(void) { return hen_reads_nx2ini() && hen_has("net image:"); }
 
 int lfs_all_titles(uint64_t *ids, char (*names)[80], int max) {
     if (R_FAILED(nsInitialize())) return -1;
@@ -828,7 +830,9 @@ static int paths_in(const char *at, int image, int loose) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     fprintf(f, "; nx2-flow: the game's files where they are (removed when it is put back)\n[romfs]\n");
-    if (image && lfs_usb_image)
+    if (image && lfs_usb_image && lfs_net_host)
+        fprintf(f, "image = net:%s\nreplace = 1\nnet_host = %s\n", lfs_usb_image + 4, lfs_net_host);
+    else if (image && lfs_usb_image)
         fprintf(f, "image = %s\nreplace = 1\nusb_urb = %u\nusb_urbs = %u\n", lfs_usb_image, lfs_usb_urb, lfs_usb_urbs);
     else if (image) fprintf(f, "image = %s/romfs.bin\nreplace = %d\n", G->home, G->whole ? 1 : 0);
     snprintf(p, sizeof p, "%s/romfs.layer.bin", G->home);
@@ -853,7 +857,12 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     const int code = exists(from) || exists(to);
     snprintf(from, sizeof from, "%s/romfs.bin", G->home), snprintf(to, sizeof to, "%s/romfs", G->home);
     const int image = exists(from) || lfs_usb_image, loose = !lfs_usb_image && is_dir(to);
-    if (lfs_usb_image && (!hen_reads_nx2ini() || !hen_has("usb image:"))) {
+    if (lfs_usb_image && lfs_net_host && !lfs_hen_reads_net()) {
+        say("an image on a PC needs the network build of the nx2 fork's HEN: nothing moved\n");
+        snprintf(move_why, sizeof move_why, "an image on a PC needs the nx2 fork's HEN (network build)");
+        return -1;
+    }
+    if (lfs_usb_image && !lfs_net_host && (!hen_reads_nx2ini() || !hen_has("usb image:"))) {
         say("an image on a USB drive needs the USB build of the nx2 fork's HEN: nothing moved\n");
         snprintf(move_why, sizeof move_why, "an image on a USB drive needs the nx2 fork's HEN (USB build)");
         return -1;

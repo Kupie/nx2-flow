@@ -49,6 +49,9 @@ struct LayeredStart {
     // (a game on a USB drive: its RomFS image there, "usb:/<path>", named so in the title's nx2.ini; and its exefs/ folder there,
     // copied into `home` before the start when its code isn't in it yet. Empty: a game of the card)
     std::string usb_image, usb_code;
+    // (a game on a PC: usb_image and usb_code name its files in the folder the PC serves, and this is the PC, "address:port";
+    // the title's nx2.ini then says image = net:/<path> and net_host. Empty: not a game of a PC)
+    std::string net_host;
 };
 
 // ---- A USB drive (experimental: usb/). Only read, never written. One drive, its first FAT32 or exFAT partition.
@@ -81,6 +84,25 @@ std::uint64_t UsbImageSize(const std::string& path);
 bool UsbCopy(const std::string& from, const std::string& to_card_path, std::string& why);
 /// Whether the HEN on the card reads a RomFS image from a USB drive (the USB build of the nx2 fork of kaiHEN).
 bool HenReadsUsb();
+
+// ---- A PC that serves game folders on the local network (experimental: pc_switch.cpp). Only read. One connection.
+/// The PC found by asking the network who serves games: `host` is then "address:port". False, with `why`, when none answers.
+bool PcFind(std::string& host, std::string& why);
+/// Connected to the PC at `host` ("address" or "address:port", a private address). False, with `why`.
+bool PcOpen(const std::string& host, std::string& why);
+void PcClose();
+/// What a folder the PC serves holds ("/" its root); empty when it isn't there.
+std::vector<UsbEntry> PcList(const std::string& path);
+/// The size of an image on the PC, one file or a folder of parts; 0 when it isn't there.
+std::uint64_t PcImageSize(const std::string& path);
+/// A file of the PC copied to the card (a path of the card), through a .tmp file renamed when whole. False, with `why`.
+bool PcCopy(const std::string& from, const std::string& to_card_path, std::string& why);
+/// MB/s of 8 MiB of an image read as a game reads it (requests of 256 KiB); 0 when it couldn't be read.
+double PcMeasure(const std::string& image);
+/// Whether the console is on the network by Wi-Fi (`strength`: its bars, 0 to 3) and not by a cable.
+bool PcWifi(unsigned& strength);
+/// Whether the HEN on the card reads a RomFS image from a PC (the network build of the nx2 fork of kaiHEN).
+bool HenReadsNet();
 
 /// What a start would do, before it (lfs/lfs_run.h's LfsPreview). Nothing is moved.
 struct LayeredPreview {
