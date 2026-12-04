@@ -51,6 +51,19 @@ duplicates** lists them all, to delete at once. See [Settings](Settings#check-fo
 - A NUP file can be kept in parts, and starts with the game loader. See [Installation](Installation#a-nup-file-in-parts-fat32).
 - On a **FAT32** card, a game folder's `romfs.bin` of 4 GB or more is written as a folder of parts (kaiHEN 20261201 or later; not tried on a FAT32 card yet). exFAT is best.
 
+### Can I play games from a USB drive, or from my computer?
+
+From 0.7.0 (a pre-release), yes: **Settings > Games from**. It is **highly experimental and at your own risk**, and it
+needs the nx2 fork's kaiHEN files (two files, in a zip with the release). See
+[Games from a USB drive](Games-from-a-USB-drive.md) and [Games from a PC](Games-from-a-PC.md). It suits games of the first
+Switch above all; some Switch 2 games work, loading slowly.
+
+### "Games from" won't change to USB drive or PC.
+
+The kaiHEN on the card reads games from the SD card only: the nx2 fork's two files (`/kaihen/bin/hen/main` and
+`/kaihen/bin/ro/main`) aren't both there, or the console wasn't restarted since they were copied. The menu works as
+before from the SD card. See [the fork's files](Games-from-a-USB-drive.md#the-nx2-forks-kaihen-files-needed).
+
 ### How do I delete a game?
 
 The menu doesn't delete games. Delete its file or folder from the games folder (with the card in a computer, or a file

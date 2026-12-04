@@ -8,6 +8,12 @@
 > **Use backups of games you own, made by yourself.** No game, key or console file is part of this project, and none will
 > be given.
 
+> [!CAUTION]
+> **New in 0.7.0 (a pre-release), HIGHLY EXPERIMENTAL, at your own risk:** games played from a
+> [USB drive](Games-from-a-USB-drive.md) or from a [PC over the network](Games-from-a-PC.md), without copying them to
+> the SD card. They need the nx2 fork's kaiHEN files, attached to the release, and for a PC the
+> [companion](Companion-app.md). Without them the menu works as before.
+
 nx2-flow is a homebrew game menu for the Switch 2. It shows the games on your SD card as a shelf of covers, in the manner of
 WiiFlow, and starts them.
 
@@ -27,6 +33,8 @@ WiiFlow, and starts them.
 - Keeps each game's options: mods, slots of saved data, the title it runs in place of, and more.
 - Backs up the game card in the slot, to an XCI file or straight to a game folder.
 - Receives files from a computer over the local network.
+- Highly experimental, from 0.7.0: plays games kept on a [USB drive](Games-from-a-USB-drive.md), or on a
+  [PC that serves them over the network](Games-from-a-PC.md) with the [companion](Companion-app.md).
 - Shows homebrew programs too, in views of their own, and starts them.
 - Works with the buttons, the touch screen, and a Joy-Con 2 used as a mouse.
 
@@ -59,6 +67,8 @@ WiiFlow, and starts them.
 | [Settings](Settings) | Every row of the Settings screen. |
 | [Views and folders](Views-and-folders) | What the shelf shows (games, homebrew, both) and folders of games. |
 | [Game card backup](Game-card-backup) | Backing up the card in the slot. |
+| [Games from a USB drive](Games-from-a-USB-drive.md) | Highly experimental (0.7.0): games read from a USB drive as they run. What it needs, turning it on, speeds. |
+| [Games from a PC](Games-from-a-PC.md) | Highly experimental (0.7.0): games read from a computer over the network, served by the companion. Cable and Wi-Fi, speeds. |
 | [Companion app](Companion-app) | The program on the computer. |
 | [Styles](Styles) | The styles of the shelf, and every key of a style's `style.json`. |
 | [Style files guide](Style-files-guide) | Making your own style: file formats, picture and sound sizes, limits, a step-by-step tutorial and common mistakes. |

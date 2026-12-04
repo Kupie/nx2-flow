@@ -22,7 +22,7 @@
 
 namespace Flow {
 
-inline constexpr const char* kVersion = "0.6.6";
+inline constexpr const char* kVersion = "0.7.0";
 
 /// What was pressed since the last frame (a direction held repeats: the caller sees to it).
 struct Input {
@@ -314,7 +314,11 @@ private:
     std::string usb_ask_path;
     bool AskUsbSpeed(const Game& game);
     void UsbSpeedAccepted();
-    void SetSource(int which); // (0 the SD card, 1 a USB drive, 2 a PC)
+    /// (0 the SD card, 1 a USB drive, 2 a PC. One the kaiHEN on the card can't read games from is passed over, `step`
+    /// on: the SD card is what is left.)
+    void SetSource(int which, int step = 1);
+    /// Whether games can be run from there with the kaiHEN on the card (the nx2 fork's, for a USB drive or a PC).
+    bool SourceAllowed(int which) const;
     int style{};                 // (its index in styles)
     std::string style_wanted;    // (menu.cfg's, until the styles are read)
     std::set<std::string> styles_off; // (the ids L and R don't go through)

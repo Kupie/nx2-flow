@@ -18,6 +18,23 @@ that runs a Switch 2 game straight from its NUP file, is still there. Nothing is
 **Work in progress.** It has been tried with few games and one setup (kaiHEN 20261117.1). Starting games through LayeredFS is new
 in 0.3.0 and has been tried very little yet.
 
+## New in 0.7 (a pre-release): games from a USB drive or a PC
+
+> [!CAUTION]
+> **HIGHLY EXPERIMENTAL. TRY IT AT YOUR OWN RISK.** Tried on one console, with few games. It needs modified kaiHEN
+> files. The authors take no responsibility for any damage or loss (console, card, drive, saved data, account).
+
+- **[Games from a USB drive](docs/wiki/Games-from-a-USB-drive.md)**: the shelf lists the game folders of a USB drive,
+  and a game's files are read from the drive as it runs.
+- **[Games from a PC](docs/wiki/Games-from-a-PC.md)**: the same from a computer on the local network, which serves them
+  with the **[companion](https://github.com/Olmectron/nx2-flow-companion/releases)** (its Serve games page, 0.6.0). A
+  network cable is advised; Wi-Fi works, with its risks.
+- Both are chosen in **Settings > Games from**, and both need **the nx2 fork's kaiHEN files** (`kaihen/bin/hen/main` and
+  `kaihen/bin/ro/main`), in a zip attached to the [release](https://github.com/Olmectron/nx2-flow/releases). Without them
+  the menu works as before, from the SD card.
+- They suit games of the first Switch above all (about 50 MB/s was measured over a network cable); some Switch 2 games
+  work, loading slowly.
+
 ## New in 0.4
 
 - **Drawn by the GPU** at 60 frames a second, with more games on each side; the earlier drawing in software is the fallback

@@ -22,7 +22,9 @@ The settings are kept in `/nx2-flow/menu.cfg`.
 | Row | Choices | What it does |
 |---|---|---|
 | Games folder | A folder of the card | Where the games are. **A** opens the folder picker (below). Default: `/nx2-flow/games`. |
-| Games from | SD card, USB drive | Where the games listed are, never both at once. **USB drive** (experimental) lists the game folders of a USB drive (below). Styles can show a button for it (the `source` action; the Channels style has one, showing `SD` or `USB`). |
+| Games from | SD card, USB drive, PC (network) | Where the games listed are, never two at once. **USB drive** and **PC (network)** are highly experimental (0.7.0) and need the nx2 fork's kaiHEN files on the card; without them they are passed over and the menu says why. See [Games from a USB drive](Games-from-a-USB-drive.md) and [Games from a PC](Games-from-a-PC.md). Styles can show a button for it (the `source` action; the Channels style has one). |
+| USB drive speed, or PC speed | A | What the drive or the PC was measured at when its games were listed, and what games that is enough for. **A** measures again. |
+| PC address | Found by itself, or typed | The PC that serves games. Left to itself, the console asks the network which PC is serving. **A** types an address (`auto` leaves it to itself again). |
 | Start games | Through LayeredFS, With the game loader | How NUP files start. Game folders, NSP and XCI files always start through LayeredFS. A game's options can say otherwise for one game. The help says whether this kaiHEN has LayeredFS. |
 | Whole RomFS | On, Off | On (default): writes a mark that a fork of kaiHEN reads, to serve the game's `romfs.bin` as its whole RomFS. A large game (many thousands of files) can then start. Stock kaiHEN ignores it. A game's options can say otherwise for one game. |
 | Style | The styles | Left and right: the next style (L and R on the shelf do the same). **A** opens the list of styles. See [Styles](Styles). |
@@ -146,22 +148,15 @@ and the receiver's PING says ` fs=exfat` or ` fs=fat32` after its version.
 
 `docs/layout.md` in the repository lists every key.
 
-## Games from a USB drive (experimental)
+## Games from a USB drive or a PC (highly experimental)
 
-With **Games from: USB drive**, the shelf lists the game folders of a USB drive plugged into the console instead of the
-card's games. It needs the **USB build of the nx2 fork's kaiHEN** (branch `nx2-usb-romfs` of Olmectron/kaihen): HEN itself
-reads the game's files from the drive while it runs. With another kaiHEN the games are listed, but don't start.
+![Settings: Games from](images/games-from-sd.png)
 
-- The drive: FAT32 or exFAT, its first partition. It is only read: nothing is ever written to it.
-- A game folder on it: `exefs/` and `romfs.bin`, the same as a game folder unpacked on the card. On a FAT32 drive
-  `romfs.bin` can be a folder of parts `00`, `01`, ... (each under 4 GB). `info.txt`, `control.nacp` and `icon.jpg` beside
-  them give its name and icon. They are looked for at the drive's root and a few folders down.
-- Each gets a small folder on the card, `/nx2-flow/usb/<its folder's name>/`: its name and icon, and its code (`exefs/`,
-  copied from the drive the first time it starts). Its RomFS is read from the drive.
-- A game starts through LayeredFS as any other: the title's `nx2.ini` names the image as `usb:/<path on the drive>`.
-- A drive put in, taken out or swapped while the shelf lists the drive is noticed in about half a second, and the
-  shelf lists it again. It is only read, so it needs no safe removal.
-- Leave the drive in while a game from it runs. Taken out, the game stops with an error; the drive and the console are
-  fine, and the drive is read again after a restart.
-- Reads go at about 14 MB/s with the console's USB 2.0 reads of 4 KiB (a card reader, 2026-12-03).
+**Games from**, the second row, says where the games listed are: the SD card, a USB drive, or a PC on the same network
+that serves them with the companion. Games from a drive or a PC are read from there as they run. Both are new in 0.7.0, a
+pre-release, **highly experimental and at your own risk**, and both need the nx2 fork's kaiHEN files on the card
+(`/kaihen/bin/hen/main` and `/kaihen/bin/ro/main`, in a zip with the release). Without them only **SD card** can be chosen,
+and the menu says why; a choice kept from before falls back to the SD card.
 
+- [Games from a USB drive](Games-from-a-USB-drive.md): the drive, the game folders on it, the speed it needs.
+- [Games from a PC](Games-from-a-PC.md): the companion's Serve games page, a cable or Wi-Fi, the speeds measured.

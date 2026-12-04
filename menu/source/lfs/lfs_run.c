@@ -630,8 +630,41 @@ uint64_t lfs_host_title(void) {
     return h;
 }
 
-int lfs_hen_reads_usb(void) { return hen_reads_nx2ini() && hen_has("usb image:"); }
-int lfs_hen_reads_net(void) { return hen_reads_nx2ini() && hen_has("net image:"); }
+// Whether kaiHEN's RO on the card is the stock one of 20261201 (the same file in 20261201.1 and in the builds made from
+// them): the fork's HEN reaches a USB drive or a PC through the fork's own RO, which goes on the card with it. One that
+// isn't there counts as stock; any other RO is taken as able (a later fork's). Read once.
+static int ro_is_stock(void) {
+    static const unsigned char stock[32] = {0x1f, 0xa1, 0x83, 0xf0, 0x96, 0xc3, 0xcb, 0xec, 0xc4, 0xc4, 0xa6, 0xd5, 0xda, 0x05, 0x6d, 0x29,
+                                            0xff, 0x26, 0x0f, 0x46, 0x57, 0xe0, 0xed, 0xb5, 0x97, 0x98, 0xf9, 0x33, 0x4b, 0xc5, 0x1b, 0x2f};
+    static int known = -1;
+    if (known >= 0) return known;
+    known = 1;
+    FILE *f = fopen("sdmc:/kaihen/bin/ro/main", "rb");
+    if (!f) return known;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *d = size > 0x100 && size < (8 << 20) ? malloc((size_t)size) : NULL;
+    if (d && fread(d, 1, (size_t)size, f) == (size_t)size) {
+        unsigned char hash[32];
+        sha256CalculateHash(hash, d, (size_t)size);
+        known = !memcmp(hash, stock, sizeof hash);
+    }
+    free(d);
+    fclose(f);
+    return known;
+}
+// (each read once: the HEN that runs is the one the console started with)
+int lfs_hen_reads_usb(void) {
+    static int known = -1;
+    if (known < 0) known = hen_reads_nx2ini() && hen_has("usb image:") && !ro_is_stock();
+    return known;
+}
+int lfs_hen_reads_net(void) {
+    static int known = -1;
+    if (known < 0) known = hen_reads_nx2ini() && hen_has("net image:") && !ro_is_stock();
+    return known;
+}
 
 int lfs_all_titles(uint64_t *ids, char (*names)[80], int max) {
     if (R_FAILED(nsInitialize())) return -1;
@@ -858,13 +891,13 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     snprintf(from, sizeof from, "%s/romfs.bin", G->home), snprintf(to, sizeof to, "%s/romfs", G->home);
     const int image = exists(from) || lfs_usb_image, loose = !lfs_usb_image && is_dir(to);
     if (lfs_usb_image && lfs_net_host && !lfs_hen_reads_net()) {
-        say("an image on a PC needs the network build of the nx2 fork's HEN: nothing moved\n");
-        snprintf(move_why, sizeof move_why, "an image on a PC needs the nx2 fork's HEN (network build)");
+        say("an image on a PC needs the nx2 fork's kaiHEN files that read one (hen/main and ro/main): nothing moved\n");
+        snprintf(move_why, sizeof move_why, "an image on a PC needs the nx2 fork's kaiHEN files (hen/main and ro/main)");
         return -1;
     }
-    if (lfs_usb_image && !lfs_net_host && (!hen_reads_nx2ini() || !hen_has("usb image:"))) {
-        say("an image on a USB drive needs the USB build of the nx2 fork's HEN: nothing moved\n");
-        snprintf(move_why, sizeof move_why, "an image on a USB drive needs the nx2 fork's HEN (USB build)");
+    if (lfs_usb_image && !lfs_net_host && !lfs_hen_reads_usb()) {
+        say("an image on a USB drive needs the nx2 fork's kaiHEN files that read one (hen/main and ro/main): nothing moved\n");
+        snprintf(move_why, sizeof move_why, "an image on a USB drive needs the nx2 fork's kaiHEN files (hen/main and ro/main)");
         return -1;
     }
     if (!code || (!image && !loose)) {

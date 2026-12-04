@@ -419,9 +419,11 @@ static int UsbReady(const LayeredStart& start, std::string& message) {
     const std::string where = pc ? "the PC" : "the USB drive";
     if (pc ? !HenReadsNet() : !HenReadsUsb()) {
         message = pc ? "This game is on a PC, and the kaiHEN on the card can't read a game's files from one: that needs the "
-                       "network build of the nx2 fork's kaiHEN. Nothing was moved."
+                       "nx2 fork's kaiHEN files, both of them (kaihen/bin/hen/main and kaihen/bin/ro/main, in the zip with "
+                       "this release), and a restart of the console. Nothing was moved."
                      : "This game is on a USB drive, and the kaiHEN on the card can't read a game's files from one: that needs the "
-                       "USB build of the nx2 fork's kaiHEN. Nothing was moved.";
+                       "nx2 fork's kaiHEN files, both of them (kaihen/bin/hen/main and kaihen/bin/ro/main, in the zip with "
+                       "this release), and a restart of the console. Nothing was moved.";
         return -1;
     }
     std::string home = start.home;

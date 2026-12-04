@@ -317,9 +317,18 @@ void App::Start() {
     if (games_folder == kDefaultGames) {
         MakeFolders(kDefaultGames); // (so that there is somewhere to put the first game)
     }
+    // (a source kept from before that the kaiHEN now on the card can't read games from: the SD card, and said; the choice
+    // stays in menu.cfg for when it can)
+    const bool source_refused = !SourceAllowed(Source());
+    if (source_refused) {
+        source_usb = source_pc = false;
+    }
     Rescan();
     if (source_usb || source_pc) {
         StartUsbScan(); // (the drive's games, or the PC's: listed when its thread has read it)
+    }
+    if (source_refused) {
+        Notice("Games from the SD card: a USB drive or a PC needs the nx2 fork's hen/main and ro/main on the card", true);
     }
     NoteCard(true);
     ResumeCut();
@@ -733,7 +742,20 @@ std::vector<Game> App::UsbGames() const {
     return out;
 }
 
-void App::SetSource(int which) {
+bool App::SourceAllowed(int which) const {
+    return which == 0 || (which == 1 ? Platform::HenReadsUsb() : Platform::HenReadsNet());
+}
+
+void App::SetSource(int which, int step) {
+    // a USB drive or a PC only with the kaiHEN that reads games from it: passed over otherwise, and said
+    bool passed = false;
+    for (int tries = 0; tries < 2 && !SourceAllowed(which); ++tries) {
+        passed = true;
+        which = (which + (step < 0 ? 2 : 1)) % 3;
+    }
+    if (passed) {
+        Notice("Not with this card's kaiHEN: a USB drive or a PC needs the nx2 fork's hen/main and ro/main", true);
+    }
     if (which == Source()) {
         return;
     }
@@ -4022,11 +4044,11 @@ std::vector<App::Row> App::SettingsRows() {
                     "card's folders to pick one.",
                     false});
     rows.push_back({"Games from", source_pc ? "PC (network)" : source_usb ? "USB drive" : "SD card",
-                    std::string{"Where the games listed are: the card's games folder, a USB drive's game folders, or those a PC on "
-                                "the same network serves with the nx2-flow companion (each its exefs/ and romfs.bin, one file or a "
-                                "folder of parts 00, 01...), read from there as they run. Never two at once. Experimental: it needs "
-                                "the nx2 fork's kaiHEN (its USB build; for a PC, its network build). From a PC a network cable is "
-                                "advised; Wi-Fi works, with its risks said before a start."} +
+                    std::string{"Where the games listed are: the card's games folder, a USB drive, or a PC on the same network that "
+                                "serves them with the nx2-flow companion (game folders: exefs/ and romfs.bin), read from there as "
+                                "they run. Highly experimental, at your own risk. A USB drive or a PC needs the nx2 fork's kaiHEN "
+                                "files on the card (hen/main and ro/main, with this release)."} +
+                        (!SourceAllowed(1) || !SourceAllowed(2) ? " Now: this card's kaiHEN reads games from the SD card only." : "") +
                         ((source_usb || source_pc) && !usb_why.empty() ? " Now: " + usb_why + "." : ""),
                     true});
     if (source_pc) {
@@ -4150,7 +4172,7 @@ void App::ChangeSetting(int row, int dir, bool press) {
         }
         return;
     case kSetSource:
-        SetSource(press || dir > 0 ? (Source() + 1) % 3 : (Source() + 2) % 3);
+        SetSource(press || dir > 0 ? (Source() + 1) % 3 : (Source() + 2) % 3, press || dir > 0 ? 1 : -1);
         break;
     case kSetUsbSpeed:
         if (press) {
@@ -6887,14 +6909,19 @@ void App::DrawSettings(Canvas& c) {
     const std::vector<Row> rows = SettingsRows();
     const int rows_y = y + 76;
     DrawRows(c, x + 28, rows_y, w - 56, rows, mode == Mode::Settings ? settings_cursor : -1, kSettingsVisible);
+    // (a row's help of more than two lines takes the room of the two lines about the host and the loader)
+    bool room = true;
     if (settings_cursor < static_cast<int>(rows.size())) {
         DrawHelp(c, x + 34, rows_y + kSettingsVisible * (kRowH + kRowGap) + 14, w - 68, rows[settings_cursor].help);
+        room = WrapLines(font, rows[settings_cursor].help, 16, w - 68).size() <= 2;
     }
-    if (const std::string host_line = FormatHostSummary(host); !host_line.empty()) {
+    if (const std::string host_line = FormatHostSummary(host); room && !host_line.empty()) {
         font.Draw(c, x + 34, y + h - 38, font.Truncate(host_line, 15, w - 68), 15, HostNeedsWarning(host) ? kColWarnText : kColTextDim);
     }
-    const std::string loader = std::string{"Game loader   "} + kGameNro + (Exists(kGameNro) ? "" : "   (NOT THERE: games can't be started)");
-    font.Draw(c, x + 34, y + h - 16, font.TruncateFront(loader, 15, w - 68), 15, Exists(kGameNro) ? kColTextDim : kColError);
+    if (room) {
+        const std::string loader = std::string{"Game loader   "} + kGameNro + (Exists(kGameNro) ? "" : "   (NOT THERE: games can't be started)");
+        font.Draw(c, x + 34, y + h - 16, font.TruncateFront(loader, 15, w - 68), 15, Exists(kGameNro) ? kColTextDim : kColError);
+    }
     if (mode == Mode::Settings) {
         DrawHints(c, {{"< >", "Change"}, {"A", "Open"}, {"B", "Back"}});
     }
