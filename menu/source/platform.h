@@ -61,6 +61,13 @@ struct UsbEntry {
 bool UsbOpen(std::string& why);
 /// The drive let go: HEN opens it itself to read a game's RomFS.
 void UsbClose();
+// What was measured of the drive when it was opened: MB/s of 8 MiB read in a row (the fastest read form), MB/s of 64 KiB
+// reads at places apart, and the bulk packet size of its link (512: USB 2.0; 1024: USB 3). Zeros with no drive open.
+struct UsbSpeed {
+    double row{}, apart{};
+    unsigned packet{};
+};
+UsbSpeed UsbMeasured();
 // The USB read form measured fastest when the drive was opened (4 KiB x 4 until then): for HEN, in nx2.ini.
 void UsbReadForm(unsigned& urb_size, unsigned& urbs);
 // True when a USB drive was put in or taken out since the last call (cheap: checked twice a second on the shelf). The

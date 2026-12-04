@@ -114,6 +114,9 @@ bool UsbOpen(std::string& why) {
     return false;
 }
 void UsbClose() {}
+UsbSpeed UsbMeasured() {
+    return {};
+}
 bool UsbChanged() {
     return false;
 }

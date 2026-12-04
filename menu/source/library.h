@@ -175,4 +175,12 @@ bool RemoveFolder(const std::string& card_path);
 
 std::string HumanSize(std::uint64_t bytes);
 
+/// A game folder found on the USB drive: its folder there, its small folder on the card (kUsbGames/<name>), whether its
+/// exefs/ is on the drive, and its romfs.bin's size.
+struct UsbFound {
+    std::string dir, home;
+    bool code{};
+    std::uint64_t size{};
+};
+
 } // namespace Flow

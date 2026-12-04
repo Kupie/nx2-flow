@@ -25,6 +25,8 @@ std::FILE* g_log = nullptr;
 Result g_open_rc = 0;
 // The read form HEN is told to use: the fastest one measured (4 KiB x 4, the form known to work, until then).
 u32 g_urb = 0x1000, g_urbs = 4;
+// What the drive read at when it was opened (Platform::UsbMeasured).
+Platform::UsbSpeed g_speed;
 
 Result OpenUsbHs(Service* out) {
     return g_open_rc = smGetService(out, "usb:hs");
@@ -58,6 +60,28 @@ double Measure() {
     return ns ? 8.0 * 1e9 / (double)ns : 0;
 }
 
+// MiB/s of 24 reads of 64 KiB at places spread over the volume, out of order (what a game does between its loading
+// screens); -1 when a read failed, 0 when the volume is too small to tell.
+double MeasureApart() {
+    const UsbmsInfo* info = usbms_info();
+    const u32 piece = 0x10000, reads = 24;
+    const u32 blocks = info->block_size ? piece / info->block_size : 0;
+    if (!blocks || info->block_count <= info->partition_lba || info->block_count - info->partition_lba < blocks * reads * 2) {
+        return 0;
+    }
+    const u64 span = info->block_count - info->partition_lba - blocks;
+    std::vector<u8> buf(piece);
+    const u64 start = armGetSystemTick();
+    for (u32 i = 0; i < reads; i++) {
+        const u32 lba = info->partition_lba + static_cast<u32>(span / reads * ((i * 7) % reads));
+        if (usbms_read_blocks(lba, blocks, buf.data())) {
+            return -1;
+        }
+    }
+    const u64 ns = armTicksToNs(armGetSystemTick() - start);
+    return ns ? (reads * piece / 1048576.0) * 1e9 / (double)ns : 0;
+}
+
 // Takes the drive with room for the largest form, measures the forms and keeps the fastest. 0: mounted.
 int AttachMeasured() {
     static const u32 forms[][2] = {{0x1000, 4}, {0x4000, 4}, {0x10000, 4}};
@@ -86,6 +110,18 @@ int AttachMeasured() {
             best = mbs, g_urb = form[0], g_urbs = form[1];
         }
     }
+    double apart = 0;
+    if (!failed) {
+        usbms_set_transfer(g_urb, g_urbs);
+        apart = MeasureApart();
+        if (apart < 0) {
+            length += std::snprintf(line + length, sizeof line - length, " apart failed (%s);", usbms_error());
+            apart = 0;
+            failed = true;
+        } else {
+            length += std::snprintf(line + length, sizeof line - length, " apart 24x64K %.1f MB/s;", apart);
+        }
+    }
     if (failed) {
         // a failed transfer leaves the drive taking no more: again, at the form known to work
         g_urb = 0x1000, g_urbs = 4;
@@ -94,9 +130,8 @@ int AttachMeasured() {
             Log(line);
             return attach != 0 ? attach : -1;
         }
-    } else {
-        usbms_set_transfer(g_urb, g_urbs);
     }
+    g_speed.row = best, g_speed.apart = apart, g_speed.packet = usbms_info()->in_max_packet;
     std::snprintf(line + length, sizeof line - length, " HEN is told %ux%uK", g_urbs, g_urb >> 10);
     Log(line);
     return 0;
@@ -120,6 +155,7 @@ bool UsbOpen(std::string& why) {
         usbms_close();
         g_watching = false;
     }
+    g_speed = {};
     // (the forms of a read measured, the fastest kept: 4 KiB x 4 is the one known to work on Switch 2)
     int attach = 0;
     if (usbms_open(OpenUsbHs, Log, 3000) || (attach = AttachMeasured()) != 0) {
@@ -151,6 +187,10 @@ bool UsbOpen(std::string& why) {
     Log(line);
     g_mounted = true;
     return true;
+}
+
+UsbSpeed UsbMeasured() {
+    return g_mounted ? g_speed : UsbSpeed{};
 }
 
 void UsbReadForm(unsigned& urb_size, unsigned& urbs) {

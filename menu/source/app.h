@@ -90,7 +90,7 @@ private:
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
                      Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff, LeftGame,
-                     DeleteFile, DeleteFileSure, Cut, Join };
+                     DeleteFile, DeleteFileSure, Cut, Join, UsbSpeed };
 
     struct Row {
         std::string label;
@@ -290,7 +290,21 @@ private:
     bool source_usb{};
     std::string usb_why;
     float usb_watch{}; // (seconds to the next look for a drive put in or taken out)
-    std::vector<Game> ScanUsbGames();
+    // The drive is read on a thread of its own (app.cpp, ScanUsbDrive), so the menu keeps drawing: usb_found is what it found
+    // the last time and usb_speed what it measured; usb_scanning while it runs (the menu's own thread then leaves the drive
+    // alone), usb_stale when it is to be read once more as it ends.
+    std::vector<UsbFound> usb_found;
+    Platform::UsbSpeed usb_speed;
+    bool usb_scanning{}, usb_stale{};
+    std::vector<Game> UsbGames() const;
+    void StartUsbScan();
+    void StopUsbScan();
+    void PollUsbScan();
+    // What a slow drive is asked before a start from it (Ask::UsbSpeed), and the start held meanwhile.
+    bool usb_speed_passed{}, usb_ask_prestart{};
+    std::string usb_ask_path;
+    bool AskUsbSpeed(const Game& game);
+    void UsbSpeedAccepted();
     void SetSource(bool usb);
     int style{};                 // (its index in styles)
     std::string style_wanted;    // (menu.cfg's, until the styles are read)
