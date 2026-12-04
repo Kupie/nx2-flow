@@ -56,26 +56,26 @@ WiiFlow, and starts them.
 4. Hold **R** while you start a game on the console, to open the homebrew menu.
 5. Start **nx2-flow**.
 
-[Installation](Installation) has every step and what goes where on the card.
+[Installation](Installation.md) has every step and what goes where on the card.
 
 ## Pages
 
 | Page | What it covers |
 |---|---|
-| [Installation](Installation) | Requirements, putting it on the card, updating, removing it. |
-| [Using the menu](Using-the-menu) | The shelf, the buttons, touch, the Joy-Con 2 pointer, starting a game, a game's options, slots of saved data. |
-| [Settings](Settings) | Every row of the Settings screen. |
-| [Views and folders](Views-and-folders) | What the shelf shows (games, homebrew, both) and folders of games. |
-| [Game card backup](Game-card-backup) | Backing up the card in the slot. |
+| [Installation](Installation.md) | Requirements, putting it on the card, updating, removing it. |
+| [Using the menu](Using-the-menu.md) | The shelf, the buttons, touch, the Joy-Con 2 pointer, starting a game, a game's options, slots of saved data. |
+| [Settings](Settings.md) | Every row of the Settings screen. |
+| [Views and folders](Views-and-folders.md) | What the shelf shows (games, homebrew, both) and folders of games. |
+| [Game card backup](Game-card-backup.md) | Backing up the card in the slot. |
 | [Games from a USB drive](Games-from-a-USB-drive.md) | Highly experimental (0.7.0): games read from a USB drive as they run. What it needs, turning it on, speeds. |
 | [Games from a PC](Games-from-a-PC.md) | Highly experimental (0.7.0): games read from a computer over the network, served by the companion. Cable and Wi-Fi, speeds. |
-| [Companion app](Companion-app) | The program on the computer. |
-| [Styles](Styles) | The styles of the shelf, and every key of a style's `style.json`. |
-| [Style files guide](Style-files-guide) | Making your own style: file formats, picture and sound sizes, limits, a step-by-step tutorial and common mistakes. |
-| [Style layout.js](Style-layout-js) | The JavaScript that places the games in a style. |
-| [Style models](Style-models) | 3D models (boxes or OBJ files) in place of cases. |
-| [Compatibility and LayeredFS](Compatibility-and-LayeredFS) | How a game runs in place of another title, and what can go wrong. |
-| [FAQ](FAQ) | Common questions and problems. |
+| [Companion app](Companion-app.md) | The program on the computer. |
+| [Styles](Styles.md) | The styles of the shelf, and every key of a style's `style.json`. |
+| [Style files guide](Style-files-guide.md) | Making your own style: file formats, picture and sound sizes, limits, a step-by-step tutorial and common mistakes. |
+| [Style layout.js](Style-layout-js.md) | The JavaScript that places the games in a style. |
+| [Style models](Style-models.md) | 3D models (boxes or OBJ files) in place of cases. |
+| [Compatibility and LayeredFS](Compatibility-and-LayeredFS.md) | How a game runs in place of another title, and what can go wrong. |
+| [FAQ](FAQ.md) | Common questions and problems. |
 
 ## Help and reports
 

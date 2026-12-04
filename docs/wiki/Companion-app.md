@@ -99,7 +99,7 @@ gear, top right). It stays on your computer, in the companion's own settings fil
   48000 Hz, the rate the menu plays without resampling. **Make a WAV smaller for a style** does it to one file. Only WAV files
   are read, not MP3 or OGG.
 
-How to make a style: [Style files guide](Style-files-guide) and [Styles](Styles).
+How to make a style: [Style files guide](Style-files-guide.md) and [Styles](Styles.md).
 
 ### Shared styles
 
@@ -119,7 +119,7 @@ there, and each style is looked at before it is listed.
 ![The views editor](images/companion-views.png)
 
 Add, reorder and change the views, the games in them and their folders (`views.txt`, see
-[Views and folders](Views-and-folders)). A folder's picture can be a picture file, a game's icon or one from SteamGridDB; it is
+[Views and folders](Views-and-folders.md)). A folder's picture can be a picture file, a game's icon or one from SteamGridDB; it is
 sent as `/nx2-flow/folders/<folder name>.png`. A folder renamed later needs its picture set again.
 
 ## Menu settings
@@ -127,7 +127,7 @@ sent as `/nx2-flow/folders/<folder name>.png`. A folder renamed later needs its 
 ![Menu settings](images/companion-settings.png)
 
 The menu's settings (`menu.cfg`): style, endless shelf, covers, cases, theme, what draws the menu, the levels of sounds and
-music, the games folder and how games start. Keys the companion doesn't know are kept as they are. See [Settings](Settings).
+music, the games folder and how games start. Keys the companion doesn't know are kept as they are. See [Settings](Settings.md).
 
 ## Transfers
 
@@ -201,7 +201,7 @@ steps.
 ![Unpack a game for LayeredFS](images/companion-unpack.png)
 
 Makes the game folder that nx2-flow starts through kaiHEN's LayeredFS, as the menu makes it on the console (see
-[Unpacking NUP, NSP and XCI into game folders](Compatibility-and-LayeredFS#unpacking-nup-nsp-and-xci-into-game-folders)), so
+[Unpacking NUP, NSP and XCI into game folders](Compatibility-and-LayeredFS.md#unpacking-nup-nsp-and-xci-into-game-folders)), so
 that the console doesn't have to. It is **for LayeredFS only**: the game loader runs NUP files as they are.
 
 1. Choose the game: a NUP file (whole, or its parts together), an NSP or an XCI.
