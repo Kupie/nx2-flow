@@ -25,7 +25,7 @@ include $(DEVKITPRO)/libounce/switch2_rules
 endif
 
 TARGET   := nx2-flow
-VERSION  := 0.7.0
+VERSION  := 0.7.1
 OUT      := out
 SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style sound parts usb_switch pc_switch
 # The rules for a NUP file kept in parts are the game loader's own header: one place for both.
