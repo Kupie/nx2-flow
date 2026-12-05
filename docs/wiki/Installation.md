@@ -37,7 +37,7 @@ The folder `/nx2-flow/games/` is made the first time the menu opens, if it isn't
    system resource. A host with little memory is shown in yellow.
 
 The host matters for games started with the game loader. For games started through LayeredFS, see
-[Compatibility and LayeredFS](Compatibility-and-LayeredFS).
+[Compatibility and LayeredFS](Compatibility-and-LayeredFS.md).
 
 ## What the menu can read
 

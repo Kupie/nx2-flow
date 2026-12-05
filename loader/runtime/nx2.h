@@ -47,10 +47,12 @@ extern u32 nx2_told_mb, nx2_told_from;
 extern u32 nx2_told_learn;  // game.cfg's memory_learn=on: what a start that stood still learned is used (off by default)
 extern u32 nx2_shown;  // pictures the game has shown (nvnwatch.c)
 void nx2_told_ran_short(u32 rc);  // a mapping refused for lack of memory (svc.c)
-extern u32 nx2_game_mb, nx2_game_room_mb, nx2_game_apart_mb, nx2_game_fixed_mb, nx2_game_auto_heaps, nx2_game_remote_mb, nx2_game_sysres_kb;
+extern u32 nx2_game_mb, nx2_game_room_mb, nx2_game_apart_mb, nx2_game_fixed_mb, nx2_game_auto_heaps, nx2_game_remote_mb, nx2_game_sysres_kb, nx2_game_stack_bytes;
 extern s64 nx2_game_save_data_size, nx2_game_save_journal_size;
+extern int nx2_game_startup_user_account;  // control.nacp StartupUserAccount (-1: unknown/none found, 0: None, 1+: Required)
 int nx2_nup_meta_first_fact(const u8 *meta, u64 meta_size);
 int nx2_nup_meta_save_sizes(const u8 *meta, u64 meta_size, int first_fact, s64 *out_data, s64 *out_journal);
+int nx2_nup_meta_startup_user_account(const u8 *meta, u64 meta_size, int first_fact, int *out_mode);
 int nx2_game_open(const char *nup_path);  // 0: the game's NUP file was read and its modules are in memory
 extern u8 *nx2_big_at;                    // the stretch of the program's memory kept for the loader's large pieces (game.c)
 extern u64 nx2_big_size;
@@ -90,6 +92,7 @@ typedef struct {
     u64 image_size, text_size, ro_off, ro_size;
     const u32 *svcs;
     u32 nsvcs;
+    u64 prefix;  // bytes kept before image for the NRO header and SVC thunks (0 = page-rounded to fit nsvcs)
 } Nx2Image;
 #ifdef NX2_LOADER  // (filled in as the game's NUP file is read)
 extern Nx2Image nx2_images[];

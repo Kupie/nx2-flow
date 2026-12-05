@@ -63,4 +63,4 @@ The XCI file shows on the shelf like any other game. To start it:
 3. When it is unpacked, the XCI file is deleted (a card of several games keeps it).
 4. Press **A** on the new game folder to start it.
 
-See [Using the menu](Using-the-menu#starting-a-game).
+See [Using the menu](Using-the-menu.md#starting-a-game).

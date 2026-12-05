@@ -576,6 +576,20 @@ function layout(ctx) {
         "ringWidth": 2
       },
       {
+        "action": "source",
+        "x": 352,
+        "y": 680,
+        "w": 58,
+        "h": 42,
+        "shape": "rounded",
+        "background": "#FFFFFF",
+        "color": "#8A9096",
+        "text": "{source}",
+        "textSize": 17,
+        "ring": "#D3D7DB",
+        "ringWidth": 2
+      },
+      {
         "action": "start_settings",
         "x": 990,
         "y": 680,

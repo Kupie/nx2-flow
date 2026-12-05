@@ -21,6 +21,8 @@ inline constexpr const char* kName = "nx2-flow";
 inline constexpr const char* kHome = "/nx2-flow";
 inline constexpr const char* kDefaultGames = "/nx2-flow/games";
 inline constexpr const char* kCovers = "/nx2-flow/covers";
+inline constexpr const char* kPcGames = "/nx2-flow/pc";     // (the card's side of the games on a PC: Game::net_host)
+inline constexpr const char* kUsbGames = "/nx2-flow/usb";   // (the card's side of the games on a USB drive: Game::usb_image)
 inline constexpr const char* kCache = "/nx2-flow/cache";
 inline constexpr const char* kMenuCfg = "/nx2-flow/menu.cfg";
 inline constexpr const char* kMenuNro = "/switch/nx2-flow/nx2-flow.nro";
@@ -70,6 +72,11 @@ struct Game {
     // when the user says so, or (a NUP) run by the game loader where LayeredFS can't be used.
     std::vector<Game> dups;
     bool Nx2Layered() const { return form == Form::Folder && path.rfind("/nx2/", 0) == 0; } // nx2-layered's own folder
+    // Folder, on a USB drive (Settings > Games from): its RomFS image there ("usb:/<path>/romfs.bin") and its exefs/ there. `path`
+    // is then its small folder on the card (kUsbGames/<name>): its code, name and icon, copied from the drive.
+    std::string usb_image, usb_code;
+    std::string net_host;  // (a game on a PC: usb_image and usb_code are its files there, this the PC's "address:port")
+    bool OnUsb() const { return !usb_image.empty(); }
 
     // The container, as a path of the card: what the game loader is given to run it, and what
     // the game is known by here. A whole file; of a container cut in parts, the first part, or
@@ -111,6 +118,9 @@ std::uint64_t RomfsBytes(const std::string& card_path);
 
 /// A game folder's name for a game: its title made fit for a folder of the card, or `fallback` when nothing of it is left.
 std::string FolderNameFor(const std::string& title, const std::string& fallback);
+
+/// Whether the card takes a folder of this name where it is (it is made, and removed again). For a name not there yet.
+bool CardTakesName(const std::string& card_path);
 
 /// A game folder read as the shelf shows it (its info.txt, else nx2-layered's direct.txt, else its program): its title id and name.
 Game FolderGame(const std::string& card_path);
@@ -169,5 +179,13 @@ bool CopyFolder(const std::string& from_card_path, const std::string& to_card_pa
 bool RemoveFolder(const std::string& card_path);
 
 std::string HumanSize(std::uint64_t bytes);
+
+/// A game folder found on the USB drive: its folder there, its small folder on the card (kUsbGames/<name>), whether its
+/// exefs/ is on the drive, and its romfs.bin's size.
+struct UsbFound {
+    std::string dir, home;
+    bool code{};
+    std::uint64_t size{};
+};
 
 } // namespace Flow

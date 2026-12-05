@@ -53,6 +53,7 @@ typedef struct {
     int sdsaves;            // its saves served straight from its slot on the card by the stand-in module (the title's own saves
                             // not swapped): needs the module and kaiHEN 20261201; else, or when not set, swapped as before
     int svc_ok;             // the user was told the title doesn't allow services the game uses, and goes on
+    unsigned gpu_mb;        // graphics memory (main.npdm's word 0x10) forced to this many MB; 0: the game's own
 } LfsGame;
 
 /// What a start would do, told before it: the title it would run in place of and how its save compares. Nothing is moved.
@@ -97,6 +98,11 @@ int lfs_in_place(void);
 
 /// The titles a game of this kind can run in place of, the game's own installed copy among them when `self` is set: their ids
 /// and names, at most `max`. -1 when the console's list of games can't be read.
+/// Whether the HEN on the card reads a RomFS image from a USB drive (the USB build of the nx2 fork).
+int lfs_hen_reads_usb(void);
+int lfs_hen_reads_net(void);
+/// (nx2-usb) Every title on the console, unfiltered: ids and names, at most `max`; -1 when the list can't be read.
+int lfs_all_titles(uint64_t* ids, char (*names)[80], int max);
 int lfs_titles(int kind, int aspace, uint64_t game, int self, uint64_t* ids, char (*names)[80], int max);
 /// A game an earlier start left in a title's place with no record of it: lfs_launch answers 5 when it finds one where its own
 /// game was to go. lfs_left tells what is known of it (0: none found), lfs_left_fits whether a folder can take it (it has none
@@ -110,6 +116,14 @@ typedef struct {
 int lfs_left(LfsLeft* out);
 int lfs_left_fits(const char* home);
 int lfs_left_back(const char* home, char* msg, size_t size);
+/// (a game read from a USB drive) The game's RomFS image there, "usb:/<path>", written in nx2.ini with replace = 1 and the read size;
+/// NULL: the game's own romfs.bin or romfs/.
+extern const char* lfs_usb_image;
+/* (the image is on a PC, "address:port", and lfs_usb_image its path there: nx2.ini says image = net:/... and net_host) */
+extern const char* lfs_net_host;
+extern unsigned lfs_usb_urb, lfs_usb_urbs;
+/// (nx2-usb) Set: the title chosen (mode 3) is taken whatever nx2-flow would say of it (only logged).
+extern int lfs_unfiltered;
 /// The title the homebrew menu was opened over (an enhanced edition's by its 01 record).
 uint64_t lfs_host_title(void);
 

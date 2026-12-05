@@ -1,8 +1,8 @@
 # Style files guide
 
 A practical guide to the files a style is made of: which formats the menu reads, what sizes work best, the limits, and
-how to make and test a style step by step. The full list of keys is in [Styles](Styles); the layout's JavaScript is in
-[Style layout.js](Style-layout-js); 3D models are in [Style models](Style-models).
+how to make and test a style step by step. The full list of keys is in [Styles](Styles.md); the layout's JavaScript is in
+[Style layout.js](Style-layout-js.md); 3D models are in [Style models](Style-models.md).
 
 ## A style's folder
 
@@ -85,7 +85,7 @@ cost no memory.
 |---|---|---|
 | `style.json` | read up to about 1 MB | strict JSON: no comments, no trailing commas, double quotes only |
 | `layout.js` | read up to about 1 MB | loaded in 500 ms at most; `layout(ctx)` has 40 ms a frame and 32 MB of memory |
-| an OBJ file | read up to about 1 MB, about 20000 faces | a longer file is cut; see [Style models](Style-models#obj-files) |
+| an OBJ file | read up to about 1 MB, about 20000 faces | a longer file is cut; see [Style models](Style-models.md#obj-files) |
 
 Save them as UTF-8 text. A file cut at 1 MB fails to parse, so keep them far below that.
 
@@ -110,7 +110,7 @@ Anything past a limit is left out without an error.
 
 ## Models
 
-Two kinds, both in `style.json`'s `"models"` (see [Style models](Style-models)):
+Two kinds, both in `style.json`'s `"models"` (see [Style models](Style-models.md)):
 
 - **Boxes** (`parts`): each box is `[x, y, z, w, h, d]` in units of the item's height, with one flat colour, and
   optionally the game's picture on one face. Up to 200 boxes. Work in built-ins too.
@@ -121,7 +121,7 @@ Two kinds, both in `style.json`'s `"models"` (see [Style models](Style-models)):
 ## Sounds and music
 
 A style on the card can replace any of the menu's sound effects and add music (keys in
-[Styles](Styles#sounds-and-music)). The menu's own effects are synthesized, so a style without `"sounds"` still makes
+[Styles](Styles.md#sounds-and-music)). The menu's own effects are synthesized, so a style without `"sounds"` still makes
 sounds; there is no music unless a style brings it.
 
 | | effects (`"sounds"`) | music (`"music"`) |
@@ -173,7 +173,7 @@ The copy is a normal folder on the card: rename it if you like (the folder's nam
 letters, digits, `-` and `_`).
 
 Another way, to change only the look: make a folder with just a `style.json` that says `"layout": "builtin:grid"` (or
-any built-in's id). See the built-ins' list in [Styles](Styles#the-built-in-styles).
+any built-in's id). See the built-ins' list in [Styles](Styles.md#the-built-in-styles).
 
 ### 2. Edit style.json
 
@@ -201,7 +201,7 @@ Open it on a computer (card in a card reader, or over FTP). Start with the parts
 
 `layout(ctx)` returns one object per game to draw: where (`x`, `y`), how big (`h`), how turned, with a plate, an
 outline, a label. Change the numbers at the top of the copied file first (sizes, gaps, columns), then the rest. The API
-is in [Style layout.js](Style-layout-js). There is no `console.log`; to see a value, put it in a label for a moment.
+is in [Style layout.js](Style-layout-js.md). There is no `console.log`; to see a value, put it in a label for a moment.
 
 ### 4. Test it on the console
 

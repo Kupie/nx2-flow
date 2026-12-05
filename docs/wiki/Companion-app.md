@@ -10,14 +10,21 @@
 | **Linux** | [**AppImage**](https://github.com/Olmectron/nx2-flow-companion/releases/latest/download/nx2-flow-companion-linux-x86_64.AppImage) | Make it executable (`chmod +x`), then double-click it. |
 | **Linux**, as a folder | [**.tar.gz**](https://github.com/Olmectron/nx2-flow-companion/releases/latest/download/nx2-flow-companion-linux-x86_64.tar.gz) | Unpack it and run `nx2-flow-companion`. |
 
-**To try: [0.5.0, a pre-release](https://github.com/Olmectron/nx2-flow-companion/releases/tag/v0.5.0)**: [Send a game](#send-a-game-050-pre-release), files
-in parts for a FAT32 card, the card's type found by itself, and `prod.keys` sent to the console. Parts of it need a nx2-flow newer
-than 0.6.4.
+> [!CAUTION]
+> **To try: [0.6.0, a pre-release](https://github.com/Olmectron/nx2-flow-companion/releases/tag/v0.6.0), with
+> [Serve games](#serve-games-060-pre-release-highly-experimental)**: the games stay on this computer and are played on the
+> console over the local network. **Highly experimental, at your own risk.** It needs nx2-flow 0.7.0 and the nx2 fork's
+> kaiHEN files that come with it: see [Games from a PC](Games-from-a-PC.md).
+
+0.6.0 also has what [0.5.0](https://github.com/Olmectron/nx2-flow-companion/releases/tag/v0.5.0) brought:
+[Send a game](#send-a-game-050-pre-release), files in parts for a FAT32 card, the card's type found by itself, and
+`prod.keys` sent to the console.
 
 The companion is a program for your computer (Windows, macOS, Linux) that gets the SD card ready for nx2-flow: the games'
 pictures, styles, views and settings, and games unpacked for LayeredFS. It works with the card in a reader or over the local
 network; the console needs no internet connection. Its source is at
-[nx2-flow-companion](https://github.com/Olmectron/nx2-flow-companion). This page is about version 0.4.1, and 0.5.0 (a pre-release) where it says so.
+[nx2-flow-companion](https://github.com/Olmectron/nx2-flow-companion). This page is about version 0.4.1, and 0.5.0 and 0.6.0
+(pre-releases) where it says so.
 
 ![The styles page](images/companion-styles.png)
 
@@ -31,6 +38,7 @@ network; the console needs no internet connection. Its source is at
 | [Menu settings](#menu-settings) | Edits the menu's settings. |
 | [Transfers](#transfers) | What is being sent, with its progress. |
 | [Send a game](#send-a-game-050-pre-release) | Puts a NUP, NSP, XCI or game folder in the games folder, ready to play (0.5.0). |
+| [Serve games](#serve-games-060-pre-release-highly-experimental) | Serves a folder of games to the console over the network: they are played without copying them to the card (0.6.0, highly experimental). |
 | [Unpack (LayeredFS)](#unpack-layeredfs) | Makes a NUP, NSP or XCI into a game folder for LayeredFS. |
 | [Compress NUP](#compress-nup) | Repacks a NUP file as LZ4B. |
 
@@ -91,7 +99,7 @@ gear, top right). It stays on your computer, in the companion's own settings fil
   48000 Hz, the rate the menu plays without resampling. **Make a WAV smaller for a style** does it to one file. Only WAV files
   are read, not MP3 or OGG.
 
-How to make a style: [Style files guide](Style-files-guide) and [Styles](Styles).
+How to make a style: [Style files guide](Style-files-guide.md) and [Styles](Styles.md).
 
 ### Shared styles
 
@@ -111,7 +119,7 @@ there, and each style is looked at before it is listed.
 ![The views editor](images/companion-views.png)
 
 Add, reorder and change the views, the games in them and their folders (`views.txt`, see
-[Views and folders](Views-and-folders)). A folder's picture can be a picture file, a game's icon or one from SteamGridDB; it is
+[Views and folders](Views-and-folders.md)). A folder's picture can be a picture file, a game's icon or one from SteamGridDB; it is
 sent as `/nx2-flow/folders/<folder name>.png`. A folder renamed later needs its picture set again.
 
 ## Menu settings
@@ -119,7 +127,7 @@ sent as `/nx2-flow/folders/<folder name>.png`. A folder renamed later needs its 
 ![Menu settings](images/companion-settings.png)
 
 The menu's settings (`menu.cfg`): style, endless shelf, covers, cases, theme, what draws the menu, the levels of sounds and
-music, the games folder and how games start. Keys the companion doesn't know are kept as they are. See [Settings](Settings).
+music, the games folder and how games start. Keys the companion doesn't know are kept as they are. See [Settings](Settings.md).
 
 ## Transfers
 
@@ -151,12 +159,49 @@ Needs a nx2-flow newer than 0.6.4: the card's type from the console, NSP and XCI
 > loader; NSP and XCI parts were read by the coming nx2-flow. Not tried yet: a real FAT32 card, and games sent to the console by
 > the companion itself.
 
+## Serve games (0.6.0, pre-release, highly experimental)
+
+> [!CAUTION]
+> **Highly experimental. Try it at your own risk**: no warranty, and no responsibility taken for any damage or loss. It
+> needs nx2-flow 0.7.0 and the nx2 fork's kaiHEN files on the console's card. The whole of it, step by step, is in
+> **[Games from a PC](Games-from-a-PC.md)**.
+
+![Serve games](images/companion-serve.png)
+
+Serves a folder of game folders of this computer (each with its `exefs/` and `romfs.bin`: what
+[Unpack](#unpack-layeredfs) writes to a folder) to a console on the same local network. In nx2-flow, **Settings > Games
+from: PC (network)** lists them; a game's small files are copied to the card, and its RomFS is read from the computer as
+it plays.
+
+- **The folder**: the page lists the games it finds in it.
+- **The network the console is on**: tick it. A cable is advised; a wireless network works, with the risks the page tells
+  of when one is ticked.
+- **Serve the games**, and **Stop serving**. While it serves, the page shows the consoles connected, what they read and
+  how fast, and a log. The computer is kept awake.
+- nx2-flow finds the computer by itself; where it doesn't, type one of the addresses the page shows in nx2-flow's
+  Settings > PC address.
+- The server only reads, only under that folder, and only answers addresses of a local network. It has no password:
+  anyone on the networks ticked can read the folder while it is served.
+- While a game runs, don't stop serving, close the companion or unplug the cable: the game's reads fail, and the game
+  with them.
+
+### A cable straight to the console
+
+![A cable straight to the console](images/companion-serve-cable.png)
+
+For a network cable that goes from the computer to the console (or its dock) with nothing else on it, the same page runs
+a network of the two alone (on Windows only, for now): it gives the console an address and answers its connection test,
+and nothing more. The console doesn't reach the internet through it; never turn on Windows' internet sharing for that
+cable. It only starts on an adapter whose address was set by hand and that has no gateway, so that it can't take a
+network's devices off the internet. [Games from a PC](Games-from-a-PC.md#a-cable-straight-to-the-console) has the
+steps.
+
 ## Unpack (LayeredFS)
 
 ![Unpack a game for LayeredFS](images/companion-unpack.png)
 
 Makes the game folder that nx2-flow starts through kaiHEN's LayeredFS, as the menu makes it on the console (see
-[Unpacking NUP, NSP and XCI into game folders](Compatibility-and-LayeredFS#unpacking-nup-nsp-and-xci-into-game-folders)), so
+[Unpacking NUP, NSP and XCI into game folders](Compatibility-and-LayeredFS.md#unpacking-nup-nsp-and-xci-into-game-folders)), so
 that the console doesn't have to. It is **for LayeredFS only**: the game loader runs NUP files as they are.
 
 1. Choose the game: a NUP file (whole, or its parts together), an NSP or an XCI.

@@ -13,7 +13,7 @@
 | Under the games | The selected game's name, publisher, version and slot of saved data. |
 | Bottom | Buttons: Settings (gear), Receive files (signal), the game's buttons, and Exit (power). |
 
-Some styles move, hide or replace these parts. See [Styles](Styles).
+Some styles move, hide or replace these parts. See [Styles](Styles.md).
 
 ## Buttons on the shelf
 
@@ -25,9 +25,9 @@ Some styles move, hide or replace these parts. See [Styles](Styles).
 | **L** / **R** | The previous or next style. |
 | **ZL** / **ZR** | Jump several games back or forward (a page of a grid, a screenful of a list, five on a shelf). |
 | **X** / **Y** | Jump to the next or previous first letter. |
-| Left stick pressed in | The next view (see [Views and folders](Views-and-folders)). |
+| Left stick pressed in | The next view (see [Views and folders](Views-and-folders.md)). |
 
-Held directions repeat. With **Endless shelf** on (see [Settings](Settings)), the first game comes again after the last.
+Held directions repeat. With **Endless shelf** on (see [Settings](Settings.md)), the first game comes again after the last.
 
 ### Arranged styles
 
@@ -44,8 +44,8 @@ In the arranged styles that show folders (Channels, Glass, Pastel):
 - **A** on an empty place makes a new folder there. Type its name at once.
 - Pick a game up (hold **A**), move onto a folder and press **A**: the game goes into the folder.
 
-See [Views and folders](Views-and-folders#making-a-folder-on-the-shelf), and for a folder's picture,
-[A folder's picture](Views-and-folders#a-folders-picture).
+See [Views and folders](Views-and-folders.md#making-a-folder-on-the-shelf), and for a folder's picture,
+[A folder's picture](Views-and-folders.md#a-folders-picture).
 
 ### The buttons on the screen
 
@@ -79,7 +79,7 @@ top right.
 ### When there are no games
 
 The shelf says **No games here yet**, and where it looks for them. Put games in that folder, pick another folder in
-[Settings](Settings), or receive them from a computer (the signal button). In a view with nothing in it, the shelf says
+[Settings](Settings.md), or receive them from a computer (the signal button). In a view with nothing in it, the shelf says
 **Nothing in this view**: press the left stick in for the next view.
 
 ![An empty shelf](images/no-games.png)
@@ -114,7 +114,7 @@ Slide a Joy-Con 2 on a table, as a mouse. A cursor shows on the screen.
 
 ## Starting a game
 
-Select it and press **A**. What happens depends on the game and on [Settings](Settings) > **Start games**.
+Select it and press **A**. What happens depends on the game and on [Settings](Settings.md) > **Start games**.
 
 ### A game folder (through LayeredFS)
 
@@ -161,7 +161,7 @@ When the game closes, nx2-flow opens again.
 | Start it from HOME | The title is on a game card that isn't in. Insert the card and start the title from the HOME menu. **X** opens the start settings, to choose another title. |
 | Not everything could be put back | Shown when nx2-flow opens, if putting back a LayeredFS start failed. Read what it says. |
 
-[Compatibility and LayeredFS](Compatibility-and-LayeredFS) explains these.
+[Compatibility and LayeredFS](Compatibility-and-LayeredFS.md) explains these.
 
 ## Start settings
 
@@ -175,7 +175,7 @@ The screen before a start through LayeredFS. It opens when you press **A** on a 
 | In place of | The installed title the game runs in place of: *Automatic*, *The title the menu is opened over*, *At random*, or one title. |
 | Saved data | Which slot of saves the game plays with. Left and right change it. **A** opens the slots. |
 | Saves (in place of itself) | Shown instead when the game runs in place of its own installed copy. *The console's saves* (recommended), or a slot. |
-| Whole RomFS | *As the menu says*, *On* or *Off*. See [Settings](Settings). |
+| Whole RomFS | *As the menu says*, *On* or *Off*. See [Settings](Settings.md). |
 | Don't show this again | *Yes*: **A** on the game starts it at once. The Start settings button still opens this screen. |
 | Start (game name) | Starts the game. |
 
@@ -208,7 +208,7 @@ Focus **Options** and press **A**.
 | Whole RomFS | *As the menu says*, *On* or *Off*. |
 | Advanced | Opens the advanced options, after a warning. |
 | View crash log / View last log | Shows `crash.txt` or `log.txt` on the console. Shown when the game has one. |
-| Views and folders | **A** opens the list of your views and of the folders of the view in use: **A** puts the game in or takes it out. See [Views and folders](Views-and-folders#putting-things-in-a-view-or-a-folder). |
+| Views and folders | **A** opens the list of your views and of the folders of the view in use: **A** puts the game in or takes it out. See [Views and folders](Views-and-folders.md#putting-things-in-a-view-or-a-folder). |
 
 | Button | What it does |
 |---|---|
@@ -283,7 +283,7 @@ Press the signal button on the shelf, or **Settings > Receive files from a compu
 ![Receiving files](images/transfer.png)
 
 1. The screen shows the console's address and the port, **28302**.
-2. On the computer, send files to that address with the [Companion app](Companion-app), or with any program that sends to
+2. On the computer, send files to that address with the [Companion app](Companion-app.md), or with any program that sends to
    Toronja Transfer (same port, same commands).
 3. A bar shows each file as it arrives, with its size and speed.
 4. Press **B** (or ZL) to leave. If a file is still coming, the menu asks first: leaving deletes what arrived of that file.

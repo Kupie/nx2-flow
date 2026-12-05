@@ -9,23 +9,30 @@
 #                        try it against a sender with no console, or against itself
 #   make partstest       a PC program that checks how games kept in parts are listed and read
 #                        (tools/test_parts.sh builds both, makes their pretend cards and runs them)
+#   make nuptoctest      a PC program that checks the loader's holding of a NUP file's table of contents
+#                        to its own size (with the sanitizers; `make nuptoctest SANITIZE=` without them)
 #   make font            source/font_baked.h again (tools/bake_font.py)
 #   make stylecheck      check that source/styles_builtin.h matches styles/
 #   make clean
 
+# The PC programs and their tests build with the PC's compiler; only the console program needs devkitPro.
+HOST_GOALS := clean preview nettest partstest splittest nacptest copytest diagtest healthtest lz4btest nuptoctest initest font stylecheck
 ifeq ($(strip $(DEVKITPRO)),)
+ifneq ($(filter-out $(HOST_GOALS),$(or $(MAKECMDGOALS),all)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
+endif
+else
+include $(DEVKITPRO)/libounce/switch2_rules
 endif
 
 TARGET   := nx2-flow
-VERSION  := 0.6.5
+VERSION  := 0.7.1
 OUT      := out
-SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style sound parts
+SOURCES  := app covers diagnostics images library nup transfer nup_health extract main_switch gpu style sound parts usb_switch pc_switch
 # The rules for a NUP file kept in parts are the game loader's own header: one place for both.
 PARTS    := ../loader/runtime
-HEADERS  := $(wildcard source/*.h) $(PARTS)/nupparts.h $(PARTS)/nup_title.h $(PARTS)/lz4b.h
+HEADERS  := $(wildcard source/*.h) $(PARTS)/nupparts.h $(PARTS)/nup_title.h $(PARTS)/lz4b.h $(PARTS)/nup_toc.h
 
-include $(DEVKITPRO)/libounce/switch2_rules
 ARCH     := $(SWITCH2_CPU) -mtp=soft -fPIE
 DEFINES  := -D__SWITCH__ -D__SWITCH2__
 LIBDIRS  := $(PORTLIBS) $(LIBNX) $(DEVKITPRO)/portlibs/switch
@@ -48,8 +55,10 @@ CFLAGS   := -g -O2 -Wall -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDES) -std
 # The styles' JavaScript (style/): QuickJS-ng, MIT (third_party/quickjs, its LICENSE).
 QJS      := third_party/quickjs
 QJS_C    := quickjs libregexp libunicode dtoa
-OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o) $(OUT)/lfs_run.o $(foreach z,$(ZSTD_C),$(OUT)/zstd/$(z).o) $(foreach q,$(QJS_C),$(OUT)/qjs/$(q).o)
-HEADERS  += $(wildcard source/lfs/*.h)
+# A USB drive (experimental): usb/, its reader, with FatFs (BSD-style, usb/fatfs/LICENSE.txt), read-only.
+USB_C    := usbms usbms_hs fatfs/ff fatfs/ffunicode
+OBJECTS  := $(foreach s,$(SOURCES),$(OUT)/$(s).o) $(OUT)/lfs_run.o $(foreach u,$(USB_C),$(OUT)/usb/$(u).o) $(foreach z,$(ZSTD_C),$(OUT)/zstd/$(z).o) $(foreach q,$(QJS_C),$(OUT)/qjs/$(q).o)
+HEADERS  += $(wildcard source/lfs/*.h) $(wildcard source/usb/*.h)
 .DEFAULT_GOAL := all
 
 $(OUT)/extract.o: CXXFLAGS += -I$(ZSTD)
@@ -63,6 +72,14 @@ source/styles_builtin.h: tools/embed_styles.py $(wildcard styles/*/*)
 $(OUT)/lfs_run.o: source/lfs/lfs_run.c $(wildcard source/lfs/*.h) | $(OUT)
 	$(CC) $(CFLAGS) -Wno-format-truncation -c $< -o $@
 
+$(OUT)/usb/fatfs/%.o: source/usb/fatfs/%.c source/usb/ffconf.h
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Isource/usb -w -c $< -o $@
+
+$(OUT)/usb/%.o: source/usb/%.c $(wildcard source/usb/*.h)
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Isource/usb -Wextra -c $< -o $@
+
 $(OUT)/qjs/%.o: $(QJS)/%.c
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -w -c $< -o $@
@@ -75,8 +92,12 @@ $(OUT)/zstd/%.o: $(ZSTD)/%.c
 HOSTCXX  ?= g++
 PYTHON   ?= python
 
-.PHONY: all clean preview nettest partstest splittest nacptest copytest diagtest healthtest lz4btest font stylecheck
+.PHONY: all clean preview nettest partstest splittest nacptest copytest diagtest healthtest lz4btest nuptoctest initest font stylecheck
 all: $(OUT)/$(TARGET).nro
+
+# The test of the table of contents is built with the address and undefined-behaviour sanitizers, as the C side of the loader
+# reads what a card gives it: `make nuptoctest SANITIZE=` builds it without them.
+SANITIZE ?= -fsanitize=address,undefined
 
 $(OUT):
 	mkdir -p $@
@@ -156,6 +177,18 @@ healthtest:
 lz4btest:
 	mkdir -p $(OUT)/preview
 	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Wextra -pthread -I$(PARTS) preview/lz4b_test.cpp -o $(OUT)/preview/lz4b_test$(EXE)
+
+# The loader's holding of a NUP table of contents to its own size (../loader/runtime/nup_toc.h), on a PC. With the sanitizers
+# as they are by default, or without: `make nuptoctest SANITIZE=`.
+nuptoctest:
+	mkdir -p $(OUT)/preview
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra $(SANITIZE) -I$(PARTS) preview/nup_toc_test.c -o $(OUT)/preview/nup_toc_test$(EXE)
+
+# Host unit tests for kaiHEN's config (kaihen.ini [layeredfs] enabled + the layeredfs/disabled marker fall-back).
+initest:
+	mkdir -p $(OUT)/preview
+	$(HOSTCXX) -std=gnu++20 -O2 -Wall -Wextra -Isource preview/kaihen_ini_test.cpp -o $(OUT)/preview/kaihen_ini_test$(EXE)
+	$(OUT)/preview/kaihen_ini_test$(EXE)
 
 font:
 	$(PYTHON) tools/bake_font.py

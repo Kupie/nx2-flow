@@ -4,7 +4,7 @@ A style can draw each game as its own 3D object instead of a case: a cartridge, 
 are defined in `style.json`'s `"models"` and used by `layout.js` items with `model: "<name>"`. Each model can be built
 from **boxes** (`parts`) or read from an **OBJ file**, and any face can show the game's picture (its **label**).
 
-See [[Styles]] for style.json and [Style layout.js](Style-layout-js) for the layout.
+See [[Styles]] for style.json and [Style layout.js](Style-layout-js.md) for the layout.
 
 | | |
 |---|---|
