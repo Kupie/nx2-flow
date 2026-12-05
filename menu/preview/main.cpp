@@ -108,6 +108,92 @@ std::vector<std::pair<std::string, std::string>> Users() {
 void EndNow() {
     std::exit(0);
 }
+// (no USB drive on a PC, and no console's network: pretend ones when the pictures of them are made, with game folders of
+// games that don't exist)
+bool g_pretend_drive = false, g_pretend_pc = false, g_pretend_wifi = false;
+bool g_pretend_stock = false; // (a card whose kaiHEN reads games from the SD card only)
+const char* const kPretendGames[] = {"Lantern Harbor", "Paper Comet", "Quiet Tides"};
+std::vector<UsbEntry> PretendList(const std::string& path) {
+    std::vector<UsbEntry> out;
+    if (path == "/") {
+        for (const char* name : kPretendGames) {
+            out.push_back({name, true, 0});
+        }
+    } else if (path.find('/', 1) == std::string::npos) {
+        out = {{"exefs", true, 0}, {"info.txt", false, 96}, {"romfs.bin", false, 1800ull << 20}};
+    }
+    return out;
+}
+/// (of a pretend game's files only its info.txt is made: its name on the shelf)
+bool PretendCopy(const std::string& from, const std::string& to_card_path) {
+    if (from.size() < 9 || from.compare(from.size() - 9, 9, "/info.txt") != 0) {
+        return false;
+    }
+    const std::string title = from.substr(1, from.size() - 10);
+    std::FILE* f = std::fopen(Flow::OnCard(to_card_path).c_str(), "wb");
+    if (!f) {
+        return false;
+    }
+    std::fprintf(f, "title_id=0100aabb%08x\nkind=1\ntitle=%s\npublisher=Driftwood Works\nversion=1.0.0\n",
+                 static_cast<unsigned>(std::hash<std::string>{}(title) & 0xfffff000u), title.c_str());
+    std::fclose(f);
+    return true;
+}
+bool UsbOpen(std::string& why) {
+    why = g_pretend_drive ? "" : "no USB drive on a PC";
+    return g_pretend_drive;
+}
+void UsbClose() {}
+UsbSpeed UsbMeasured() {
+    return g_pretend_drive ? UsbSpeed{38.0, 21.0, 1024} : UsbSpeed{};
+}
+bool UsbChanged() {
+    return false;
+}
+std::vector<UsbEntry> UsbList(const std::string& path) {
+    return g_pretend_drive ? PretendList(path) : std::vector<UsbEntry>{};
+}
+std::uint64_t UsbImageSize(const std::string&) {
+    return g_pretend_drive ? 1800ull << 20 : 0;
+}
+bool UsbCopy(const std::string& from, const std::string& to, std::string& why) {
+    why = "no USB drive on a PC";
+    return g_pretend_drive && PretendCopy(from, to);
+}
+bool HenReadsUsb() {
+    return !g_pretend_stock;
+}
+// (no console's network on a PC)
+bool PcFind(std::string& host, std::string& why) {
+    why = g_pretend_pc ? "" : "not on a console";
+    host = g_pretend_pc ? "192.168.0.67:28380" : "";
+    return g_pretend_pc;
+}
+bool PcOpen(const std::string&, std::string& why) {
+    why = g_pretend_pc ? "" : "not on a console";
+    return g_pretend_pc;
+}
+void PcClose() {}
+std::vector<UsbEntry> PcList(const std::string& path) {
+    return g_pretend_pc ? PretendList(path) : std::vector<UsbEntry>{};
+}
+std::uint64_t PcImageSize(const std::string&) {
+    return g_pretend_pc ? 1800ull << 20 : 0;
+}
+bool PcCopy(const std::string& from, const std::string& to, std::string& why) {
+    why = "not on a console";
+    return g_pretend_pc && PretendCopy(from, to);
+}
+double PcMeasure(const std::string&) {
+    return g_pretend_pc ? (g_pretend_wifi ? 14.0 : 58.0) : 0;
+}
+bool PcWifi(unsigned& strength) {
+    strength = 2;
+    return g_pretend_wifi;
+}
+bool HenReadsNet() {
+    return !g_pretend_stock;
+}
 std::vector<std::pair<std::uint64_t, std::string>> DonorTitles(int, int, std::uint64_t, bool) {
     return {{0x0400F00000001000ull, "A native title"}};
 }
@@ -625,6 +711,54 @@ int main(int argc, char** argv) {
     scripts.Shot("53-views");
     scripts.Press(Key('b'), 30);
     scripts.Press(Key('b'), 30);
+    // where the games are read from: the SD card, a (pretend) USB drive, a (pretend) PC on the network
+    {
+        Run from;
+        from.out = argv[2];
+        from.app.Start();
+        from.Press({}, 240);
+        from.Act("settings", 30);
+        from.Press(Key('D'), 1, 20);
+        from.Shot("70-games-from-sd");
+        // with a kaiHEN that reads games from the SD card only: neither can be chosen, and it is said
+        Platform::g_pretend_stock = true;
+        from.Press(Key('R'), 1, 30);
+        from.Shot("69-games-from-refused");
+        from.Press(Key('L'), 1, 30);
+        from.Press({}, 300);
+        Platform::g_pretend_stock = false;
+        Platform::g_pretend_drive = true;
+        from.Press(Key('R'), 240); // (a USB drive: read on its thread, then listed)
+        from.Shot("71-games-from-usb");
+        from.Press(Key('D'), 1, 20);
+        from.Shot("72-usb-speed");
+        from.Press(Key('U'), 1, 20);
+        Platform::g_pretend_pc = true;
+        from.Press(Key('R'), 240); // (a PC)
+        from.Shot("73-games-from-pc");
+        from.Press(Key('D'), 1, 20);
+        from.Shot("74-pc-speed");
+        from.Press(Key('D'), 1, 20);
+        from.Shot("75-pc-address");
+        from.Press(Key('b'), 60);
+        from.Press({}, 400);
+        from.Shot("76-shelf-from-pc");
+        // over Wi-Fi: measured again, and asked before a start
+        Platform::g_pretend_wifi = true;
+        from.Act("settings", 30);
+        from.Press(Key('D'), 2, 20);
+        from.Press(Key('a'), 240);
+        from.Shot("77-pc-speed-wifi");
+        from.Press(Key('b'), 60);
+        from.Press(Key('L'), 3, 30); // (onto one of the PC's games)
+        from.Press({}, 400);
+        from.Shot("78-shelf-pc-game");
+        from.Press(Key('a'), 60);
+        from.Shot("79-start-over-wifi");
+        from.Press(Key('a'), 60);
+        from.Shot("80-start-over-wifi-2");
+        Platform::g_pretend_drive = Platform::g_pretend_pc = Platform::g_pretend_wifi = false;
+    }
     for (const char* id : {"cartridges", "pixel-list", "super", "pastel", "cards", "details", "boxes", "channels", "glass", "front"}) {
         scripts.app.UseStyleNamed(id);
         scripts.Press({}, 120);

@@ -17,7 +17,7 @@ There is no DOM, no `console`, no file or network access, and no timers: the fun
   frames in a row. The 4th stopped call in a row counts as a failure (below).
 - The JavaScript memory limit is 32 MB and the stack 256 KB.
 - Built-in styles with a `"native"` key are drawn by the menu's own code in software mode, without running their
-  `layout.js`. Your own styles always run it (see [Styles](Styles#software-and-gpu-drawing)).
+  `layout.js`. Your own styles always run it (see [Styles](Styles.md#software-and-gpu-drawing)).
 
 ### What happens on an error
 
@@ -125,7 +125,7 @@ the first line's baseline.
 | `width` | number | `560` | longer lines are cut with "..." |
 | `alpha` | number | `1` | opacity, 0..1 |
 
-What each field shows is the same as the placeholders in [Styles](Styles#text) (`kind` is "NUP file", "Homebrew",
+What each field shows is the same as the placeholders in [Styles](Styles.md#text) (`kind` is "NUP file", "Homebrew",
 "Folder: N things"...).
 
 A label needs a valid `place`. To write facts in a column of their own, add an `empty` item with `h: 1` and a `label`

@@ -9,13 +9,13 @@ A style is a folder with two files:
 | file | what it is |
 |---|---|
 | `style.json` | the look: colours, background layers, texts, buttons, cursor, 3D models, rules (all optional) |
-| `layout.js` | a JavaScript function, `layout(ctx)`, called every frame, that says where each game is drawn. See [Style layout.js](Style-layout-js) |
+| `layout.js` | a JavaScript function, `layout(ctx)`, called every frame, that says where each game is drawn. See [Style layout.js](Style-layout-js.md) |
 
 Pictures the style uses (a background, a logo, button pictures, a cursor), OBJ models and WAV sounds go in the same
 folder.
 
-Related pages: [Style files guide](Style-files-guide) (formats, sizes, and a step-by-step tutorial: start there to make
-your first style), [Style layout.js](Style-layout-js) (the layout API) and [Style models](Style-models) (3D models made
+Related pages: [Style files guide](Style-files-guide.md) (formats, sizes, and a step-by-step tutorial: start there to make
+your first style), [Style layout.js](Style-layout-js.md) (the layout API) and [Style models](Style-models.md) (3D models made
 of boxes or OBJ files).
 
 | | |
@@ -56,7 +56,7 @@ of boxes or OBJ files).
   `preview.png` (or `.jpg`, or `screenshot.*`) at the top of the folder is shown as the style's preview in the companion.
 - **One that someone shared:** on the companion's Styles page, **Shared by others** lists the styles at
   [nx2-flow-styles](https://github.com/Olmectron/nx2-flow-styles) with their previews, and installs them the same way. See
-  [Shared styles](Companion-app#shared-styles).
+  [Shared styles](Companion-app.md#shared-styles).
 
 ![The companion's Styles page](images/companion-styles.png)
 
@@ -116,7 +116,7 @@ Common mistakes:
 Problems with sound files (a WAV the menu can't read) are written to the same `style-log.txt`, but they don't stop the
 style: that sound is simply left out.
 
-The [Style files guide](Style-files-guide#common-mistakes) has a longer checklist.
+The [Style files guide](Style-files-guide.md#common-mistakes) has a longer checklist.
 
 ## Software and GPU drawing
 
@@ -303,6 +303,7 @@ Placeholders filled in every frame:
 | `{count}` | how many items the view shows |
 | `{index}` | the selected item's number, from 1 |
 | `{style}` | the style's name |
+| `{source}` | where the games listed are: `SD` or `USB` (Settings > Games from) |
 | `{title}`, `{publisher}` | the selected game's name and publisher |
 | `{version}` | `Version 1.2.0` |
 | `{size}` | its file size, `3.2 GB` |
@@ -361,6 +362,7 @@ The actions:
 | `views` | V | the next view | yes | yes | yes |
 | `dump` | D | back up a game card | yes | yes | yes |
 | `extraction` | | the extraction screen: unpack, cut in parts, join, delete game files | yes | yes | yes |
+| `source` | | the games of the SD card, or of a USB drive (experimental): Settings > Games from, switched | yes | yes | yes |
 | `page_prev`, `page_next` | ZL / ZR on the games | a page back or on: in an arranged style a page, elsewhere a jump of several games, as ZL / ZR | | | yes |
 | `prev`, `next` | | one game back or on (in an arranged style: a page, as `page_prev` / `page_next`) | | | yes |
 
@@ -416,7 +418,7 @@ How the pointer looks (when a controller is used as a mouse). `"cursor"` is an o
 ### Models
 
 `"models"` is an object of names to 3D models (at most 32), used by layout items with `model: "<name>"` instead of a case.
-A model is made of boxes (`parts`) or read from an OBJ file. See [Style models](Style-models).
+A model is made of boxes (`parts`) or read from an OBJ file. See [Style models](Style-models.md).
 
 | key | type | default | description |
 |---|---|---|---|
@@ -474,7 +476,7 @@ style doesn't name keeps the menu's own sound.
 - The user's **Settings > Sounds** and **Settings > Music** levels (Off, Low, Medium, High) are applied on top of the
   style's `volume`. Music is off when Settings > Music is Off.
 
-See the [Style files guide](Style-files-guide#sounds-and-music) for sizes and how to convert files.
+See the [Style files guide](Style-files-guide.md#sounds-and-music) for sizes and how to convert files.
 
 ### Folders, arranged pages and endless shelves
 
@@ -483,12 +485,12 @@ See the [Style files guide](Style-files-guide#sounds-and-music) for sizes and ho
 - **`folders`**: the views' folders (Settings > Views and folders) appear as items only in styles with `"folders": true`
   **and** either `"navigation": {"type": "grid"}` or `"arrange"`. Elsewhere, games in folders are listed normally.
   A folder item's `{kind}` is `Folder: N things`; A opens it, B goes back out. Its picture is
-  `/nx2-flow/folders/<name>.png` or `.jpg` when there is one (see [Views and folders](Views-and-folders#a-folders-picture)).
+  `/nx2-flow/folders/<name>.png` or `.jpg` when there is one (see [Views and folders](Views-and-folders.md#a-folders-picture)).
 - **`arrange`**: the games sit on pages of `columns` × `rows` places, with empty places, and an empty page always at the
   end. Hold **A** half a second on a game to pick it up, move, then **A** to put it down (swapping with the game there)
   or **B** to cancel. ZL / ZR change page. The places are saved in `/nx2-flow/arrange/<style id>@<view>.txt`, one line
   per game: `<place>\t<game's path>`. Games not listed fill the first empty places. The layout gets `ctx.slots` and
-  the related fields (see [Style layout.js](Style-layout-js#arranged-styles)).
+  the related fields (see [Style layout.js](Style-layout-js.md#arranged-styles)).
 - **`arrange` with `"folders": true`**: **A** on an empty place makes a new folder there (its name is asked at once),
   and a carried game put down on a folder goes into it.
 
@@ -525,7 +527,7 @@ See the [Style files guide](Style-files-guide#sounds-and-music) for sizes and ho
 }
 ```
 
-`layout.js`: see the first example in [Style layout.js](Style-layout-js#a-minimal-layout).
+`layout.js`: see the first example in [Style layout.js](Style-layout-js.md#a-minimal-layout).
 
 ## The built-in styles
 

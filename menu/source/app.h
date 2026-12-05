@@ -22,7 +22,7 @@
 
 namespace Flow {
 
-inline constexpr const char* kVersion = "0.6.5";
+inline constexpr const char* kVersion = "0.7.1";
 
 /// What was pressed since the last frame (a direction held repeats: the caller sees to it).
 struct Input {
@@ -90,7 +90,7 @@ private:
     /// A question put to the user over whatever is on screen, and what a yes does (and X, when it has a third answer).
     enum class Ask { None, OpenAdvanced, DeleteSlot, MakeSlot, LeaveTransfer, LaunchWarning, Unpack, SmallSave, StopUnpack, Told, CardOut,
                      Enlarge, UseLoaderSaves, DeleteDups, DeleteMarked, DeleteMarkedSure, Bits, BitsSure, Services, Dump, Exit, ProgressOff, LeftGame,
-                     DeleteFile, DeleteFileSure, Cut, Join };
+                     DeleteFile, DeleteFileSure, Cut, Join, UsbSpeed };
 
     struct Row {
         std::string label;
@@ -284,6 +284,41 @@ private:
     bool ShelfLoops() const;
     float frame_rate{};
     std::string games_folder{kDefaultGames};
+    // menu.cfg's "source": the games listed are the card's (games_folder) or a USB drive's, never both (as WiiFlow's). The
+    // drive's are game folders (exefs/ and romfs.bin), each with a small folder on the card (kUsbGames); usb_why: why the
+    // drive couldn't be read, the last time it was looked at.
+    bool source_usb{};
+    // (or a PC's, on the local network: listed and started as a USB drive's are. pc_host: menu.cfg's "pc_host", the PC's
+    // address, empty to have it found; pc_found: the PC whose games are listed, "address:port"; pc_wifi: the console reaches
+    // it by Wi-Fi, with pc_bars of signal)
+    bool source_pc{};
+    std::string pc_host, pc_found;
+    bool pc_wifi{};
+    unsigned pc_bars{};
+    int Source() const { return source_pc ? 2 : source_usb ? 1 : 0; }
+    bool AskPcSpeed(const Game& game);
+    std::string usb_why;
+    float usb_watch{}; // (seconds to the next look for a drive put in or taken out)
+    // The drive is read on a thread of its own (app.cpp, ScanUsbDrive), so the menu keeps drawing: usb_found is what it found
+    // the last time and usb_speed what it measured; usb_scanning while it runs (the menu's own thread then leaves the drive
+    // alone), usb_stale when it is to be read once more as it ends.
+    std::vector<UsbFound> usb_found;
+    Platform::UsbSpeed usb_speed;
+    bool usb_scanning{}, usb_stale{};
+    std::vector<Game> UsbGames() const;
+    void StartUsbScan();
+    void StopUsbScan();
+    void PollUsbScan();
+    // What a slow drive is asked before a start from it (Ask::UsbSpeed), and the start held meanwhile.
+    bool usb_speed_passed{}, usb_ask_prestart{};
+    std::string usb_ask_path;
+    bool AskUsbSpeed(const Game& game);
+    void UsbSpeedAccepted();
+    /// (0 the SD card, 1 a USB drive, 2 a PC. One the kaiHEN on the card can't read games from is passed over, `step`
+    /// on: the SD card is what is left.)
+    void SetSource(int which, int step = 1);
+    /// Whether games can be run from there with the kaiHEN on the card (the nx2 fork's, for a USB drive or a PC).
+    bool SourceAllowed(int which) const;
     int style{};                 // (its index in styles)
     std::string style_wanted;    // (menu.cfg's, until the styles are read)
     std::set<std::string> styles_off; // (the ids L and R don't go through)
@@ -477,6 +512,8 @@ private:
     bool donors_asked{};
     // A start through LayeredFS about to be made: on the frame after the one that says so.
     bool layered_pending{};
+    bool source_pending{}; // (the games to be listed again from the source chosen, once "Reading ..." has been shown)
+    void FinishSource();
     bool enlarge_pending{}; // The title's save is to be enlarged first (asked, in red).
     Platform::LayeredStart layered_start;
     // A game being unpacked: a copy of it as it was listed, and the folder made of it.

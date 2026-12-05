@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cerrno>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -942,7 +943,7 @@ void RunNup(std::vector<Nup::Part> parts, std::string into) {
         RemoveTree(work);
         ok = mkdir(work.c_str(), 0777) == 0 && mkdir((work + "/exefs").c_str(), 0777) == 0;
         if (!ok) {
-            error = "the game's folder couldn't be made on the card";
+            error = "the game's folder couldn't be made on the card (" + std::string{std::strerror(errno)} + ": " + work + ")";
         }
     }
     for (const auto& [name, k] : plan.modules) {
@@ -2037,7 +2038,7 @@ void RunNsp(std::string path, std::string update_path, std::string keys_path, st
         RemoveTree(work);
         ok = mkdir(work.c_str(), 0777) == 0 && mkdir((work + "/exefs").c_str(), 0777) == 0;
         if (!ok) {
-            error = "the game's folder couldn't be made on the card";
+            error = "the game's folder couldn't be made on the card (" + std::string{std::strerror(errno)} + ": " + work + ")";
         }
     }
     for (const auto& [name, e] : modules) {

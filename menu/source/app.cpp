@@ -4,6 +4,7 @@
 #include "sound.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <ctime>
 #include <memory>
 #include <set>
+#include <thread>
 
 #include <sys/stat.h>
 
@@ -120,6 +122,13 @@ static std::string folder_of_set(const Game& game, const std::string& set) {
 constexpr int kSheetModItem = 200;  // (a row for each mod set: kSheetModItem + its place in mod_sets)
 constexpr int kSheetSdSaves = 150;  // (the game's saves straight on the card, or swapped with the title's)
 constexpr int kSheetStandin = 151;  // (the service stand-in module, put in the game's code or not)
+constexpr int kSheetGpu = 152;      // (graphics memory, main.npdm's word 0x10: the game's own, or forced; LayeredFS)
+// (Graphics memory, forced: the numbers offered, in MB; 0 the game's own)
+constexpr int kGpuChoices[] = {0, 32, 48, 64, 96, 128, 192, 256, 384, 512};
+int GpuForced(const std::string& said) {
+    const int mb = std::atoi(said.c_str());
+    return mb > 0 && mb <= 4096 ? mb : 0;
+}
 // The service stand-in (game.cfg's standin=on|off): on by default (since the module loads in native games too: tried with
 // several, 2026-12-01), and to be turned off for a game that closes as it starts. Never for a 32-bit game (the module is
 // 64-bit code).
@@ -145,7 +154,7 @@ static std::vector<std::string> mods_checked(const std::string& said) {
 }
 
 enum AdvancedRow { kAdvancedMemory, kAdvancedRoom, kAdvancedLearn };
-enum SettingRow { kSetFolder, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups, kSetFiles,
+enum SettingRow { kSetFolder, kSetSource, kSetUsbSpeed, kSetPcHost, kSetStart, kSetWhole, kSetShelf, kSetCovers, kSetCases, kSetTheme, kSetDownload, kSetTransfer, kSetCap, kSetRescan, kSetDups, kSetFiles,
                   kSetRenderer, kSetFps, kSetEndless, kSetViews, kSetDump, kSetSounds, kSetMusic, kSetLabels, kSetProgress };
 
 // What the two advanced numbers may be (docs/layout.md), and the steps the pad takes.
@@ -308,7 +317,19 @@ void App::Start() {
     if (games_folder == kDefaultGames) {
         MakeFolders(kDefaultGames); // (so that there is somewhere to put the first game)
     }
+    // (a source kept from before that the kaiHEN now on the card can't read games from: the SD card, and said; the choice
+    // stays in menu.cfg for when it can)
+    const bool source_refused = !SourceAllowed(Source());
+    if (source_refused) {
+        source_usb = source_pc = false;
+    }
     Rescan();
+    if (source_usb || source_pc) {
+        StartUsbScan(); // (the drive's games, or the PC's: listed when its thread has read it)
+    }
+    if (source_refused) {
+        Notice("Games from the SD card: a USB drive or a PC needs the nx2 fork's hen/main and ro/main on the card", true);
+    }
     NoteCard(true);
     ResumeCut();
 }
@@ -356,6 +377,9 @@ void App::LoadSettings() {
         list = comma == std::string::npos ? std::string{} : list.substr(comma + 1);
     }
     start_layered = Value(cfg, "start") != "loader";
+    source_usb = Value(cfg, "source") == "usb";
+    source_pc = Value(cfg, "source") == "pc";
+    pc_host = Value(cfg, "pc_host");
     whole_romfs = Value(cfg, "whole") != "off";
     renderer = Value(cfg, "renderer");
     if (renderer != "gpu" && renderer != "software") {
@@ -389,6 +413,8 @@ void App::SaveSettings() {
     Settings cfg = ReadSettings(kMenuCfg); // (a key this version doesn't know is kept)
     cfg["games"] = games_folder;
     cfg["start"] = start_layered ? "layered" : "loader";
+    cfg["source"] = source_pc ? "pc" : source_usb ? "usb" : "sd";
+    cfg["pc_host"] = pc_host;
     cfg["whole"] = whole_romfs ? "on" : "off";
     cfg["renderer"] = renderer;
     cfg["fps"] = show_fps ? "on" : "off";
@@ -424,6 +450,7 @@ void App::SaveSettings() {
 }
 
 void App::Finish() {
+    StopUsbScan();
     if (settings_changed) {
         SaveSettings();
     }
@@ -431,7 +458,7 @@ void App::Finish() {
 
 void App::Rescan() {
     const std::string keep = Selected() ? Selected()->path : std::string{};
-    library = ScanGames(games_folder);
+    library = source_usb || source_pc ? UsbGames() : ScanGames(games_folder);
     for (Game& game : library) {
         if (!game.id.empty()) {
             game.slot = Value(ReadSettings(game.Folder() + "/game.cfg"), "save");
@@ -445,6 +472,325 @@ void App::Rescan() {
         LoadViews();
     }
     BuildView(keep);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Games on a USB drive (Settings > Games from)
+
+//
+// The drive is read on a thread of its own: opening it waits for the drive, measures it and copies each game's small files
+// to the card, which takes seconds, and the menu keeps drawing and answering meanwhile. While that thread runs
+// (usb_scanning) the menu's own thread never calls the drive; it takes the thread's result in PollUsbScan.
+
+namespace {
+struct UsbScanResult {
+    std::vector<UsbFound> found;
+    std::string why;
+    Platform::UsbSpeed speed;
+    // (a PC's: where it is, and how the console reaches it)
+    std::string host;
+    bool wifi{};
+    unsigned bars{};
+};
+// What a USB drive must read at, in MB/s in a row. Under kUsbTooSlow no game is worth starting (minutes of loading, sound
+// and video that stop, a game that gives up). A game of the first Switch is made for its game card and a microSD card (some
+// 25 to 90 MB/s): from kUsbSwitch1Fine on it loads as it does there. A Switch 2 game is made for storage that reads
+// hundreds of MB/s (the console's own, a microSD Express card, its game card): under kUsbSwitch2Slow, which is every drive on
+// a USB 2.0 link, it is warned of in full; under kUsbSwitch2Fine it is said.
+constexpr double kUsbTooSlow = 10, kUsbSwitch1Fine = 25, kUsbSwitch2Slow = 100, kUsbSwitch2Fine = 300;
+
+/// How a drive's speed sits with a game: 0 nothing to say, 1 said, 2 warned of, 3 too slow for any game.
+int UsbSpeedLevel(double mbs, bool switch2) {
+    if (mbs <= 0) {
+        return 0; // (not measured: nothing known)
+    }
+    if (mbs < kUsbTooSlow) {
+        return 3;
+    }
+    if (switch2) {
+        return mbs < kUsbSwitch2Slow ? 2 : mbs < kUsbSwitch2Fine ? 1 : 0;
+    }
+    return mbs < kUsbSwitch1Fine ? 1 : 0;
+}
+
+std::string SpeedText(double mbs) {
+    char text[32];
+    std::snprintf(text, sizeof text, mbs < 10 ? "%.1f MB/s" : "%.0f MB/s", mbs);
+    return text;
+}
+
+const char* UsbLinkName(unsigned packet) {
+    return packet >= 1024 ? "USB 3" : packet == 512 ? "USB 2.0" : packet ? "USB 1.1" : "";
+}
+
+/// What the measured speed means for games, in a sentence.
+std::string UsbSpeedVerdict(double mbs) {
+    if (mbs < kUsbTooSlow) {
+        return "Too slow for games: use a faster drive, a USB 3 one if the port takes it, or the SD card.";
+    }
+    if (mbs < kUsbSwitch1Fine) {
+        return "Slow: games of the first Switch load slowly and may pause; Switch 2 games aren't advised from it.";
+    }
+    if (mbs < kUsbSwitch2Slow) {
+        return "Fine for games of the first Switch. Switch 2 games are made for much faster storage: they load slowly from it and "
+               "may fail.";
+    }
+    if (mbs < kUsbSwitch2Fine) {
+        return "Good for games of the first Switch; Switch 2 games may load slowly.";
+    }
+    return "Good for games of both consoles.";
+}
+std::thread g_usb_thread;
+std::atomic<bool> g_usb_done{false}, g_usb_cancel{false};
+UsbScanResult g_usb_result; // (the thread's; the menu reads it once g_usb_done is set)
+// What the thread reads: a USB drive, or a PC at g_scan_host (empty: found by asking the network). Set before it starts.
+bool g_scan_pc = false;
+std::string g_scan_host;
+
+/// The thread: the drive opened and measured, its game folders found, and what the shelf shows of each copied to the card.
+void ScanUsbDrive() {
+    UsbScanResult r;
+    const bool pc = g_scan_pc;
+    r.host = g_scan_host;
+    const auto list_of = [pc](const std::string& path) { return pc ? Platform::PcList(path) : Platform::UsbList(path); };
+    const bool open = pc ? (!r.host.empty() || Platform::PcFind(r.host, r.why)) && Platform::PcOpen(r.host, r.why)
+                         : Platform::UsbOpen(r.why);
+    if (open) {
+        if (pc) {
+            r.wifi = Platform::PcWifi(r.bars);
+        } else {
+            r.speed = Platform::UsbMeasured();
+        }
+        // the game folders: a romfs.bin (a file, or a folder of parts), with its exefs/ beside it or in its folder on the card
+        // (copied there by hand), at the drive's root and a few folders down
+        std::vector<std::pair<std::string, int>> todo{{"", 0}};
+        std::vector<std::pair<std::string, bool>> found; // (the folder, and whether its exefs/ is there)
+        while (!todo.empty() && found.size() < 300 && !g_usb_cancel) {
+            const auto [dir, depth] = todo.back();
+            todo.pop_back();
+            const std::vector<Platform::UsbEntry> list = list_of(dir.empty() ? "/" : dir);
+            bool exefs = false, romfs = false;
+            for (const Platform::UsbEntry& e : list) {
+                exefs = exefs || (e.folder && e.name == "exefs");
+                romfs = romfs || e.name == "romfs.bin";
+            }
+            if (romfs && !dir.empty()) {
+                found.push_back({dir, exefs});
+                continue;
+            }
+            if (depth < 4) {
+                for (const Platform::UsbEntry& e : list) {
+                    if (e.folder && !e.name.empty() && e.name[0] != '.' && e.name != "System Volume Information") {
+                        todo.push_back({dir + "/" + e.name, depth + 1});
+                    }
+                }
+            }
+        }
+        std::set<std::string> names;
+        for (const auto& [dir, code_there] : found) {
+            if (g_usb_cancel) {
+                break;
+            }
+            // its folder on the card: the drive's folder's name (another of the same name gets the one above it too)
+            std::string name = FolderNameFor(dir.substr(dir.rfind('/') + 1), "game");
+            if (names.count(name)) {
+                const std::size_t up = dir.rfind('/', dir.rfind('/') - 1);
+                name = FolderNameFor(dir.substr(up + 1, dir.rfind('/') - up - 1) + " - " + name, "game");
+            }
+            names.insert(name);
+            const std::string home = std::string{pc ? kPcGames : kUsbGames} + "/" + name;
+            MakeFolders(home + "/exefs");
+            // what the shelf shows of it, copied once: its program's header (its id and kind), its name, its icon
+            std::string why;
+            for (const char* file : {"/exefs/main.npdm", "/info.txt", "/control.nacp", "/icon.jpg", "/icon.png"}) {
+                const std::string at = dir + file;
+                const std::string folder = at.substr(0, at.rfind('/'));
+                bool there = false;
+                std::uint64_t size = 0;
+                for (const Platform::UsbEntry& e : list_of(folder)) {
+                    if (!e.folder && "/" + e.name == at.substr(at.rfind('/'))) {
+                        there = true, size = e.size;
+                    }
+                }
+                struct stat st;
+                const bool have = stat(OnCard(home + file).c_str(), &st) == 0 && static_cast<std::uint64_t>(st.st_size) == size;
+                if (there && !have) {
+                    if (pc) {
+                        Platform::PcCopy(at, home + file, why);
+                    } else {
+                        Platform::UsbCopy(at, home + file, why);
+                    }
+                }
+            }
+            r.found.push_back({dir, home, code_there,
+                               pc ? Platform::PcImageSize(dir + "/romfs.bin") : Platform::UsbImageSize(dir + "/romfs.bin")});
+        }
+        if (r.found.empty() && !g_usb_cancel) {
+            r.why = "no game folders on it (a romfs.bin and its exefs/)";
+        }
+        if (pc) {
+            // how fast the PC serves, read as a game reads: of the first game's image
+            if (!r.found.empty() && !g_usb_cancel) {
+                r.speed.row = Platform::PcMeasure(r.found.front().dir + "/romfs.bin");
+            }
+            Platform::PcClose(); // (a start connects again for the game's code; HEN makes its own connection for the image)
+        }
+    }
+    g_usb_result = std::move(r);
+    g_usb_done = true;
+}
+} // namespace
+
+void App::StartUsbScan() {
+    if (usb_scanning) {
+        // (the one running is of a drive or a choice that changed: once more as it ends)
+        usb_stale = true;
+        g_usb_cancel = true;
+        return;
+    }
+    usb_stale = false;
+    g_usb_done = false;
+    g_usb_cancel = false;
+    usb_scanning = true;
+    g_scan_pc = source_pc;
+    g_scan_host = pc_host;
+    g_usb_thread = std::thread{ScanUsbDrive};
+    Notice(source_pc ? "Looking for the PC's games..." : "Reading the USB drive...");
+}
+
+void App::StopUsbScan() {
+    if (!usb_scanning) {
+        return;
+    }
+    g_usb_cancel = true;
+    g_usb_thread.join(); // (it ends at its next step: a second or two at most)
+    usb_scanning = usb_stale = false;
+}
+
+void App::PollUsbScan() {
+    if (!usb_scanning) {
+        return;
+    }
+    if (!g_usb_done) {
+        if ((source_usb || source_pc) && notice_left < 1.0f) {
+            Notice(g_scan_pc ? "Looking for the PC's games..." : "Reading the USB drive..."); // (said for as long as it takes)
+        }
+        return;
+    }
+    g_usb_thread.join();
+    usb_scanning = false;
+    if ((g_scan_pc ? !source_pc : !source_usb) || usb_stale) {
+        // (another source was chosen meanwhile, or this one is to be read once more)
+        if (!g_scan_pc) {
+            Platform::UsbClose();
+        }
+        usb_stale = false;
+        if (source_usb || source_pc) {
+            StartUsbScan();
+        }
+        return;
+    }
+    usb_found = std::move(g_usb_result.found);
+    usb_why = std::move(g_usb_result.why);
+    usb_speed = g_usb_result.speed;
+    usb_watch = 0.5f;
+    if (source_pc) {
+        pc_found = g_usb_result.host;
+        pc_wifi = g_usb_result.wifi;
+        pc_bars = g_usb_result.bars;
+        Rescan();
+        if (!usb_why.empty()) {
+            Notice("PC: " + usb_why, true);
+        } else {
+            Notice("Games from the PC at " + pc_found + ": " + Count(usb_found.size(), "game", "games") +
+                   (usb_speed.row > 0 ? ". It serves at " + SpeedText(usb_speed.row) : "") +
+                   (pc_wifi ? " over Wi-Fi" : " over the cable"));
+        }
+        return;
+    }
+    Rescan();
+    if (!usb_why.empty()) {
+        Notice("USB drive: " + usb_why, true);
+    } else {
+        Notice("Games from the USB drive: " + Count(usb_found.size(), "game", "games") +
+               (usb_speed.row > 0 ? ". It reads at " + SpeedText(usb_speed.row) : ""));
+    }
+}
+
+/// The drive's games as its thread found them, each read again from its small folder on the card.
+std::vector<Game> App::UsbGames() const {
+    std::vector<Game> out;
+    for (const UsbFound& f : usb_found) {
+        Game game = FolderGame(f.home);
+        game.usb_image = "usb:" + f.dir + "/romfs.bin";
+        game.usb_code = f.code ? f.dir + "/exefs" : std::string{};
+        game.size = f.size;
+        const std::string where = source_pc ? "the PC" : "the USB drive";
+        if (source_pc) {
+            game.net_host = pc_found;
+        }
+        game.note = "On " + where + " (" + f.dir + ")";
+        if (!game.size && game.error.empty()) {
+            game.error = "its romfs.bin on " + where + " can't be read";
+        }
+        if (!f.code && !Exists(f.home + "/exefs/main") && game.error.empty()) {
+            game.error = "its code isn't on " + where + " (exefs/ beside romfs.bin) or in " + f.home + "/exefs";
+        }
+        out.push_back(std::move(game));
+    }
+    std::sort(out.begin(), out.end(), [](const Game& a, const Game& b) { return LowerCase(a.title) < LowerCase(b.title); });
+    return out;
+}
+
+bool App::SourceAllowed(int which) const {
+    return which == 0 || (which == 1 ? Platform::HenReadsUsb() : Platform::HenReadsNet());
+}
+
+void App::SetSource(int which, int step) {
+    // a USB drive or a PC only with the kaiHEN that reads games from it: passed over otherwise, and said
+    bool passed = false;
+    for (int tries = 0; tries < 2 && !SourceAllowed(which); ++tries) {
+        passed = true;
+        which = (which + (step < 0 ? 2 : 1)) % 3;
+    }
+    if (passed) {
+        Notice("Not with this card's kaiHEN: a USB drive or a PC needs the nx2 fork's hen/main and ro/main", true);
+    }
+    if (which == Source()) {
+        return;
+    }
+    const bool was_usb = source_usb;
+    source_usb = which == 1;
+    source_pc = which == 2;
+    settings_changed = true;
+    usb_found.clear();
+    usb_why.clear();
+    usb_speed = {};
+    pc_found.clear();
+    if (which != 0) {
+        Rescan(); // (nothing of the drive or the PC yet: what else the shelf shows)
+        if (!usb_scanning && was_usb) {
+            Platform::UsbClose();
+        }
+        StartUsbScan(); // (its games: listed when the thread has read it; one running for another source ends first)
+        return;
+    }
+    if (usb_scanning) {
+        g_usb_cancel = true; // (its thread is let end; the drive is let go then, in PollUsbScan)
+    } else if (was_usb) {
+        Platform::UsbClose();
+    }
+    // (listing the card can take a few seconds: said first, done the next frame)
+    Notice("Reading the SD card...");
+    source_pending = true;
+}
+
+void App::FinishSource() {
+    source_pending = false;
+    Rescan();
+    if (!source_usb) {
+        Notice("Games from the SD card: " + Count(games.size(), "game", "games"));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -762,6 +1108,7 @@ Request App::UpdateInner(const Input& in, float dt) {
         Covers::Reset();
         Notice(Covers::Status());
     }
+    PollUsbScan();
     if (!copy_to.empty()) {
         FinishCopy(); // (the frame that says "copying" has been shown)
         return {};
@@ -772,6 +1119,10 @@ Request App::UpdateInner(const Input& in, float dt) {
     }
     if (layered_pending) {
         DoLayeredStart(); // (the frame that says "putting it in place" has been shown)
+        return {};
+    }
+    if (source_pending) {
+        FinishSource(); // (the frame that says "reading" has been shown)
         return {};
     }
     if (mode == Mode::Unpack && ask == Ask::None) {
@@ -792,6 +1143,17 @@ Request App::UpdateInner(const Input& in, float dt) {
             }
         }
         return UpdateAsk(in);
+    }
+    if (source_usb && !usb_scanning && mode == Mode::Shelf && (usb_watch -= dt) <= 0.0f) {
+        usb_watch = 0.5f;
+        if (Platform::UsbChanged()) {
+            Platform::UsbClose();
+            usb_found.clear();
+            usb_speed = {};
+            Rescan();
+            StartUsbScan();
+            return {};
+        }
     }
     switch (mode) {
     case Mode::Shelf:
@@ -1284,6 +1646,9 @@ void App::BeginDump(bool layered) {
     if (Exists(into)) {
         into = games_folder + "/" + name + " [" + std::to_string(static_cast<long long>(time * 1000)) + "]" + (layered ? "" : ".xci");
     }
+    if (!CardTakesName(into)) { // (a name the card refuses: a plain one, which it takes)
+        into = games_folder + "/Game card [" + std::to_string(static_cast<long long>(time * 1000)) + "]" + (layered ? "" : ".xci");
+    }
     const std::uint64_t need = unpacking.size + (64ull << 20);
     const std::uint64_t free = Extract::FreeSpace(OnCard("/"));
     if (free && free < need) {
@@ -1439,6 +1804,9 @@ Platform::LayeredStart App::LayeredFor(const Game& game) const {
     s.ngc = Value(cfg, "ngc") != "off";
     s.standin = standin_on(Value(cfg, "standin"), s.kind);  // (the game's options: Service stand-in)
     s.sdsaves = s.standin && Value(cfg, "sdsaves") != "off";  // (Saves on the card: done by the stand-in)
+    s.gpu_mb = static_cast<unsigned>(GpuForced(Value(cfg, "gpu")));  // (the game's options: Graphics memory)
+    s.usb_image = game.usb_image, s.usb_code = game.usb_code;
+    s.net_host = game.net_host;
     return s;
 }
 
@@ -1467,11 +1835,120 @@ std::uint64_t App::CardSave(const Game& game) const {
     return most;
 }
 
+bool App::AskUsbSpeed(const Game& game) {
+    const bool switch2 = IsSwitch2(game);
+    const int level = UsbSpeedLevel(usb_speed.row, switch2);
+    if (level == 0) {
+        return false;
+    }
+    const std::string link = UsbLinkName(usb_speed.packet);
+    const std::string read = "This USB drive read at " + SpeedText(usb_speed.row) + (link.empty() ? "" : " (a " + link + " link)") + ". ";
+    usb_ask_path = game.path;
+    usb_ask_prestart = prestart_passed;
+    if (level == 3) {
+        PutQuestion(Ask::UsbSpeed, "This USB drive is too slow for games",
+                    read + "Under " + SpeedText(kUsbTooSlow) + " a game takes minutes at every loading screen, its sound and video "
+                           "stop, and it may freeze or close with an error" +
+                        (switch2 ? ", a Switch 2 game most of all" : "") +
+                        ". Use a faster drive (a USB 3 one, if the port takes it) or keep the game on the SD card.",
+                    "", "Back", true);
+        ask_x = "Start it all the same";
+    } else if (switch2 && level == 2) {
+        PutQuestion(Ask::UsbSpeed, "A Switch 2 game from a slow USB drive",
+                    read + "Switch 2 games are made for storage that reads hundreds of MB/s (the console's own, a microSD Express "
+                           "card): from this drive expect long loading screens and pauses, and the game may freeze or close with "
+                           "an error. Games of the first Switch are the ones advised from a USB drive. Start it all the same?",
+                    "Start it", "Back", true);
+    } else if (switch2) {
+        PutQuestion(Ask::UsbSpeed, "A Switch 2 game from a USB drive",
+                    read + "That is less than the storage Switch 2 games are made for: its loading screens may take longer, and it "
+                           "may pause now and then. Start it?",
+                    "Start it", "Back");
+    } else {
+        PutQuestion(Ask::UsbSpeed, "This USB drive is slow",
+                    read + "Games of the first Switch load as from their own card from " + SpeedText(kUsbSwitch1Fine) +
+                        " on: from this drive loading takes longer, and video or music may pause. Start it?",
+                    "Start it", "Back");
+    }
+    return true;
+}
+
+bool App::AskPcSpeed(const Game& game) {
+    const bool switch2 = IsSwitch2(game);
+    const int level = UsbSpeedLevel(usb_speed.row, switch2);
+    if (level == 0 && !pc_wifi) {
+        return false;
+    }
+    const std::string how = pc_wifi ? " over Wi-Fi" : " over the cable";
+    const std::string read = usb_speed.row > 0 ? "The PC served this console at " + SpeedText(usb_speed.row) + how + ". "
+                                               : "The console reaches the PC" + how + ". ";
+    usb_ask_path = game.path;
+    usb_ask_prestart = prestart_passed;
+    if (level == 3) {
+        PutQuestion(Ask::UsbSpeed, "The PC serves too slowly for games",
+                    read + "Under " + SpeedText(kUsbTooSlow) + " a game takes minutes at every loading screen, its sound and video "
+                           "stop, and it may freeze or close with an error" +
+                        (switch2 ? ", a Switch 2 game most of all" : "") + ". " +
+                        (pc_wifi ? "Bring the console nearer the router, or better, use a network cable to the PC."
+                                 : "See that the cable and the PC's port are of a gigabit network, and that the PC isn't busy."),
+                    "", "Back", true);
+        ask_x = "Start it all the same";
+    } else if (pc_wifi) {
+        PutQuestion(Ask::UsbSpeed, switch2 ? "A Switch 2 game from a PC over Wi-Fi" : "A game from a PC over Wi-Fi",
+                    read + "Over Wi-Fi the speed goes up and down, and a signal lost for more than a few seconds makes the game's "
+                           "reads fail: it may freeze or close with an error, and what wasn't saved is lost. The PC must stay on "
+                           "and serving all the while. The console is also on a network that reaches the internet as it plays. " +
+                        (switch2 ? "Switch 2 games read far more than those of the first Switch, so they are the most at risk. " : "") +
+                        "A network cable to the PC is what is advised. Start it all the same?",
+                    "Start it", "Back", true);
+    } else if (switch2 && level == 2) {
+        PutQuestion(Ask::UsbSpeed, "A Switch 2 game from a PC",
+                    read + "Switch 2 games are made for storage that reads hundreds of MB/s (the console's own, a microSD Express "
+                           "card): from this PC expect long loading screens and pauses, and the game may freeze or close with an "
+                           "error. The PC must stay on and serving all the while. Start it all the same?",
+                    "Start it", "Back", true);
+    } else if (switch2) {
+        PutQuestion(Ask::UsbSpeed, "A Switch 2 game from a PC",
+                    read + "That is less than the storage Switch 2 games are made for: its loading screens may take longer, and it "
+                           "may pause now and then. Start it?",
+                    "Start it", "Back");
+    } else {
+        PutQuestion(Ask::UsbSpeed, "The PC serves slowly",
+                    read + "Games of the first Switch load as from their own card from " + SpeedText(kUsbSwitch1Fine) +
+                        " on: from this PC loading takes longer, and video or music may pause. Start it?",
+                    "Start it", "Back");
+    }
+    return true;
+}
+
+void App::UsbSpeedAccepted() {
+    for (Game& game : games) {
+        if (game.path == usb_ask_path) {
+            usb_speed_passed = true;
+            prestart_passed = usb_ask_prestart;
+            Launch(game);
+            usb_speed_passed = false;
+            prestart_passed = false;
+            return;
+        }
+    }
+}
+
 void App::Launch(Game& game) {
     const bool shown = Value(ReadSettings(game.Folder() + "/game.cfg"), "prestart") != "off";
     if (shown && !prestart_passed) {
         OpenPrestart();
         return;
+    }
+    if (game.OnUsb()) {
+        if (usb_scanning) {
+            Notice(game.net_host.empty() ? "The USB drive is still being read: try again in a moment"
+                                         : "The PC's games are still being read: try again in a moment", true);
+            return;
+        }
+        if (!usb_speed_passed && (game.net_host.empty() ? AskUsbSpeed(game) : AskPcSpeed(game))) {
+            return; // (asked first: Ask::UsbSpeed)
+        }
     }
     layered_start = LayeredFor(game);
     // (passed the screen: what it said of the title's save was seen, and Start pressed all the same)
@@ -1523,6 +2000,9 @@ void App::PrestartStart() {
 
 void App::DoLayeredStart() {
     layered_pending = false;
+    if (!layered_start.usb_image.empty()) {
+        StopUsbScan(); // (the start itself opens the drive, on this thread)
+    }
     std::string said;
     if (enlarge_pending) {
         enlarge_pending = false;
@@ -1652,6 +2132,12 @@ void App::BeginUnpack() {
     std::string into = games_folder + "/" + name;
     if (Exists(into)) {
         into += " [" + (unpacking.id.empty() ? std::to_string(static_cast<long long>(time * 1000)) : unpacking.id) + "]";
+    }
+    if (!CardTakesName(into)) { // (a name the card refuses: the game's id, or a time, which it takes)
+        into = games_folder + "/" + (unpacking.id.empty() ? "game" : unpacking.id);
+        if (Exists(into)) {
+            into += " [" + std::to_string(static_cast<long long>(time * 1000)) + "]";
+        }
     }
     unpack_into = into;
     std::string error;
@@ -2382,6 +2868,10 @@ Request App::UpdateAsk(const Input& in) {
             busy = "Putting the game in place...";
             return {};
         }
+        if (what == Ask::UsbSpeed) {
+            UsbSpeedAccepted();
+            return {};
+        }
         if (what == Ask::CardOut || what == Ask::Bits || what == Ask::Services) {
             // the screen before its start through LayeredFS: another title chosen there, and Start
             OpenPrestart();
@@ -2540,6 +3030,9 @@ Request App::UpdateAsk(const Input& in) {
             Launch(*game);
         }
         break;
+    case Ask::UsbSpeed:
+        UsbSpeedAccepted();
+        break;
     case Ask::Told:
     case Ask::BitsSure:
     case Ask::DeleteFileSure:
@@ -2651,7 +3144,7 @@ std::vector<App::Row> App::SheetRows() {
     }
     const char* kind_rule = game->kind == 2   ? "A native game runs in place of a native title."
                             : game->kind == 3 ? "An enhanced edition (or a game for the earlier console with improvements for this one) runs in place of an enhanced edition, or of any 64-bit title of the earlier console."
-                            : game->kind == 4 ? "A 32-bit game runs in place of a 32-bit compatibility-mode title with the same address space."
+                            : game->kind == 4 ? "A 32-bit game runs in place of a title of the earlier console: a 32-bit one with the same address space first, else a 64-bit one whose main.npdm has been read (with kaiHEN 20261201 or later, made 32-bit). Never in place of a native title or an enhanced edition."
                                               : "A game run in the compatibility mode runs in place of another such title.";
     rows.push_back({"In place of", layered ? donor_said : "(through LayeredFS only)",
                     std::string{"The installed title the game runs in place of: its saves are swapped with the game's while it runs, and put "
@@ -2729,6 +3222,17 @@ std::vector<App::Row> App::SheetRows() {
     if (!sheet_layered) {
         // (first of all: they decide how the game starts through LayeredFS)
         rows.insert(rows.begin(), {standin_row, sd_saves});
+        // (advanced, LayeredFS: graphics memory, after Whole RomFS. Not on the screen before a start)
+        const int gpu = GpuForced(Value(game_cfg, "gpu"));
+        Row gpu_row{"Graphics memory (LayeredFS, advanced)",
+                    !layered ? "(through LayeredFS only)" : gpu ? "Forced: " + std::to_string(gpu) + " MB" : std::string{"The game's own"},
+                    "Through LayeredFS, the title's main.npdm gets the game's graphics memory (its word 0x10) where the game's is "
+                    "larger: the game's own, the default. Forced: exactly that many MB, larger or smaller, in any title's place "
+                    "(kaiHEN 20261201 or later). Too little closes the game as it starts (at 1 MB a game did); nothing else is harmed.",
+                    layered};
+        gpu_row.id = kSheetGpu;
+        auto at_whole = std::find_if(rows.begin(), rows.end(), [](const Row& r) { return r.id == kSheetWhole; });
+        rows.insert(at_whole == rows.end() ? rows.end() : at_whole + 1, gpu_row);
         for (const Row& mod : mod_rows) {
             rows.push_back(mod);
         }
@@ -2814,6 +3318,22 @@ std::vector<App::Row> App::SheetRows() {
 void App::ChangeSheet(int row, int dir, bool press) {
     Game* game = Selected();
     if (!game) {
+        return;
+    }
+    if (row == kSheetGpu) {
+        constexpr int n = static_cast<int>(sizeof kGpuChoices / sizeof *kGpuChoices);
+        const int now = GpuForced(Value(game_cfg, "gpu"));
+        int k = 0;
+        while (k < n && kGpuChoices[k] != now) {
+            ++k;
+        }
+        const int to = kGpuChoices[((k == n ? 0 : k) + (dir < 0 ? n - 1 : 1)) % n];
+        if (to) {
+            game_cfg["gpu"] = std::to_string(to);
+        } else {
+            game_cfg.erase("gpu");
+        }
+        WriteGameCfg();
         return;
     }
     if (row == kSheetStandin) {
@@ -3532,6 +4052,49 @@ std::vector<App::Row> App::SettingsRows() {
                     "The folder of the card the games are in: NUP files, NSP files, and game folders unpacked for LayeredFS. A opens the "
                     "card's folders to pick one.",
                     false});
+    rows.push_back({"Games from", source_pc ? "PC (network)" : source_usb ? "USB drive" : "SD card",
+                    std::string{"Where the games listed are: the card's games folder, a USB drive, or a PC on the same network that "
+                                "serves them with the nx2-flow companion (game folders: exefs/ and romfs.bin), read from there as "
+                                "they run. Highly experimental, at your own risk. A USB drive or a PC needs the nx2 fork's kaiHEN "
+                                "files on the card (hen/main and ro/main, with this release)."} +
+                        (!SourceAllowed(1) || !SourceAllowed(2) ? " Now: this card's kaiHEN reads games from the SD card only." : "") +
+                        ((source_usb || source_pc) && !usb_why.empty() ? " Now: " + usb_why + "." : ""),
+                    true});
+    if (source_pc) {
+        std::string value = "No PC";
+        std::string help = "How fast the PC serves this console, measured each time its games are listed, as a game reads: what "
+                           "games may be run from it. Under " + SpeedText(kUsbTooSlow) + " is too slow for any game. A measures "
+                           "it again.";
+        if (usb_scanning) {
+            value = "Measuring...";
+        } else if (usb_speed.row > 0) {
+            value = SpeedText(usb_speed.row) + (pc_wifi ? " (Wi-Fi)" : " (cable)");
+            help = "Now: " + SpeedText(usb_speed.row) + (pc_wifi ? " over Wi-Fi. " : " over the cable. ") +
+                   UsbSpeedVerdict(usb_speed.row) + " " + help;
+        }
+        rows.push_back({"PC speed", value, help, false});
+    } else {
+        std::string value = source_usb ? "No drive" : "Not in use";
+        std::string help = "How fast the USB drive reads, measured each time it is opened: what games may be run from it. Games of "
+                           "the first Switch are the ones advised from a USB drive; Switch 2 games are made for storage many "
+                           "times faster, and from most drives they load slowly and may fail. Under " +
+                           SpeedText(kUsbTooSlow) + " is too slow for any game. A measures it again.";
+        if (usb_scanning) {
+            value = "Measuring...";
+        } else if (source_usb && usb_speed.row > 0) {
+            const std::string link = UsbLinkName(usb_speed.packet);
+            value = SpeedText(usb_speed.row) + (link.empty() ? "" : " (" + link + ")");
+            help = "Now: " + SpeedText(usb_speed.row) + " in a row" +
+                   (usb_speed.apart > 0 ? ", " + SpeedText(usb_speed.apart) + " at places apart" : "") + ". " +
+                   UsbSpeedVerdict(usb_speed.row) + " " + help;
+        }
+        rows.push_back({"USB drive speed", value, help, false});
+    }
+    rows.push_back({"PC address", !pc_host.empty() ? pc_host : pc_found.empty() ? "Found by itself" : pc_found + " (found)",
+                    "The PC that serves games (Games from: PC). Left to itself, the console asks the network which PC is "
+                    "serving, each time the games are listed. A types an address instead, like 192.168.0.67 (with :port after "
+                    "it when the companion says another than 28380); typing auto leaves it to itself again.",
+                    false});
     std::string start_help = "Through LayeredFS: a game runs in place of a title installed on the console, with its own code and graphics, "
                              "as on its own console (kaiHEN 20261128.1 or later; a NUP file is unpacked once for it). With the game loader: "
                              "a NUP file runs as before. A game's options can say otherwise for it. ";
@@ -3615,6 +4178,33 @@ void App::ChangeSetting(int row, int dir, bool press) {
     case kSetFolder:
         if (press) {
             OpenPicker();
+        }
+        return;
+    case kSetSource:
+        SetSource(press || dir > 0 ? (Source() + 1) % 3 : (Source() + 2) % 3, press || dir > 0 ? 1 : -1);
+        break;
+    case kSetUsbSpeed:
+        if (press) {
+            if (!source_usb && !source_pc) {
+                Notice("Games from is the SD card: set it to USB drive or PC to measure one");
+            } else if (!usb_scanning) {
+                if (source_usb) {
+                    Platform::UsbClose(); // (opened again: measured again)
+                }
+                StartUsbScan();
+            }
+        }
+        return;
+    case kSetPcHost:
+        if (press) {
+            std::string typed;
+            if (Platform::AskText("The PC's address (auto: found by itself)", pc_host, typed)) {
+                pc_host = typed == "auto" || typed == "Auto" || typed == "AUTO" ? std::string{} : typed;
+                settings_changed = true;
+                if (source_pc) {
+                    StartUsbScan(); // (its games listed again, from there)
+                }
+            }
         }
         return;
     case kSetStart:
@@ -3737,6 +4327,15 @@ void App::ChangeSetting(int row, int dir, bool press) {
         break;
     }
     case kSetRescan:
+        if (press && (source_usb || source_pc)) {
+            if (!usb_scanning) {
+                if (source_usb) {
+                    Platform::UsbClose(); // (the drive read again, on its thread: listed when that ends)
+                }
+                StartUsbScan();
+            }
+            return;
+        }
         if (press) {
             std::remove(OnCard(std::string{kCache} + "/library.txt").c_str());
             Rescan();
@@ -4124,7 +4723,8 @@ void App::DrawShelfScreen(Canvas& c) {
     const int bar_y = H - 22 - radius;
     if (count == 0) {
         const bool all_games = views.empty() || (views[view].source == "games" && open_group.empty());
-        const char* lines[] = {all_games ? "No games here yet" : "Nothing in this view", nullptr, nullptr, nullptr};
+        const char* lines[] = {usb_scanning ? (source_pc ? "Looking for the PC's games..." : "Reading the USB drive...") : all_games ? "No games here yet" : "Nothing in this view",
+                               nullptr, nullptr, nullptr};
         const std::string where = all_games ? "Put NUP files in " + games_folder + " on the card,"
                                             : std::string{"The left stick pressed in, or the Views button, shows another view;"};
         const std::string or_else = all_games ? "or pick another folder in Settings." : "Settings > Views and folders changes them.";
@@ -4253,7 +4853,7 @@ void App::DrawShelfScreen(Canvas& c) {
                 {"play", {"A", "Play"}}, {"flip", {"X", "Flip"}}, {"options", {"Y", "Options"}},
                 {"start_settings", {"ZR", "Start settings"}}, {"shelf", {"L R", "Style"}}, {"style", {"L R", "Style"}}, {"settings", {"-", "Settings"}},
                 {"transfer", {"ZL", "Receive"}}, {"exit", {"+", "Exit"}}, {"views", {"V", "Views"}}, {"dump", {"D", "Back up a card"}},
-                {"extraction", {"E", "Extraction"}}};
+                {"extraction", {"E", "Extraction"}}, {"source", {"@source", "SD / USB / PC"}}};
             std::vector<Pill> pills;
             if (look && !look->pills.empty()) {
                 for (const StylePill& sp : look->pills) {
@@ -4293,7 +4893,7 @@ void App::DrawShelfScreen(Canvas& c) {
                     {"options", Icon::Info, "Y"},         {"start_settings", Icon::Check, "ZR"}, {"flip", Icon::Flip, "X"},
                     {"exit", Icon::Power, "+"},           {"shelf", Icon::Shelf, "L R"}, {"play", Icon::Check, "A"},
                     {"views", Icon::Search, "V"},         {"dump", Icon::Refresh, "D"},
-                    {"extraction", Icon::More, "E"}};
+                    {"extraction", Icon::More, "E"},     {"source", Icon::Refresh, "@source"}};
         const int n = static_cast<int>(look->button_row.size());
         int bx = W / 2 - (n - 1) * look->button_row_gap / 2;
         for (const std::string& name : look->button_row) {
@@ -4679,6 +5279,10 @@ void App::AddButtonHit(float x0, float y0, float x1, float y1, const std::string
     static const std::pair<const char*, const char*> kByHint[] = {{"A", "play"},       {"X", "flip"},    {"Y", "options"}, {"ZR", "start_settings"},
                                                                   {"L R", "shelf"},     {"-", "settings"}, {"ZL", "transfer"}, {"+", "exit"},
                                                                   {"V", "views"},       {"D", "dump"},          {"E", "extraction"}};
+    if (hint.size() > 1 && hint[0] == '@') {  // (a button no pad button does the work of: its action itself)
+        hits.push_back({x0, y0, x1, y1, -1, -1, hint.substr(1)});
+        return;
+    }
     for (const auto& [h, action] : kByHint) {
         if (hint == h) {
             hits.push_back({x0, y0, x1, y1, -1, -1, action});
@@ -4846,6 +5450,8 @@ Request App::DoAction(const std::string& action) {
         PutQuestion(Ask::Exit, "Close nx2-flow?", "Back to the homebrew menu.", "Close", "Back");
     } else if (action == "extraction") {
         OpenFiles();
+    } else if (action == "source") {
+        SetSource((Source() + 1) % 3);
     } else if (action == "views") {
         StepView(1);
     } else if (action == "dump") {
@@ -5029,6 +5635,8 @@ std::string App::StyleWords(const std::string& text) const {
             out += std::to_string(selected + 1);
         } else if (key == "style" && !styles.empty()) {
             out += styles[style].name;
+        } else if (key == "source") {
+            out += source_pc ? "PC" : source_usb ? "USB" : "SD";
         } else if (!games.empty() && selected < static_cast<int>(games.size())) {
             out += GameFact(games[selected], key); // (title, publisher, version, size, kind, id, slot, start, line)
         }
@@ -6310,14 +6918,19 @@ void App::DrawSettings(Canvas& c) {
     const std::vector<Row> rows = SettingsRows();
     const int rows_y = y + 76;
     DrawRows(c, x + 28, rows_y, w - 56, rows, mode == Mode::Settings ? settings_cursor : -1, kSettingsVisible);
+    // (a row's help of more than two lines takes the room of the two lines about the host and the loader)
+    bool room = true;
     if (settings_cursor < static_cast<int>(rows.size())) {
         DrawHelp(c, x + 34, rows_y + kSettingsVisible * (kRowH + kRowGap) + 14, w - 68, rows[settings_cursor].help);
+        room = WrapLines(font, rows[settings_cursor].help, 16, w - 68).size() <= 2;
     }
-    if (const std::string host_line = FormatHostSummary(host); !host_line.empty()) {
+    if (const std::string host_line = FormatHostSummary(host); room && !host_line.empty()) {
         font.Draw(c, x + 34, y + h - 38, font.Truncate(host_line, 15, w - 68), 15, HostNeedsWarning(host) ? kColWarnText : kColTextDim);
     }
-    const std::string loader = std::string{"Game loader   "} + kGameNro + (Exists(kGameNro) ? "" : "   (NOT THERE: games can't be started)");
-    font.Draw(c, x + 34, y + h - 16, font.TruncateFront(loader, 15, w - 68), 15, Exists(kGameNro) ? kColTextDim : kColError);
+    if (room) {
+        const std::string loader = std::string{"Game loader   "} + kGameNro + (Exists(kGameNro) ? "" : "   (NOT THERE: games can't be started)");
+        font.Draw(c, x + 34, y + h - 16, font.TruncateFront(loader, 15, w - 68), 15, Exists(kGameNro) ? kColTextDim : kColError);
+    }
     if (mode == Mode::Settings) {
         DrawHints(c, {{"< >", "Change"}, {"A", "Open"}, {"B", "Back"}});
     }

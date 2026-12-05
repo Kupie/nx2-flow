@@ -26,6 +26,7 @@
 #include "spinlock.h"
 #include "lz4b.h"      // (streaming 64 KiB block-compressed LZ4, NUP codec 2)
 #include "nupparts.h"  // (a NUP file kept in parts, for a card that takes no file of 4 GB)
+#include "nup_toc.h"   // (the table of contents held to its own size, before anything is read through it)
 #include "nup_title.h"
 void nx2_log(const char *fmt, ...);
 void nx2_log_flush(void);
@@ -42,8 +43,9 @@ char nx2_game_update_label[16];
 // 400 MB, 8192 at most; the console's 8992 for a game whose table of heaps keeps a stretch apart; game.cfg's figure otherwise.
 // tools/build.py and main.c have the story.)
 u32 nx2_game_cfg_mb;  // game.cfg's "memory", when it is there: told as it is, past what there is too
-u32 nx2_game_mb = 8192, nx2_game_room_mb = 400, nx2_game_apart_mb, nx2_game_fixed_mb, nx2_game_auto_heaps, nx2_game_remote_mb, nx2_game_sysres_kb;
+u32 nx2_game_mb = 8192, nx2_game_room_mb = 400, nx2_game_apart_mb, nx2_game_fixed_mb, nx2_game_auto_heaps, nx2_game_remote_mb, nx2_game_sysres_kb, nx2_game_stack_bytes;
 s64 nx2_game_save_data_size, nx2_game_save_journal_size;
+int nx2_game_startup_user_account = -1;
 Nx2Module nx2_modules[MODULES];
 Nx2Image nx2_images[MODULES];
 unsigned nx2_module_count;
@@ -108,7 +110,7 @@ static NupFile nup_file(u64 k) {
     const u8 *f = nup.files + 0x50 * k;
     return (NupFile){nup.pool + r32(f), r32(f + 4), r64(f + 8), r64(f + 16), r64(f + 24), f[0x40]};
 }
-static u32 nup_child(u32 first, u32 i) { return r32(nup.toc + nup.children_at + 4ull * (first + i)); }
+static u32 nup_child(u32 first, u32 i) { return r32(nup.toc + nup.children_at + 4ull * ((u64)first + i)); }  // (as 64 bits: the sum of two 32-bit ones wraps)
 
 typedef struct {
     u64 title, meta_at;
@@ -207,9 +209,12 @@ static int nup_open(const char *path) {
     }
     const u64 toc_at = r64(head + 8);
     nup.toc_size = r64(head + 16), nup.npackages = r32(head + 0x48);
-    // (a part missing, or a copy cut short: said here, where it is known, and not as a file that can't be read later)
-    if (toc_at + nup.toc_size > nup.size) {
-        nx2_log("[game] %s is not all there: its table of contents ends at %u MB and the file%s is %u MB. %s\n", path, (toc_at + nup.toc_size) >> 20,
+    // (a part missing, or a copy cut short: said here, where it is known, and not as a file that can't be read later. The two
+    //  numbers are held apart: added as they are, a table said to be at 2^64 - 1 ends at 0 and seems to be inside the file.)
+    if (toc_at > nup.size || nup.toc_size > nup.size - toc_at) {
+        // (said as it is, the way the test above takes it: the two added as they are wrap, and what is printed would be less than the file)
+        const u64 end = toc_at > nup.size || nup.toc_size > UINT64_MAX - toc_at ? UINT64_MAX : toc_at + nup.toc_size;
+        nx2_log("[game] %s is not all there: its table of contents ends at %u MB and the file%s is %u MB. %s\n", path, end >> 20,
                 nup.nparts > 1 ? ", all its parts together," : "", nup.size >> 20,
                 nup.nparts > 1 ? "A part is missing or wasn't copied whole" : "It wasn't copied whole, or it is the first part of a file kept in parts and the others aren't beside it");
         return -1;
@@ -220,30 +225,33 @@ static int nup_open(const char *path) {
         return -1;
     }
     const u32 n = r32(nup.toc + 4);
-    nup.ndirs = r64(nup.toc + 8), nup.nfiles = r64(nup.toc + 16);
-    const u64 pool_at = r64(nup.toc + 24);
-    nup.pool_size = r64(nup.toc + 32);
-    nup.packages = nup.toc + 0x30;
-    nup.dirs = nup.packages + 0x40ull * n;
-    nup.files = nup.dirs + 0x18 * nup.ndirs;
-    nup.children_at = (u64)(nup.files - nup.toc) + 0x50 * nup.nfiles;
-    nup.pool = nup.toc + pool_at;
-    if (n != nup.npackages || nup.children_at > nup.toc_size || pool_at + nup.pool_size > nup.toc_size) {
-        nx2_log("[game] its table of contents doesn't hold together (%u packages, %u folders, %u files)\n", (u64)n, nup.ndirs, nup.nfiles);
+    // (Each table in turn, held inside the table of contents, and then every entry of them: nup_toc.h. The sums alone let a table
+    //  that says more than there is through: 0x18 * 2^61 is 0 again, and a place past the end is read.)
+    Nx2NupLayout lay;
+    const int held = !nx2_nup_layout(nup.toc, nup.toc_size, n, &lay);
+    if (!held || n != nup.npackages) {
+        nx2_log("[game] its table of contents doesn't hold together (%u packages, %u folders, %u files)\n", (u64)n, lay.ndirs, lay.nfiles);
         return -1;
     }
-    // (the table may be at the file's start, and a part missing from its end: the furthest byte any of its files has says so)
-    u64 furthest = 0;
+    nup.ndirs = lay.ndirs, nup.nfiles = lay.nfiles, nup.pool_size = lay.pool_size, nup.children_at = lay.children_at;
+    nup.packages = nup.toc + 0x30, nup.dirs = nup.toc + lay.dirs_at, nup.files = nup.toc + lay.files_at, nup.pool = nup.toc + lay.pool_at;
+    if (nx2_nup_entries_ok(nup.toc, nup.toc_size, &lay)) {
+        nx2_log("[game] its table of contents has an entry outside it (%u folders, %u files)\n", nup.ndirs, nup.nfiles);
+        return -1;
+    }
+    // (the table may be at the file's start, and a part missing from its end: a file whose kept bytes lie past the end says so.
+    //  The sum is taken apart: at and kept are two 64-bit numbers of the file's own, and added as they are they wrap and seem to
+    //  lie inside it. A file with nothing kept is not read at all, wherever it is said to be: as the menu's own check has it.)
     for (u64 k = 0; k < nup.nfiles; k++) {
         const NupFile f = nup_file(k);
-        const u64 end = f.at + f.kept;
-        if (end > furthest) furthest = end;
-    }
-    if (furthest > nup.size) {
-        nx2_log("[game] %s is not all there: its files reach %u MB into it and the file%s is %u MB. %s\n", path, furthest >> 20,
-                nup.nparts > 1 ? ", all its parts together," : "", nup.size >> 20,
-                nup.nparts > 1 ? "A part is missing or wasn't copied whole" : "It wasn't copied whole, or it is the first part of a file kept in parts and the others aren't beside it");
-        return -1;
+        if (!f.kept) continue;
+        if (f.at > nup.size || f.kept > nup.size - f.at) {
+            const u64 reach = f.at > nup.size || f.kept > UINT64_MAX - f.at ? UINT64_MAX : f.at + f.kept;
+            nx2_log("[game] %s is not all there: one of its files reaches %u MB into it and the file%s is %u MB. %s\n", path, reach >> 20,
+                    nup.nparts > 1 ? ", all its parts together," : "", nup.size >> 20,
+                    nup.nparts > 1 ? "A part is missing or wasn't copied whole" : "It wasn't copied whole, or it is the first part of a file kept in parts and the others aren't beside it");
+            return -1;
+        }
     }
     return 0;
 }
@@ -270,6 +278,9 @@ static struct {
 } pieces[PIECES];
 static u32 npieces, pieces_lock;
 void *nx2_big_alloc(u64 size, int low) {
+    // (A size within a page of 2^64 wraps to 0 here, and then a page is given for it: a file that says it is that large would be
+    //  read into that page. No such size is had.)
+    if (size > UINT64_MAX - 0xFFF) return NULL;
     size = (size + 0xFFF) & ~0xFFFull;
     if (!size) size = 0x1000;
     if (!nx2_big_size) return aligned_alloc(0x1000, size);  // (nothing was kept for it: the allocator's own, as before)
@@ -493,9 +504,32 @@ static int module_load(unsigned k, const char *name, u64 file, const char *patch
         const u32 w = r32(img + a);
         if ((w & 0xFFE0001Fu) == 0xD4000001u) svcs[2 * count] = (u32)a, svcs[2 * count + 1] = w >> 5 & 0xFFFF, count++;
     }
+    u64 prefix = 0x1000;
+    const u64 need_prefix = (0x80 + count * 24ull + 8 + 0xFFFull) & ~0xFFFull;
+    if (need_prefix > prefix) {
+        const u64 aligned_img = (image_size + 0xFFFull) & ~0xFFFull;
+        u8 *tmp = nx2_big_alloc(aligned_img, 0);
+        if (!tmp) {
+            nx2_log("[game] %s: no memory to grow thunk prefix to %u KB (%u system calls)\n", name, need_prefix >> 10, (u64)count);
+            free(svcs), nx2_big_free(block);
+            return -1;
+        }
+        memcpy(tmp, img, image_size);
+        nx2_big_free(block);
+        block = nx2_big_alloc(need_prefix + aligned_img, 1);
+        if (!block) {
+            nx2_log("[game] %s: no memory for %u KB with %u system-call thunks\n", name, (need_prefix + aligned_img) >> 10, (u64)count);
+            free(svcs), nx2_big_free(tmp);
+            return -1;
+        }
+        img = block + need_prefix;
+        memcpy(img, tmp, image_size);
+        nx2_big_free(tmp);
+        prefix = need_prefix;
+    }
     strncpy(module_names[k], name, sizeof module_names[k] - 1);
     nx2_modules[k] = (Nx2Module){module_names[k], NULL, NULL, mem[2], (end + 0xFFF) & ~0xFFFull, mod0, dynamic, symtab, nsyms, strtab, strsz, module_object};
-    nx2_images[k] = (Nx2Image){img, image_size, size[0], mem[1], size[1], svcs, count};
+    nx2_images[k] = (Nx2Image){img, image_size, size[0], mem[1], size[1], svcs, count, prefix};
     nx2_log("[game] %s: %u KB (code %x, read-only data from %x, data from %x, ends at %x, build %s); %u system calls\n", name, image_size >> 10, size[0], mem[1], mem[2],
             nx2_modules[k].end, bid_hex[0] ? bid_hex : "none", (u64)count);
     return 0;
@@ -507,12 +541,14 @@ static int module_load(unsigned k, const char *name, u64 file, const char *patch
 // stay where they are, in the NUP file or in a folder of the card, and a read of the image goes to them.
 typedef struct {
     const u8 *name;
-    u32 name_len, parent, next, first_dir, first_file, meta;  // (next: its next sibling; meta: where its entry is in the table)
-    u32 number;                                               // its place in the image's order of folders
+    u32 name_len, parent, next, first_dir, first_file;  // (next: its next sibling)
+    u64 meta;                                            // where its entry is in the table
+    u32 number;                                          // its place in the image's order of folders
 } Dir;
 typedef struct {
     const u8 *name;
-    u32 name_len, dir, next, meta;
+    u32 name_len, dir, next;
+    u64 meta;        // where its entry is in the table
     u8 kind;        // 0: bytes of the NUP file as they are; 1: a zstd frame there; 2: a file of the card (a mod); 3: chunked LZ4B (codec 2)
     u64 size, at;   // (at: where in the NUP file, or which of the card's files, in loose[])
     u64 at2;        // (a packed file: how many bytes it is kept as)
@@ -798,8 +834,10 @@ static int rom_build(Rom *r) {
         return -1;
     }
     // where each entry is in its table, and each file's bytes in the data
-    u32 dirs_size = 0, files_size = 0, in_order = 0;
-    u64 data = 0;
+    // (The sums are of 64 bits. As 32, a table of 2^20 files with names of 4 KB came to 4 GB, which is 9 MB as a 32-bit number:
+    //  9 MB were asked for, the table was written where each entry's 32-bit place said, and most of it lay 4 GB away.)
+    u64 dirs_size = 0, files_size = 0, data = 0;
+    u32 in_order = 0;
     for (u32 q = 0; q < r->ndirs; q++) r->dirs[level[q]].meta = dirs_size, dirs_size += 0x18 + pad4(r->dirs[level[q]].name_len);
     for (u32 q = 0; q < r->ndirs; q++)
         for (u32 f = r->dirs[level[q]].first_file; f != NONE; f = r->files[f].next) {
@@ -813,6 +851,13 @@ static int rom_build(Rom *r) {
     r->data_size = data;
     r->tables_at = (0x200 + data + 15) & ~15ull;
     r->tables_size = 4ull * dir_buckets + dirs_size + 4ull * file_buckets + files_size;
+    // (The places written in the tables are of 32 bits, and NONE is one of them: an entry's place, and the end of its table, are
+    //  held under 2^32 - 1. A table past that has its entries at places it cannot tell, so it is not built.)
+    if (dirs_size >= NONE || files_size >= NONE || r->tables_size >= NONE) {
+        nx2_log("[game] the tables of the files come to %u MB, more than the image can tell the places of: not built\n", r->tables_size >> 20);
+        nx2_big_free(level);
+        return -1;
+    }
     r->tables = nx2_big_alloc(r->tables_size, 1);
     if (!r->tables) {
         nx2_big_free(level);
@@ -821,10 +866,12 @@ static int rom_build(Rom *r) {
     u8 *dir_hash = r->tables, *dir_table = dir_hash + 4ull * dir_buckets, *file_hash = dir_table + dirs_size, *file_table = file_hash + 4ull * file_buckets;
     memset(r->tables, 0, r->tables_size);
     memset(dir_hash, 0xFF, 4ull * dir_buckets), memset(file_hash, 0xFF, 4ull * file_buckets);
+    // (the places written in the tables are of 32 bits: an entry's place is held to what 32 bits can tell before it is written,
+    //  so that a table too large for that is refused rather than written with places that are not where the entries are)
     for (u32 q = 0; q < r->ndirs; q++) {
         const Dir *d = &r->dirs[level[q]];
-        const u32 parent = r->dirs[d->parent].meta;
-        u8 *t = dir_table + d->meta, *bucket = dir_hash + 4ull * (name_hash(parent, d->name, d->name_len) % dir_buckets);
+        const u64 parent = r->dirs[d->parent].meta;
+        u8 *t = dir_table + d->meta, *bucket = dir_hash + 4ull * (name_hash((u32)parent, d->name, d->name_len) % dir_buckets);
         w32(t, parent), w32(t + 4, q && d->next != NONE ? r->dirs[d->next].meta : NONE);
         w32(t + 8, d->first_dir != NONE ? r->dirs[d->first_dir].meta : NONE), w32(t + 12, d->first_file != NONE ? r->files[d->first_file].meta : NONE);
         w32(t + 16, r32(bucket)), w32(t + 20, d->name_len);
@@ -832,7 +879,7 @@ static int rom_build(Rom *r) {
         w32(bucket, d->meta);
         for (u32 f = d->first_file; f != NONE; f = r->files[f].next) {
             const Ent *e = &r->files[f];
-            u8 *u = file_table + e->meta, *b = file_hash + 4ull * (name_hash(d->meta, e->name, e->name_len) % file_buckets);
+            u8 *u = file_table + e->meta, *b = file_hash + 4ull * (name_hash((u32)d->meta, e->name, e->name_len) % file_buckets);
             w32(u, d->meta), w32(u + 4, e->next != NONE ? r->files[e->next].meta : NONE);
             w64(u + 8, e->data), w64(u + 16, e->size);
             w32(u + 24, r32(b)), w32(u + 28, e->name_len);
@@ -1436,6 +1483,23 @@ int nx2_nup_meta_save_sizes(const u8 *meta, u64 meta_size, int first_fact, s64 *
     return 0;
 }
 
+int nx2_nup_meta_startup_user_account(const u8 *meta, u64 meta_size, int first_fact, int *out_mode) {
+    if (first_fact < 0 || first_fact >= 0xFFFF) return 0;
+    const u16 nacp_kind = (u16)(first_fact + 1);
+    for (u64 at = 0; at + 8 <= meta_size;) {
+        const u16 kind = (u16)((u16)meta[at] | (u16)meta[at + 1] << 8);
+        const u32 size = r32(meta + at + 4);
+        if ((u64)size > meta_size - (at + 8)) break;
+        if (kind == nacp_kind && size > 0x3025) {
+            // libounce NacpStruct: startup_user_account at 0x3025 (0=None, 1=Required, 2=RequiredWithNetworkServiceAccountAvailable).
+            if (out_mode) *out_mode = (int)meta[at + 8 + 0x3025];
+            return 1;
+        }
+        at += 8 + (u64)size;
+    }
+    return 0;
+}
+
 // 0: the game of this NUP file is ready to be started: its modules unpacked, its files' image made, its folder there.
 int nx2_game_open(const char *path) {
     if (nup_open(path)) return -1;
@@ -1495,7 +1559,7 @@ int nx2_game_open(const char *path) {
     u32 sysres_bytes = 0;
     {  // what its own description asks of the console (and its ProgramId if the NUP packages have title 0)
         const s64 npdm = nup_find(with_code.exefs, "main.npdm");
-        u8 head[0x18];
+        u8 head[0x20];
         int got_head = 0;
         if (npdm >= 0) {
             const NupFile f = nup_file((u64)npdm);
@@ -1534,6 +1598,9 @@ int nx2_game_open(const char *path) {
             nx2_game_remote_mb = r32(head + 0x10) >> 20, nx2_game_sysres_kb = sysres_bytes >> 10;
             if (nx2_game_remote_mb > 4096) nx2_game_remote_mb = 0;
             if (nx2_game_sysres_kb > (4096u << 10)) nx2_game_sysres_kb = 0;
+            const u32 stack_bytes = r32(head + 0x1C);
+            if (stack_bytes >= 0x4000 && stack_bytes <= (16u << 20))
+                nx2_game_stack_bytes = (stack_bytes + 0xFFFu) & ~0xFFFu;
         }
     }
 
@@ -1593,8 +1660,9 @@ int nx2_game_open(const char *path) {
         if (v >> 16) snprintf(nx2_game_update_label, sizeof nx2_game_update_label, "update %u", v >> 16);
         else nx2_game_update_label[0] = 0;
     }
-    {  // user account save data size from the newest package's control.nacp TLV (default for nn::fs::GetSaveDataSize before ExtendSaveData)
+    {  // user account save data size & StartupUserAccount from the newest package's control.nacp TLV
         nx2_game_save_data_size = 0, nx2_game_save_journal_size = 0;
+        nx2_game_startup_user_account = -1;
         int first_fact = -1, checked_newest = 0;
         for (u32 k = count; k-- > 0 && first_fact < 0;) {
             const Package p = nup_package(layers[k]);
@@ -1606,27 +1674,31 @@ int nx2_game_open(const char *path) {
                 if (first_fact >= 0 && k == count - 1) {
                     checked_newest = 1;
                     nx2_nup_meta_save_sizes(block, p.meta_size, first_fact, &nx2_game_save_data_size, &nx2_game_save_journal_size);
+                    nx2_nup_meta_startup_user_account(block, p.meta_size, first_fact, &nx2_game_startup_user_account);
                 }
             }
             nx2_big_free(block);
         }
         if (first_fact < 0) first_fact = 0;
-        if (!nx2_game_save_data_size && !nx2_game_save_journal_size) {
+        if ((!nx2_game_save_data_size && !nx2_game_save_journal_size) || nx2_game_startup_user_account < 0) {
             const u32 start = checked_newest ? count - 1 : count;
             for (u32 k = start; k-- > 0;) {
                 const Package p = nup_package(layers[k]);
                 if (!p.meta_size || p.meta_size > (8u << 20) || p.meta_at > nup.size || p.meta_size > nup.size - p.meta_at) continue;
                 u8 *block = nx2_big_alloc(p.meta_size, 0);
                 if (!block) continue;
-                int found = 0;
-                if (!nup_read(p.meta_at, block, p.meta_size))
-                    found = nx2_nup_meta_save_sizes(block, p.meta_size, first_fact, &nx2_game_save_data_size, &nx2_game_save_journal_size);
+                if (!nup_read(p.meta_at, block, p.meta_size)) {
+                    if (!nx2_game_save_data_size && !nx2_game_save_journal_size)
+                        nx2_nup_meta_save_sizes(block, p.meta_size, first_fact, &nx2_game_save_data_size, &nx2_game_save_journal_size);
+                    if (nx2_game_startup_user_account < 0)
+                        nx2_nup_meta_startup_user_account(block, p.meta_size, first_fact, &nx2_game_startup_user_account);
+                }
                 nx2_big_free(block);
-                if (found) break;
+                if ((nx2_game_save_data_size > 0 || nx2_game_save_journal_size > 0) && nx2_game_startup_user_account >= 0) break;
             }
         }
-        if (nx2_game_save_data_size > 0 || nx2_game_save_journal_size > 0)
-            nx2_log("[game] control.nacp: save data %u KB, journal %u KB\n", (u64)nx2_game_save_data_size >> 10, (u64)nx2_game_save_journal_size >> 10);
+        if (nx2_game_save_data_size > 0 || nx2_game_save_journal_size > 0 || nx2_game_startup_user_account >= 0)
+            nx2_log("[game] control.nacp: save data %u KB, journal %u KB, startup_user_account %d\n", (u64)nx2_game_save_data_size >> 10, (u64)nx2_game_save_journal_size >> 10, (s64)nx2_game_startup_user_account);
     }
 
     // the files: each package's over the ones before, then the user's own folder

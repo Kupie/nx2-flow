@@ -10,11 +10,19 @@
 //      game's own saves from the card put in their place;
 //   5. the system is asked to start the donor: kaiHEN serves the game's code and files in its place.
 // What it did is in <nx2-flow's folder of the game>/layered-log.txt; what putting back did, in sdmc:/nx2-flow/layered-restore.txt.
+#include "kaihen_ini.h"
 #include "lfs_core.h"
 #include "lfs_donor.h"
 #include "lfs_run.h"
 
 #include <strings.h>
+
+// (a game read from a USB drive, nx2-flow's and nx2-usb's: its RomFS image there, named in nx2.ini as usb:/<path>;
+// NULL: the game's own romfs.bin)
+const char *lfs_usb_image;
+const char *lfs_net_host;
+unsigned lfs_usb_urb, lfs_usb_urbs;
+int lfs_unfiltered;  // (nx2-usb: the chosen title is taken whatever its kind)
 
 #ifndef FLOW_STATE  // (lfs_core.h has it: nx2-layered refuses to start while it is there)
 #define FLOW_STATE "sdmc:/nx2-flow/.layered"
@@ -78,13 +86,22 @@ void lfs_support(LfsSupport *o) {
         snprintf(o->why, sizeof o->why, "kaiHEN didn't say how its LayeredFS is (%x): games start with the game loader.", rc);
         return;
     }
+    KaihenIni cfg;
+    kaihen_ini_read(&cfg);
     o->phase = (int)lfs.phase;
     if (o->phase == PHASE_READY) {
         o->usable = 1;
     } else if (o->phase == PHASE_DISABLED) {
-        snprintf(o->why, sizeof o->why, lfs.detail == 1 ? "kaiHEN's LayeredFS is turned off (sdmc:/kaihen/layeredfs/disabled is there): games "
-                 "start with the game loader." : "kaiHEN turned its LayeredFS off for now (reason %llu): games start with the game loader. "
-                 "Restarting kaiHEN may bring it back.", (unsigned long long)lfs.detail);
+        if (cfg.present && cfg.from_ini && !cfg.enabled) {
+            snprintf(o->why, sizeof o->why, "kaiHEN's LayeredFS is turned off by its [layeredfs] setting in sdmc:/kaihen/config/kaihen.ini: "
+                    "games start with the game loader.");
+        } else if (cfg.present && !cfg.from_ini) {
+            snprintf(o->why, sizeof o->why, "kaiHEN's LayeredFS is turned off (sdmc:/kaihen/layeredfs/disabled is there): games "
+                    "start with the game loader.");
+        } else {
+            snprintf(o->why, sizeof o->why, "kaiHEN turned its LayeredFS off for now (reason %llu): games start with the game loader. "
+                    "Restarting kaiHEN may bring it back.", (unsigned long long)lfs.detail);
+        }
     } else if (o->phase == PHASE_FAILED || o->phase == PHASE_UNSAFE) {
         snprintf(o->why, sizeof o->why, "kaiHEN's LayeredFS couldn't be set up on this console (%s, %x): games start with the game loader. "
                  "sdmc:/kaihen/layeredfs/status.txt says more.", o->phase == PHASE_UNSAFE ? "unsafe" : "failed", lfs.result);
@@ -549,6 +566,12 @@ static u64 pick(void) {
             snprintf(why, sizeof why, "%s isn't one this console lists. Choose another in the game's options.", what);
             return 0;
         }
+        if (!allowed(d, 0) && lfs_unfiltered) {
+            // (nx2-usb: any title the person chose, as asked; what nx2-flow would have said is only logged)
+            say("NOTE: nx2-flow wouldn't take %016llx for this game (%s title, %s); taken as chosen\n", (unsigned long long)d,
+                kind_of_title(d), never_donor(d) ? "never a donor" : is_self(d) ? "the game itself" : !srs_fits(d) ? "too little system memory" : "another kind");
+            return d;
+        }
         if (!allowed(d, 0)) {
             if (never_donor(d)) snprintf(why, sizeof why, "%s is never used as a title to run a game in place of. Choose another.", what);
             else if (is_self(d)) snprintf(why, sizeof why, "%s is the game itself, which its options say it may not replace.", what);
@@ -596,7 +619,9 @@ static u64 pick(void) {
         snprintf(why, sizeof why, "This console has no title to run it in place of: it runs in place of %s%s. Insert any such game card "
                  "and start it once from HOME (the console then knows it), or install such a game.",
                  G->kind == 1 ? "a compatibility-mode title" : G->kind == 2 ? "a native title"
-                 : G->kind == 4 ? "a 32-bit compatibility-mode title with the same address space"
+                 : G->kind == 4 ? (lfs_bits_swap ? "a title of the earlier console (compatibility mode, not an enhanced edition): a 32-bit one, or a 64-bit "
+                                                   "one whose main.npdm has been read, made 32-bit"
+                                                 : "a 32-bit compatibility-mode title with the same address space")
                  : "an enhanced edition, or any 64-bit compatibility-mode title (a game of the earlier console)",
                  G->self ? "" : " other than the game itself");
     return card;
@@ -613,6 +638,56 @@ uint64_t lfs_host_title(void) {
     u64 h = 0;
     svcGetInfo(&h, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
     return h;
+}
+
+// Whether kaiHEN's RO on the card is the stock one of 20261201 (the same file in 20261201.1 and in the builds made from
+// them): the fork's HEN reaches a USB drive or a PC through the fork's own RO, which goes on the card with it. One that
+// isn't there counts as stock; any other RO is taken as able (a later fork's). Read once.
+static int ro_is_stock(void) {
+    static const unsigned char stock[32] = {0x1f, 0xa1, 0x83, 0xf0, 0x96, 0xc3, 0xcb, 0xec, 0xc4, 0xc4, 0xa6, 0xd5, 0xda, 0x05, 0x6d, 0x29,
+                                            0xff, 0x26, 0x0f, 0x46, 0x57, 0xe0, 0xed, 0xb5, 0x97, 0x98, 0xf9, 0x33, 0x4b, 0xc5, 0x1b, 0x2f};
+    static int known = -1;
+    if (known >= 0) return known;
+    known = 1;
+    FILE *f = fopen("sdmc:/kaihen/bin/ro/main", "rb");
+    if (!f) return known;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *d = size > 0x100 && size < (8 << 20) ? malloc((size_t)size) : NULL;
+    if (d && fread(d, 1, (size_t)size, f) == (size_t)size) {
+        unsigned char hash[32];
+        sha256CalculateHash(hash, d, (size_t)size);
+        known = !memcmp(hash, stock, sizeof hash);
+    }
+    free(d);
+    fclose(f);
+    return known;
+}
+// (each read once: the HEN that runs is the one the console started with)
+int lfs_hen_reads_usb(void) {
+    static int known = -1;
+    if (known < 0) known = hen_reads_nx2ini() && hen_has("usb image:") && !ro_is_stock();
+    return known;
+}
+int lfs_hen_reads_net(void) {
+    static int known = -1;
+    if (known < 0) known = hen_reads_nx2ini() && hen_has("net image:") && !ro_is_stock();
+    return known;
+}
+
+int lfs_all_titles(uint64_t *ids, char (*names)[80], int max) {
+    if (R_FAILED(nsInitialize())) return -1;
+    titles_read();
+    int n = 0;
+    for (int k = 0; k < lfs_n && n < max; k++) {
+        ids[n] = lfs_ids[k];
+        name_of(lfs_ids[k], names[n], sizeof names[n]);
+        if (!names[n][0]) snprintf(names[n], sizeof names[n], "%016llx", (unsigned long long)lfs_ids[k]);
+        n++;
+    }
+    nsExit();
+    return n;
 }
 
 int lfs_titles(int kind, int aspace, uint64_t game, int self, uint64_t *ids, char (*names)[80], int max) {
@@ -798,9 +873,13 @@ static int paths_in(const char *at, int image, int loose) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     fprintf(f, "; nx2-flow: the game's files where they are (removed when it is put back)\n[romfs]\n");
-    if (image) fprintf(f, "image = %s/romfs.bin\nreplace = %d\n", G->home, G->whole ? 1 : 0);
+    if (image && lfs_usb_image && lfs_net_host)
+        fprintf(f, "image = net:%s\nreplace = 1\nnet_host = %s\n", lfs_usb_image + 4, lfs_net_host);
+    else if (image && lfs_usb_image)
+        fprintf(f, "image = %s\nreplace = 1\nusb_urb = %u\nusb_urbs = %u\n", lfs_usb_image, lfs_usb_urb, lfs_usb_urbs);
+    else if (image) fprintf(f, "image = %s/romfs.bin\nreplace = %d\n", G->home, G->whole ? 1 : 0);
     snprintf(p, sizeof p, "%s/romfs.layer.bin", G->home);
-    if (image && exists(p)) fprintf(f, "layer = %s\n", p);
+    if (image && !lfs_usb_image && exists(p)) fprintf(f, "layer = %s\n", p);
     for (int k = 0; k < n; k++) fprintf(f, "dir = %s\n", dirs[k]);
     if (fclose(f)) {
         remove(path);
@@ -820,13 +899,27 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
     snprintf(from, sizeof from, "%s/exefs/main", G->home), snprintf(to, sizeof to, "%s/exefs.nsp", G->home);
     const int code = exists(from) || exists(to);
     snprintf(from, sizeof from, "%s/romfs.bin", G->home), snprintf(to, sizeof to, "%s/romfs", G->home);
-    const int image = exists(from), loose = is_dir(to);
+    const int image = exists(from) || lfs_usb_image, loose = !lfs_usb_image && is_dir(to);
+    if (lfs_usb_image && lfs_net_host && !lfs_hen_reads_net()) {
+        say("an image on a PC needs the nx2 fork's kaiHEN files that read one (hen/main and ro/main): nothing moved\n");
+        snprintf(move_why, sizeof move_why, "an image on a PC needs the nx2 fork's kaiHEN files (hen/main and ro/main)");
+        return -1;
+    }
+    if (lfs_usb_image && !lfs_net_host && !lfs_hen_reads_usb()) {
+        say("an image on a USB drive needs the nx2 fork's kaiHEN files that read one (hen/main and ro/main): nothing moved\n");
+        snprintf(move_why, sizeof move_why, "an image on a USB drive needs the nx2 fork's kaiHEN files (hen/main and ro/main)");
+        return -1;
+    }
     if (!code || (!image && !loose)) {
         say("the game's code or files aren't in %s (exefs/main or exefs.nsp; romfs.bin or romfs/)\n", G->home);
         snprintf(move_why, sizeof move_why, "its code or files aren't in its folder, %s (exefs/main or exefs.nsp; romfs.bin or romfs/)", G->home);
         return -1;
     }
-    if (exists("sdmc:/kaihen/layeredfs/disabled")) say("NOTE: sdmc:/kaihen/layeredfs/disabled is there: kaiHEN won't serve the game\n");
+    {
+        KaihenIni cfg;
+        kaihen_ini_read(&cfg);
+        if (!cfg.enabled) say("NOTE: %s: kaiHEN won't serve this game through LayeredFS\n", cfg.note);
+    }
     mkdir("sdmc:/kaihen", 0777);
     mkdir(CONTENTS, 0777);
     memset(s, 0, sizeof *s);
@@ -882,6 +975,12 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
         if (exists(from) && remove(from)) say("romfs.whole couldn't be deleted from %s\n", G->home);
     }
     const int by_path = paths_in(at, image, loose);
+    if (lfs_usb_image && !by_path) {
+        say("nx2.ini couldn't be written for the USB image: nothing moved\n");
+        snprintf(move_why, sizeof move_why, "nx2.ini couldn't be written in %s", at);
+        flow_put_back();
+        return -1;
+    }
     if (by_path) s->romfs_dir = 0;  // (its romfs/ stays where it is)
     static const char *const parts[] = {"exefs", "exefs.nsp", "romfs.bin", "romfs", "romfs.whole", "romfs.layer.bin"};
     for (int k = 0; k < 6; k++) {
@@ -923,10 +1022,15 @@ static int move_in(u64 folder_id, u64 donor, FlowState *s) {
         FILE *mark = fopen(name, "w");
         if (!mark || fclose(mark)) say("romfs.replace couldn't be made: kaiHEN 20261201 lays romfs.bin over the title's files\n");
     }
-    // (kaiHEN 20261201: the title's main.npdm with the game's system resource size and stack, and the service stand-in; for a
-    // title other than the game itself. lfs_core.h)
+    // (kaiHEN 20261201 serves a main.npdm in exefs/ with the title's own ACID and ACI0 in its own place too: there, the title's with
+    // the game's system resource size, stack and graphics memory where they are larger, as in another title's place. The srs mark
+    // above is only for the earlier nx2 fork's kaiHEN)
+    lfs_gpu_forced = G->gpu_mb ? (u32)G->gpu_mb << 20 : 0;  // (the game's options: Graphics memory, forced)
+    if (is_self(donor) && is_dir(ex)) npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, -1, game_gpu);
+    // (kaiHEN 20261201: the title's main.npdm with the game's system resource size, stack and graphics memory (word 0x10, honoured:
+    // at 1 MB a title closed as it started, 2026-12-03), and the service stand-in; for a title other than the game itself. lfs_core.h)
     if (!is_self(donor) && is_dir(ex)) {
-        if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags_for(donor) : -1, 0 /* (game_gpu: not until it is tried with a game) */) && !is_32bit(donor)) {
+        if (!npdm_made(at, donor, folder_of(folder_id), game_srs, game_stack, G->kind == 4 ? game_flags_for(donor) : -1, game_gpu) && !is_32bit(donor)) {
             say("a 32-bit game in a 64-bit title's place needs the title's main.npdm made 32-bit, and it couldn't be: nothing started\n");
             snprintf(move_why, sizeof move_why, "it is a 32-bit game, and the title's main.npdm couldn't be made 32-bit");
             flow_put_back();

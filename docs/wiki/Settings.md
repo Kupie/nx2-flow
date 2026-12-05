@@ -22,14 +22,17 @@ The settings are kept in `/nx2-flow/menu.cfg`.
 | Row | Choices | What it does |
 |---|---|---|
 | Games folder | A folder of the card | Where the games are. **A** opens the folder picker (below). Default: `/nx2-flow/games`. |
+| Games from | SD card, USB drive, PC (network) | Where the games listed are, never two at once. **USB drive** and **PC (network)** are highly experimental (0.7.0) and need the nx2 fork's kaiHEN files on the card; without them they are passed over and the menu says why. See [Games from a USB drive](Games-from-a-USB-drive.md) and [Games from a PC](Games-from-a-PC.md). Styles can show a button for it (the `source` action; the Channels style has one). |
+| USB drive speed, or PC speed | A | What the drive or the PC was measured at when its games were listed, and what games that is enough for. **A** measures again. |
+| PC address | Found by itself, or typed | The PC that serves games. Left to itself, the console asks the network which PC is serving. **A** types an address (`auto` leaves it to itself again). |
 | Start games | Through LayeredFS, With the game loader | How NUP files start. Game folders, NSP and XCI files always start through LayeredFS. A game's options can say otherwise for one game. The help says whether this kaiHEN has LayeredFS. |
 | Whole RomFS | On, Off | On (default): writes a mark that a fork of kaiHEN reads, to serve the game's `romfs.bin` as its whole RomFS. A large game (many thousands of files) can then start. Stock kaiHEN ignores it. A game's options can say otherwise for one game. |
-| Style | The styles | Left and right: the next style (L and R on the shelf do the same). **A** opens the list of styles. See [Styles](Styles). |
+| Style | The styles | Left and right: the next style (L and R on the shelf do the same). **A** opens the list of styles. See [Styles](Styles.md). |
 | Covers | Shown, Hidden | Hidden: every game shows its own icon. |
 | Cases | On, Off | Covers stand as cases with a side, or as flat pictures. |
 | Theme | Dark, Light | The colours of the screens. |
 | Download covers | A | Downloads covers from GameTDB for the games that `/nx2-flow/covers/ids.txt` has a code for. Needs internet access. The help shows how far it got. |
-| Receive files from a computer | A | Opens the receiver. See [Using the menu](Using-the-menu#receiving-files-from-a-computer). |
+| Receive files from a computer | A | Opens the receiver. See [Using the menu](Using-the-menu.md#receiving-files-from-a-computer). |
 | Most the receiver takes | No limit, 0.5 MB/s, 1 to 48 MB/s | Caps the receiver's speed. A card that slows down now and then is often quicker at a steady pace. |
 | Look for games again | A | Reads the games folder again, from scratch. Use it after you copy games with the card out of the console. |
 | Check for duplicates | A | Lists NUP, NSP and XCI files of games that are already unpacked to a game folder. See below. |
@@ -37,14 +40,14 @@ The settings are kept in `/nx2-flow/menu.cfg`.
 | Renderer | Automatic, GPU, Software | What draws the menu, from the next time it opens. See below. |
 | Show frame rate | Off, On | Shows frames a second, and GPU or software, at the top right. |
 | Endless shelf | On, Off | On: after the last game the first comes again, and the shelf goes round. Not in styles where that makes no sense (a pile). |
-| Views and folders | A | Opens the views screen. See [Views and folders](Views-and-folders). |
-| Back up a game card | A | Backs up the game card in the slot. See [Game card backup](Game-card-backup). |
+| Views and folders | A | Opens the views screen. See [Views and folders](Views-and-folders.md). |
+| Back up a game card | A | Backs up the game card in the slot. See [Game card backup](Game-card-backup.md). |
 | Sounds | Off, Low, Medium, High | The menu's sounds as you use it: moving, choosing, going back. A style may bring its own. Default: Medium. |
 | Music | Off, Low, Medium, High | The music of the styles that have one (no built-in style has music). Default: Medium. |
 
 On Sounds and Music, left and right change the level (**A** also steps through them). If the console's audio
 output can't be used, the menu stays silent and the help of these rows says why. Styles' sounds and music are described
-in [Styles](Styles#sounds-and-music).
+in [Styles](Styles.md#sounds-and-music).
 
 ![The lower rows of Settings](images/settings-more.png)
 
@@ -89,7 +92,7 @@ more.
 
 > [!NOTE]
 > The list is made from the games of the view in use. To see them all, use a view that shows all games (see
-> [Views and folders](Views-and-folders)).
+> [Views and folders](Views-and-folders.md)).
 
 ## Extraction
 
@@ -144,3 +147,16 @@ The menu also writes `/nx2-flow/cache/card.txt` (`fs=exfat` or `fat32`, `size=`,
 and the receiver's PING says ` fs=exfat` or ` fs=fat32` after its version.
 
 `docs/layout.md` in the repository lists every key.
+
+## Games from a USB drive or a PC (highly experimental)
+
+![Settings: Games from](images/games-from-sd.png)
+
+**Games from**, the second row, says where the games listed are: the SD card, a USB drive, or a PC on the same network
+that serves them with the companion. Games from a drive or a PC are read from there as they run. Both are new in 0.7.0, a
+pre-release, **highly experimental and at your own risk**, and both need the nx2 fork's kaiHEN files on the card
+(`/kaihen/bin/hen/main` and `/kaihen/bin/ro/main`, in a zip with the release). Without them only **SD card** can be chosen,
+and the menu says why; a choice kept from before falls back to the SD card.
+
+- [Games from a USB drive](Games-from-a-USB-drive.md): the drive, the game folders on it, the speed it needs.
+- [Games from a PC](Games-from-a-PC.md): the companion's Serve games page, a cable or Wi-Fi, the speeds measured.

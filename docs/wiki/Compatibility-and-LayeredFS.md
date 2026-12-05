@@ -194,7 +194,7 @@ size and the free room, and unpacks it:
 | game folder | nothing: it is read where it is |
 
 - **NSP and XCI files need your console's own keys**, as `/switch/prod.keys`. The menu reads them on the console, and they never
-  leave it. Without them the menu says so and does nothing. (The [companion program](Companion-app) can also unpack on the
+  leave it. Without them the menu says so and does nothing. (The [companion program](Companion-app.md) can also unpack on the
   PC with your own copy of the keys there; it sends them only to your own card or console, when you press **Send**.)
 - The folder is built under a hidden name and renamed only when it is whole. The original file is deleted only after that, so
   the room for both is needed. B stops unpacking: what was made is deleted and the file stays.
@@ -206,7 +206,7 @@ size and the free room, and unpacks it:
 - The menu can also back up a game card in the slot, as an XCI file or straight to a game folder (with the keys).
 - An NSP or XCI in parts (`Game.nsp.001`, `Game.nsp.002`...) is read as the one file. Settings > **Extraction** lists every
   file, unpacks one, cuts one in parts or joins its parts, and can keep the file once it is unpacked (see
-  [Settings](Settings#extraction)).
+  [Settings](Settings.md#extraction)).
 
 ![The question before a NUP file is unpacked](images/48-launch-warning.png)
 
