@@ -55,7 +55,7 @@ constexpr const char* kEnlargeText =
 // The red question before a 32-bit game starts in place of a title whose kind can't be read.
 constexpr const char* kBitsSure =
     "This game is 32-bit, and the donor title's architecture could not be verified. Over a 64-bit donor, the game will close on "
-    "launch and keep its save swap active until you reopen nx2-flow. If the screen stays black, open the host title plainly "
+    "launch (nothing is damaged) and keep its save swap active until you reopen nx2-flow. If the screen stays black, open the host title plainly "
     "(press A), close it, then reopen it holding R.";
 
 /// All the files of a folder of the card, and of the folders in it, in bytes.
@@ -1624,11 +1624,12 @@ void App::OpenDump() {
     unpacking.size = facts.size;
     const std::uint64_t free = Extract::FreeSpace(OnCard("/"));
     PutQuestion(Ask::Dump, "Back up game card?",
-                "Card size: " + HumanSize(facts.size) + " (" + HumanSize(free) + " free on SD). Save to " + games_folder +
+                "The card is only read: nothing is written to it. Card size: " + HumanSize(facts.size) + " (" + HumanSize(free) + " free on SD). Save to " + games_folder +
                     " as an .xci file" +
                     (keys ? std::string{" or extract directly to a LayeredFS folder"} +
                                 (unpack_games > 1 ? " (largest of " + std::to_string(unpack_games) + " titles)." : ".")
-                          : std::string{" (place keys at "} + kKeys + " to extract directly)."),
+                          : std::string{" (place keys at "} + kKeys + " to extract directly).") +
+                    " Keep it for yourself: a backup is only for the console that owns the card.",
                 "XCI file", "Back");
     if (keys) {
         ask_x = "LayeredFS folder";
@@ -3099,7 +3100,8 @@ std::vector<App::Row> App::SheetRows() {
                     "Logs every system call for troubleshooting. Slows down loading.", true});
     const bool mods_on = Value(game_cfg, "mods") != "off";
     rows.push_back({"Mods", mods_on ? "On" : "Off",
-                    "Loads layered files and patches for this game.", true});
+                    "Loads layered files and patches for this game. Off: the game starts with its own files only and no mod code is loaded; the "
+                    "mod set is kept.", true});
     const std::string set = Value(game_cfg, "modset");
     const bool there = set.empty() || std::find(mod_sets.begin(), mod_sets.end(), set) != mod_sets.end();
     rows.push_back({"Mod set", set.empty() ? "mods (default)" : there ? set : set + " (missing)",
@@ -3113,7 +3115,7 @@ std::vector<App::Row> App::SheetRows() {
     const bool hooks_on = Value(game_cfg, "hooks") != "off";
     const std::string files_said = hook_files == 0 ? "none" : std::to_string(hook_files) + (hook_files == 1 ? " file" : " files");
     rows.push_back({"Code mods", !mods_on ? "Off" : (hooks_on ? "On (" : "Off (") + files_said + ")",
-                    "Loads .nxh code hooks from the active mod folder's Code/ directory.", true});
+                    "Loads .nxh code hooks from the active mod folder's Code/ directory. They must be made for this game and this version of it.", true});
     rows.push_back({"Saved data", SlotInUse(), "Manage or switch save data slots."});
     // How it starts: through kaiHEN's LayeredFS (in place of a title installed on the console), or with the game loader
     const bool only_layered = game->form != Game::Form::Nup && !NupDup(*game);
@@ -3145,13 +3147,15 @@ std::vector<App::Row> App::SheetRows() {
     }
     const char* kind_rule = game->kind == 2   ? "Requires a native Switch 2 title."
                             : game->kind == 3 ? "Requires a Switch 2 Edition or 64-bit Switch 1 title."
-                            : game->kind == 4 ? "Requires a 32-bit Switch 1 title with matching address space (or a 64-bit Switch 1 title with a scanned main.npdm on kaiHEN 20261201+)."
+                            : game->kind == 4 ? "Requires a 32-bit Switch 1 title with matching address space (or a 64-bit Switch 1 title with a scanned main.npdm on kaiHEN 20261201+). Never a native Switch 2 title or a Switch 2 Edition."
                                               : "Requires a Switch 1 title.";
     rows.push_back({"In place of", layered ? donor_said : "N/A",
-                    std::string{"Installed donor title replaced at launch. "} + kind_rule,
+                    std::string{"Installed donor title replaced at launch. With Saves on the card off, its saves are swapped with the game's "
+                                "while it runs and restored when nx2-flow reopens. "} + kind_rule,
                     layered});
     rows.push_back({"May replace its own copy", Value(game_cfg, "self") == "off" ? "No" : "Yes",
-                    "Allow running over this game's own installed copy.",
+                    "Allow running over this game's own installed copy. It then uses the installed update, DLC and saves, which may not match "
+                    "the version unpacked here.",
                     layered});
     const std::string whole = Value(game_cfg, "whole");
     rows.push_back({"Whole RomFS",
@@ -3184,14 +3188,15 @@ std::vector<App::Row> App::SheetRows() {
     const bool standin_now = standin_on(Value(game_cfg, "standin"), game_kind);
     Row standin_row{"Service stand-in",
                     game_kind == 4 ? "N/A (32-bit)" : standin_now ? "On" : "Off",
-                    "If the game closes with an error on launch, set this to Off. Provides missing system services and enables "
+                    "IF THE GAME CLOSES WITH AN ERROR ON LAUNCH, SET THIS TO OFF. Provides missing system services and enables "
                     "Saves on the card; turning it Off swaps saves with the donor title instead.",
                     game_kind != 4};
     standin_row.id = kSheetStandin;
     Row sd_saves{"Saves on the card",
                  !standin_now ? "Off (requires stand-in)" : Value(game_cfg, "sdsaves") == "off" ? "Off" : "On",
                  "Reads and writes saves directly in " + SlotDir(*game, SlotInUse()) +
-                     "/ without touching donor saves (requires kaiHEN 20261201+ with the modified HEN and Service stand-in).",
+                     "/ without touching donor saves (requires kaiHEN 20261201+ with the modified HEN and Service stand-in; not for 32-bit games). Set it to Off if a game "
+                     "has trouble saving.",
                  standin_now};
     sd_saves.id = kSheetSdSaves;
     // (a row for each mod set, to check several at once for a start through LayeredFS)
@@ -3254,7 +3259,8 @@ std::vector<App::Row> App::SheetRows() {
                 const std::string self_save = Value(game_cfg, "selfsave");
                 row.label = "Saves (own copy)";
                 row.value = self_save.empty() ? "Console saves" : "Slot " + self_save;
-                row.help = "Use the installed copy's own console saves, or swap in an SD card slot.";
+                row.help = "Console saves (recommended): the installed copy's own. With an SD card slot, the console's saves are set aside and "
+                           "restored the next time nx2-flow opens.";
             } else {
                 row.help = "Active SD card save slot (" + SlotDir(*game, SlotInUse()) + "/).";
             }
@@ -3691,7 +3697,7 @@ std::vector<App::Row> App::AdvancedRows() {
     }
     rows.push_back({"Reported RAM", shown,
                     "Memory reported to the game (" + std::to_string(kMemoryLow) + "-" + std::to_string(kMemoryHigh) +
-                        " MB). \"Ran short\" means the last run exhausted real host RAM.",
+                        " MB). Automatic is right for nearly every game. \"Ran short\" means the last run exhausted real host RAM.",
                     true});
     const std::string room = Value(game_cfg, "room");
     rows.push_back({"Loader memory reserve", room.empty() ? "Automatic (" + std::to_string(kRoomDefault) + " MB)" : room + " MB",
@@ -3837,7 +3843,7 @@ std::vector<App::Row> App::SaveRows() {
         row.help = folder + "/";
         rows.push_back(std::move(row));
     }
-    rows.push_back({"New empty slot", "A", ""});
+    rows.push_back({"New empty slot", "A", "The game starts from scratch in it."});
     rows.push_back({"Duplicate \"" + in_use + "\"", "A", "Copy the active save slot into a new slot."});
     if (StartsLayered(*game)) {
         const std::string from = IsFolder(SlotFolder(*game, in_use)) ? SlotFolder(*game, in_use) : SlotFolder(*game, "default");
@@ -4081,7 +4087,8 @@ std::vector<App::Row> App::SettingsRows() {
                     "serving, each time the games are listed. A types an address instead, like 192.168.0.67 (with :port after "
                     "it when the companion says another than 28380); typing auto leaves it to itself again.",
                     false});
-    std::string start_help = "Default launch method for .nup games.";
+    std::string start_help = "Default launch method for .nup games. LayeredFS: in place of an installed title (the NUP is unpacked once, then deleted). "
+                             "Game loader: straight from the .nup file.";
     if (!lfs.usable) {
         start_help += " " + lfs.why;
     }
@@ -4116,7 +4123,7 @@ std::vector<App::Row> App::SettingsRows() {
                     "Unpack NUP, NSP, and XCI archives, split or join files for FAT32, or delete source files.",
                     false});
     const std::string renderer_name = renderer == "gpu" ? "GPU" : renderer == "software" ? "Software" : "Automatic";
-    std::string renderer_help = "Takes effect next time nx2-flow opens.";
+    std::string renderer_help = "Automatic: the GPU, unless it failed before. Software: never the GPU. Takes effect next time nx2-flow opens.";
     if (!gpu_now && !gpu_why_not.empty()) {
         renderer_help += " (" + gpu_why_not + ")";
     }
@@ -4125,11 +4132,11 @@ std::vector<App::Row> App::SettingsRows() {
     rows.push_back({"Endless shelf", endless ? "On" : "Off", "Wrap around when scrolling past the end of horizontal shelves.", true});
     rows.push_back({"Views and folders", views.empty() ? std::string{"-"} : views[view].name,
                     "Manage library filters and grid folders.", false});
-    rows.push_back({"Back up a game card", "A", "Dump the inserted game card to .xci or an unpacked LayeredFS folder.", false});
+    rows.push_back({"Back up a game card", "A", "Dump the inserted game card to .xci or an unpacked LayeredFS folder. Only for the console that owns the card.", false});
     static const char* const kLevelNames[] = {"Off", "Low", "Medium", "High"};
-    const std::string sound_help = sound_why.empty() ? std::string{} : sound_why;
-    rows.push_back({"Sounds", kLevelNames[std::clamp(sound_level, 0, 3)], sound_help, true});
-    rows.push_back({"Music", kLevelNames[std::clamp(music_level, 0, 3)], sound_help, true});
+    const std::string sound_help = sound_why.empty() ? std::string{} : " " + sound_why;
+    rows.push_back({"Sounds", kLevelNames[std::clamp(sound_level, 0, 3)], "Menu sounds (moving, choosing, going back). A style may have its own." + sound_help, true});
+    rows.push_back({"Music", kLevelNames[std::clamp(music_level, 0, 3)], "Music of the styles that have one (a WAV file in the style's folder)." + sound_help, true});
     rows.push_back({"Button labels", show_labels ? "On" : "Off", "Show controller button badges on on-screen controls.", true});
     rows.push_back({"Loading screens", progress_screens ? "On" : "Off",
                     "Show progress while preparing or restoring LayeredFS files.", true});
@@ -4275,7 +4282,7 @@ void App::ChangeSetting(int row, int dir, bool press) {
         if (progress_screens) {
             PutQuestion(Ask::ProgressOff, "Hide loading screens?",
                         "While preparing or restoring LayeredFS files, the screen will remain black for several seconds instead of "
-                        "showing progress.",
+                        "showing progress. It can look as if the console had frozen: it hasn't.",
                         "Hide", "Back", true);
             return;
         }
@@ -4694,9 +4701,9 @@ void App::DrawShelfScreen(Canvas& c) {
                                            : "Nothing in this view";
         const std::string sub = usb_scanning ? std::string{}
                                 : !all_games ? std::string{"Press L-Stick to switch views."}
-                                : source_pc  ? (!usb_why.empty() ? "PC: " + usb_why + "."
+                                : source_pc  ? (!usb_why.empty() ? "PC: " + usb_why
                                                                  : std::string{"Serve unpacked game folders from the Companion App, or change Settings > Games from."})
-                                : source_usb ? (!usb_why.empty() ? "USB drive: " + usb_why + "."
+                                : source_usb ? (!usb_why.empty() ? "USB drive: " + usb_why
                                                                  : std::string{"Add unpacked game folders to the USB drive, or change Settings > Games from."})
                                              : "Add games to " + games_folder + " or open Settings > Receive files from a computer.";
         font.Draw(c, (W - font.Measure(heading, 28)) / 2, H / 2 - 36, heading, 28, kColText);
@@ -6595,12 +6602,12 @@ void App::DrawSheet(Canvas& c) {
             head = "Donor save size too small";
             body = "Save data for " + preview.name + " (" + kb(preview.save) + ", journal " + kb(preview.journal) + ") is smaller than this game requires (" +
                    kb(preview.need) + ", journal " + kb(preview.need_journal) + (preview.note == 1 ? ", based on SD card save" : "") +
-                   "). Press Y to expand it, + to start anyway, or choose another donor title.";
+                   "): the game may close when it saves. Press Y to expand it (it asks first), + to start anyway, or choose another donor title.";
         } else if (preview.small == 2) {
             head = "Required save size unknown";
             body = "No control metadata or SD save found. Saving into " + preview.name +
                    (preview.save ? " (" + kb(preview.save) + ", journal " + kb(preview.journal) + ")" : std::string{}) +
-                   " may fail if too small. Press Y to expand to " + std::to_string(preview.need >> 20) + " MB (journal " +
+                   " may close the game with an error if it is too small. Press Y to expand (it asks first) to " + std::to_string(preview.need >> 20) + " MB (journal " +
                    std::to_string(preview.need_journal >> 20) + " MB), + to start anyway, or choose another donor title.";
         } else if (!preview.services.empty()) {
             head = "Missing donor service permissions";
@@ -6609,7 +6616,7 @@ void App::DrawSheet(Canvas& c) {
         } else if (preview.bits_unknown) {
             head = "Donor architecture unknown";
             body = "Could not verify if " + preview.name +
-                   " is 32-bit. Starting a 32-bit game over a 64-bit donor will close with an error on launch.";
+                   " is 32-bit. Starting a 32-bit game over a 64-bit donor will close with an error on launch (nothing is damaged).";
         } else if (preview.standin_old) {
             head = "Outdated standin.nso on SD card";
             body = "Copy standin.nso from this release's zip to /nx2-flow/ (separate from nx2-flow.nro). This game can still start.";

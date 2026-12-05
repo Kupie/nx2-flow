@@ -70,7 +70,7 @@ void lfs_support(LfsSupport *o) {
     o->answered = 1;
     o->protocol = (int)status.protocol_version;
     if (o->protocol < PROTOCOL_LAYEREDFS) {
-        snprintf(o->why, sizeof o->why, "Requires kaiHEN 20261128.1+ (found protocol %d).", o->protocol);
+        snprintf(o->why, sizeof o->why, "LayeredFS requires kaiHEN 20261128.1+ (found protocol %d): update kaiHEN to use it.", o->protocol);
         serviceClose(&hen);
         return;
     }
@@ -287,7 +287,8 @@ int lfs_put_back(char *msg, size_t size) {
     if (states_clash(&clash)) {
         snprintf(msg, size,
                  "Conflicting LayeredFS state in sdmc:/nx2-flow/.layered and " STATE " for title %016llx. Restore files using whichever "
-                 "launcher started the game last, then delete the stale state file.",
+                 "launcher started the game last, then delete the stale state file. Nothing was moved, and no game starts through LayeredFS "
+                 "until then.",
                  (unsigned long long)clash);
         return -1;
     }
@@ -298,7 +299,8 @@ int lfs_put_back(char *msg, size_t size) {
     const int b = put_back();  // (nx2-layered's own: a game it left in a title's place)
     if (log_file) fclose(log_file), log_file = NULL;
     if (a < 0 || b < 0) {
-        snprintf(msg, size, "Could not restore all files from the previous LayeredFS session. See sdmc:/nx2-flow/layered-restore.txt.");
+        snprintf(msg, size, "Could not restore all files from the previous LayeredFS session, so no game starts through LayeredFS now. See "
+                 "sdmc:/nx2-flow/layered-restore.txt.");
         return -1;
     }
     return 0;
@@ -1382,7 +1384,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
             goto end;
         }
         snprintf(msg, size, "Could not stage game files: %s. See %s/layered-log.txt.",
-                 move_why[0] ? move_why : "files 4 GB or larger require an exFAT SD card", g->data);
+                 move_why[0] ? move_why : "its code or files could not be moved", g->data);
         goto end;
     }
     if (slot && saves_on_card) {

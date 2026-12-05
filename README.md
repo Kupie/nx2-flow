@@ -1,7 +1,7 @@
 # nx2-flow
 
 > [!WARNING]
-> **Experimental software. Use at your own risk.** Back up your saves before use. The authors take no responsibility for any damage or data loss.
+> **Experimental software. Use at your own risk.** Back up your saves before use. No warranty: the authors take no responsibility for any damage or loss (console, SD card, USB drive, saved data, account).
 
 > [!IMPORTANT]
 > **Only use dumps of games you legally own and dumped.** No games, keys, or console files are included or provided.
@@ -46,7 +46,7 @@ By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an
 - **Choosing a donor title:** Switch 1 games run in place of an installed Switch 1 game, native Switch 2 games run in place of an installed native Switch 2 game, and Switch 2 Editions can use either (64-bit Switch 1 or Switch 2 Edition). Press **Y** on a game to pick a specific title or leave it on *Automatic*.
   - *Tip:* *Automatic* prefers the game you held **R** on when compatible, so pick a separate donor title in **Y** to keep its folder unlocked when returning to the menu.
 - **One-time unpack:** On first launch, `.nup`, `.nsp` (plus any matching update `.nsp` next to it), and `.xci` dumps are unpacked once into a LayeredFS folder, and the source archive is deleted afterward (multi-game `.xci` files are kept). `.nup` files can be run directly without unpacking via the game loader (**Y → Start**), which also preserves `.nup` DLC.
-- **SD card saves:** By default, 64-bit games read and write saves directly in `/nx2-flow/<title-id>/` on your SD card via **Service stand-in**, leaving the donor game's saves untouched (if a game closes with an error on launch, set **Service stand-in** to *Off*). For 32-bit games, or when **Saves on the card** is set to *Off*, `nx2-flow` swaps saves with the donor and restores everything next time `nx2-flow` opens. Do not launch that donor game normally before reopening `nx2-flow`.
+- **SD card saves:** By default, 64-bit games read and write saves directly in `/nx2-flow/<title-id>/` on your SD card via **Service stand-in**, leaving the donor game's saves untouched (if a game closes with an error on launch, set **Service stand-in** to *Off*). For 32-bit games, or when **Saves on the card** is set to *Off*, `nx2-flow` swaps saves with the donor and restores everything next time `nx2-flow` opens. Do not launch that donor game normally before reopening `nx2-flow`. Saves on the card have no journal as the console's have: a game closed in the middle of a save can leave it half written.
 - **Mods & patches:** Place layered files in `/nx2-flow/<title-id>/mods/`, toggleable mod packs in `/nx2-flow/<title-id>/modsets/<name>/`, and `<build-id>.ips` / `.ips32` patches in `/nx2-flow/<title-id>/exefs_patches/`.
 - **FAT32 cards:** Archives over 4 GB (`.nup`, `.nsp`, `.xci`) can be split into `<4 GB` numbered parts (`Game.nup.001`, `Game.nup.002`, etc., or sent via **Settings → Receive files from a computer** / the Companion App to split automatically). On FAT32, an unpacked `romfs.bin` of 4 GB or more is written as a folder of parts (requires kaiHEN `20261201+`; experimental).
 
@@ -57,7 +57,7 @@ By default, **nx2-flow** runs games through **kaiHEN LayeredFS**, which swaps an
 - **25 built-in styles + custom themes:** Cycle layouts with **L / R** (coverflows, grids, 3D cartridges, console-style menus). Open **Settings → Style** and press **X** to export any built-in style to `/nx2-flow/styles/<id>-copy/`, edit `style.json` + `layout.js`, and press **Y** to reload, or install community styles from [`nx2-flow-styles`](https://github.com/Olmectron/nx2-flow-styles).
 - **Gamepad, touch & Joy-Con 2 mouse:** Navigate with standard controls, touch gestures, or slide a Joy-Con 2 as a pointer.
 - **Game card backup:** Dump your own physical game cards to `.xci` or directly to an unpacked LayeredFS folder.
-- **USB drive & PC streaming (`0.7+`, highly experimental):** Play unpacked game folders directly from a [USB drive](docs/wiki/Games-from-a-USB-drive.md) or over LAN from a [PC](docs/wiki/Games-from-a-PC.md) via **Settings → Games from** (requires the release's `kaihen-nx2-fork` files; Ethernet recommended for PC, best suited to Switch 1 games).
+- **USB drive & PC streaming (`0.7+`, highly experimental):** Play unpacked game folders directly from a [USB drive](docs/wiki/Games-from-a-USB-drive.md) or over LAN from a [PC](docs/wiki/Games-from-a-PC.md) via **Settings → Games from** (requires the release's `kaihen-nx2-fork` files; Ethernet recommended for PC, best suited to Switch 1 games). **Try it at your own risk:** it was tried on one console, with few games.
 - **[Desktop Companion App](https://github.com/Olmectron/nx2-flow-companion/releases/latest):** Optional Windows/macOS/Linux app to batch-download SteamGridDB covers/icons, unpack games for LayeredFS, serve unpacked games over LAN (`0.6.0+`), repack `.nup` files with LZ4B compression, install shared styles, and send files over SD card, FTP, or Wi-Fi.
 
 ---
