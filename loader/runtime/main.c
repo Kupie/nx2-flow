@@ -213,14 +213,21 @@ static void heap_back(void) {
     heap_given = 0;
 }
 
+#ifndef NX2_VERSION
+#define NX2_VERSION "dev"
+#endif
+
 int main(int argc, char **argv) {
     (void)argc, (void)argv;
 #ifdef NX2_LOADER
     // The game: the NUP file named as the program was started (nx2-flow's menu does that: docs/layout.md), read before
     // anything else, since the log's own folder is the game's. "menu=<program>" is what to start again when the game is closed.
-    const char *menu = NULL;
-    for (int k = 2; k < argc; k++)
+    // "by=<name and version>" is the menu that started it, for the log.
+    const char *menu = NULL, *by = NULL;
+    for (int k = 2; k < argc; k++) {
         if (!strncmp(argv[k], "menu=", 5)) menu = argv[k] + 5;
+        if (!strncmp(argv[k], "by=", 3)) by = argv[k] + 3;
+    }
     // (started with no file named, as from the homebrew menu itself: the one sdmc:/nx2-flow/next.txt names, if that is there)
     static char named[512];
     if (argc < 2) {
@@ -265,6 +272,8 @@ int main(int argc, char **argv) {
         }
     }
     nx2_log_start();
+    // (which loader and which menu: a log sent with a report says what it is of)
+    nx2_log("[nx2] nx2-flow game loader %s, started by %s\n", NX2_VERSION, by ? by : "a menu that does not say its version (before 0.7.3), or none");
     if (room_back) nx2_log("[nx2] %u MB of the room kept for the game's modules and files are not needed for this game: they are the game's to take\n", room_back >> 20);
     if (menu && envHasNextLoad()) envSetNextLoad(menu, menu);
     if (opened) {

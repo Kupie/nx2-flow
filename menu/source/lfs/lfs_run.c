@@ -15,6 +15,10 @@
 #include "lfs_donor.h"
 #include "lfs_run.h"
 
+#ifndef NX2FLOW_VERSION
+#define NX2FLOW_VERSION "dev"
+#endif
+
 #include <strings.h>
 
 // (a game read from a USB drive, nx2-flow's and nx2-usb's: its RomFS image there, named in nx2.ini as usb:/<path>;
@@ -294,6 +298,7 @@ int lfs_put_back(char *msg, size_t size) {
     }
     mkdir("sdmc:/nx2-flow", 0777);
     log_file = fopen("sdmc:/nx2-flow/layered-restore.txt", "w");
+    say("nx2-flow " NX2FLOW_VERSION "\n");
     say("putting back what an earlier start moved\n");
     const int a = flow_put_back();
     const int b = put_back();  // (nx2-layered's own: a game it left in a title's place)
@@ -402,6 +407,7 @@ int lfs_left_back(const char *home, char *msg, size_t size) {
     }
     mkdir("sdmc:/nx2-flow", 0777);
     log_file = fopen("sdmc:/nx2-flow/layered-restore.txt", "w");
+    say("nx2-flow " NX2FLOW_VERSION "\n");
     say("a game left in the place of %016llx with no record of it: put back into %s\n", (unsigned long long)left_folder, home);
     FlowState s;
     memset(&s, 0, sizeof s);
@@ -1124,6 +1130,7 @@ int lfs_enlarge(char *msg, size_t size) {
     }
     const u64 donor = small_donor;
     log_file = fopen(small_log, "a");
+    say("nx2-flow " NX2FLOW_VERSION "\n");
     static FsSaveDataInfo users[16];
     const int n = donor_saves(donor, users, 16);
     const u64 need = (small_need + 0x3fff) & ~0x3fffull, jneed = (small_journal + 0x3fff) & ~0x3fffull;
@@ -1278,7 +1285,7 @@ int lfs_launch(const LfsGame *g, char *msg, size_t size) {
     mkdir(g->data, 0777);
     snprintf(path, sizeof path, "%s/layered-log.txt", g->data);
     log_file = fopen(path, "w");
-    say("%s (%016llx), %s, by kaiHEN's LayeredFS (nx2-flow)\nits files: %s\n", g->name, (unsigned long long)g->title, kind_name(g->kind), g->home);
+    say("%s (%016llx), %s, by kaiHEN's LayeredFS (nx2-flow " NX2FLOW_VERSION ")\nits files: %s\n", g->name, (unsigned long long)g->title, kind_name(g->kind), g->home);
     int result = -1;
     if (lfs_in_place()) {
         say("putting back what an earlier start moved\n");

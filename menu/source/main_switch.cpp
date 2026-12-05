@@ -872,7 +872,8 @@ int main(int, char**) {
             // have no name of their own: the loader finds the rest by the rules the menu listed
             // it by (loader/runtime/nupparts.h).
             const std::string loader = Flow::OnCard(Flow::kGameNro);
-            std::string args = "\"" + loader + "\" \"" + Flow::OnCard(request.nup) + "\" \"menu=" + Flow::OnCard(Flow::kMenuNro) + "\"";
+            std::string args = "\"" + loader + "\" \"" + Flow::OnCard(request.nup) + "\" \"menu=" + Flow::OnCard(Flow::kMenuNro) + "\" \"by=" +
+                               Flow::kName + " " + Flow::kVersion + "\"";
             if (!request.room.empty()) {
                 args += " \"room=" + request.room + "\"";
             }
