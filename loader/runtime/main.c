@@ -15,7 +15,7 @@
 static void nx2_preselected_capture(void) {
 #ifdef NX2_LOADER
     if (nx2_game_startup_user_account == 0) {
-        // Games with StartupUserAccount=0 in control.nacp (e.g. EA SPORTS FC 26) expect
+        // Games with StartupUserAccount=0 in control.nacp expect
         // PopLaunchParameter(PreselectedUser) to return 0x480 (NotAvailable) so TryOpenPreselectedUser
         // returns false and the game's own ShowUserSelector + OpenUser flow runs cleanly without
         // hitting 0xca7c (ResultUserAlreadyOpened). Drain any donor-title preselected user first.
