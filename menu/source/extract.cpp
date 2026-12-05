@@ -277,7 +277,7 @@ bool LayOut(const std::map<std::string, std::pair<u64, u32>>& files, RomLayout& 
             if (slash == std::string::npos) {
                 const std::string name = path.substr(at);
                 if (d->dirs.count(name)) {
-                    error = path + ": a file and a folder have the same name there";
+                    error = path + ": file and folder share the same name";
                     return false;
                 }
                 d->files[name] = entry;
@@ -285,7 +285,7 @@ bool LayOut(const std::map<std::string, std::pair<u64, u32>>& files, RomLayout& 
             }
             const std::string name = path.substr(at, slash - at);
             if (d->files.count(name)) {
-                error = path + ": a file and a folder have the same name there";
+                error = path + ": file and folder share the same name";
                 return false;
             }
             auto& next = d->dirs[name];
@@ -476,17 +476,17 @@ struct NupToc {
 bool ReadToc(Nup::Reader& r, NupToc& t, std::string& error) {
     u8 head[0x80];
     if (!r.ReadAt(0, head, sizeof head) || std::memcmp(head, "NUP\x01", 4) != 0) {
-        error = "it isn't a NUP container";
+        error = "not a valid NUP archive";
         return false;
     }
     const u64 toc_at = Rd64(head + 8), toc_size = Rd64(head + 16);
     if (toc_size < 0x30 || toc_size > (512u << 20)) {
-        error = "its table of contents isn't one this reads";
+        error = "unsupported or damaged NUP table of contents";
         return false;
     }
     t.toc.resize(toc_size);
     if (!r.ReadAt(toc_at, t.toc.data(), t.toc.size()) || std::memcmp(t.toc.data(), "TOC\x01", 4) != 0) {
-        error = "its table of contents can't be read";
+        error = "could not read NUP table of contents";
         return false;
     }
     const u8* p = t.toc.data();
@@ -499,7 +499,7 @@ bool ReadToc(Nup::Reader& r, NupToc& t, std::string& error) {
     t.files_at = t.dirs_at + 0x18 * t.ndirs;
     t.children_at = t.files_at + 0x50 * t.nfiles;
     if (n == 0 || n > 64 || t.children_at > t.toc.size() || t.pool_at + t.pool_size > t.toc.size()) {
-        error = "its table of contents isn't one this reads";
+        error = "unsupported or damaged NUP table of contents";
         return false;
     }
     for (u32 k = 0; k < n; ++k) {
@@ -523,12 +523,12 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
             }
             const std::size_t take = static_cast<std::size_t>(std::min<u64>(kBlock, f.kept - at));
             if (!r.ReadAt(f.at + at, in.data(), take)) {
-                error = name + " can't be read from the container";
+                error = "could not read " + name + " from archive";
                 return false;
             }
             sha256ContextUpdate(&sha, in.data(), take);
             if (!out.Write(in.data(), take)) {
-                error = name + " couldn't be written (is the card full?)";
+                error = "could not write " + name + " (check free SD card space)";
                 return false;
             }
             got += take;
@@ -545,7 +545,7 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
             }
             const std::size_t take = static_cast<std::size_t>(std::min<u64>(kBlock, f.kept - at));
             if (!r.ReadAt(f.at + at, in.data(), take)) {
-                error = name + " can't be read from the container";
+                error = "could not read " + name + " from archive";
                 ok = false;
                 break;
             }
@@ -555,13 +555,13 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
                 ZSTD_outBuffer zout{plain.data(), plain.size(), 0};
                 const std::size_t rc = ZSTD_decompressStream(z, &zout, &zin);
                 if (ZSTD_isError(rc)) {
-                    error = name + " can't be unpacked: the container is damaged";
+                    error = name + ": Zstandard decompression failed (corrupt archive)";
                     ok = false;
                     break;
                 }
                 sha256ContextUpdate(&sha, plain.data(), zout.pos);
                 if (zout.pos && !out.Write(plain.data(), zout.pos)) {
-                    error = name + " couldn't be written (is the card full?)";
+                    error = "could not write " + name + " (check free SD card space)";
                     ok = false;
                     break;
                 }
@@ -578,7 +578,7 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
             }
             sha256ContextUpdate(&sha, plain.data(), zout.pos);
             if (zout.pos && !out.Write(plain.data(), zout.pos)) {
-                error = name + " couldn't be written (is the card full?)";
+                error = "could not write " + name + " (check free SD card space)";
                 ok = false;
             }
             got += zout.pos;
@@ -594,12 +594,12 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
         if (f.size > 0) {
             u8 hdr[16];
             if (!r.ReadAt(f.at, hdr, sizeof hdr)) {
-                error = name + " can't be read from the container";
+                error = "could not read " + name + " from archive";
                 return false;
             }
             u32 shift = 0, num_blocks = 0;
             if (nx2_lz4b_parse_header(hdr, f.kept, f.size, &shift, &num_blocks) != 0) {
-                error = name + " can't be unpacked: damaged LZ4B header";
+                error = name + ": damaged LZ4B header";
                 return false;
             }
             const u64 bsize = u64{1} << shift;
@@ -608,7 +608,7 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
             for (u32 base = 0; base < num_blocks; base += 256u) {
                 const u32 batch = std::min<u32>(256u, num_blocks - base);
                 if (!r.ReadAt(f.at + 16ull + static_cast<u64>(base) * 8ull, raw_offs.data(), (static_cast<u64>(batch) + 1ull) * 8ull)) {
-                    error = name + " can't be read from the container";
+                    error = "could not read " + name + " from archive";
                     return false;
                 }
                 for (u32 j = 0; j < batch; ++j) {
@@ -620,32 +620,32 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
                     const u64 blk_end = Rd64(raw_offs.data() + static_cast<std::size_t>(j + 1u) * 8u);
                     const u64 raw_len = std::min<u64>(bsize, f.size - got);
                     if (blk_off < table_end || blk_end < blk_off || blk_end > f.kept) {
-                        error = name + " can't be unpacked: damaged LZ4B table";
+                        error = name + ": damaged LZ4B block table";
                         return false;
                     }
                     const u64 blk_len = blk_end - blk_off;
                     if (blk_len == 0 || blk_len > raw_len) {
-                        error = name + " can't be unpacked: invalid LZ4B block size";
+                        error = name + ": invalid LZ4B block size";
                         return false;
                     }
                     if (blk_len == raw_len) {
                         if (!r.ReadAt(f.at + blk_off, plain.data(), static_cast<std::size_t>(raw_len))) {
-                            error = name + " can't be read from the container";
+                            error = "could not read " + name + " from archive";
                             return false;
                         }
                     } else {
                         if (!r.ReadAt(f.at + blk_off, in.data(), static_cast<std::size_t>(blk_len))) {
-                            error = name + " can't be read from the container";
+                            error = "could not read " + name + " from archive";
                             return false;
                         }
                         if (nx2_lz4_decompress_safe(in.data(), static_cast<std::size_t>(blk_len), plain.data(), static_cast<std::size_t>(raw_len)) != 0) {
-                            error = name + " can't be unpacked: damaged LZ4B block";
+                            error = name + ": damaged LZ4B block";
                             return false;
                         }
                     }
                     sha256ContextUpdate(&sha, plain.data(), static_cast<std::size_t>(raw_len));
                     if (!out.Write(plain.data(), static_cast<std::size_t>(raw_len))) {
-                        error = name + " couldn't be written (is the card full?)";
+                        error = "could not write " + name + " (check free SD card space)";
                         return false;
                     }
                     got += raw_len;
@@ -653,17 +653,17 @@ bool CopyNupFile(Nup::Reader& r, const NupFile& f, Out& out, std::string& error,
             }
         }
     } else {
-        error = name + " is kept in a way this doesn't read";
+        error = name + ": unsupported compression codec";
         return false;
     }
     if (got != f.size) {
-        error = name + ": " + std::to_string(got) + " bytes came out where the container says " + std::to_string(f.size);
+        error = name + ": unpacked size mismatch (" + std::to_string(got) + " vs " + std::to_string(f.size) + " bytes)";
         return false;
     }
     u8 sum[32];
     sha256ContextGetHash(&sha, sum);
     if (std::memcmp(sum, f.digest, 32) != 0) {
-        error = name + " doesn't match the sum the container gives for it: the container is damaged";
+        error = name + ": SHA-256 checksum mismatch (corrupt archive)";
         return false;
     }
     return true;
@@ -748,7 +748,7 @@ bool WriteInfo(const std::string& folder, const Facts& facts, std::string& error
     const std::vector<u8> main = ReadAll(folder + "/exefs/main");
     const std::vector<u8> npdm = ReadAll(folder + "/exefs/main.npdm");
     if (main.empty()) {
-        error = "the game's program has no main module";
+        error = "missing exefs/main executable";
         return false;
     }
     // (a 32-bit game, kind 4, runs only in place of a 32-bit title with the same address space: its main.npdm's flags)
@@ -765,7 +765,7 @@ bool WriteInfo(const std::string& folder, const Facts& facts, std::string& error
     }
     std::FILE* f = std::fopen((folder + "/info.txt").c_str(), "wb");
     if (!f) {
-        error = "info.txt couldn't be written";
+        error = "could not write info.txt";
         return false;
     }
     const auto flat = [](std::string s) {
@@ -791,7 +791,7 @@ bool WriteInfo(const std::string& folder, const Facts& facts, std::string& error
         WriteSmall(folder + "/control.nacp", facts.nacp.data(), facts.nacp.size());
     }
     if (!ok) {
-        error = "info.txt couldn't be written";
+        error = "could not write info.txt";
     }
     return ok;
 }
@@ -839,7 +839,7 @@ bool OpenRomfs(Out& out, const std::string& work, u64 size) {
         std::lock_guard lock{g_mutex};
         g_progress.romfs_parts = true;
     }
-    Stage("The game's files, in parts of 4 GB (romfs.bin/00, 01...)");
+    Stage("Building RomFS in 4 GB parts (romfs.bin/00, 01...)");
     return out.OpenParts(work + "/romfs.bin", kRomfsPart);
 }
 
@@ -869,7 +869,7 @@ bool PlanNup(Nup::Reader& r, NupToc& t, NupPlan& plan, std::string& error) {
         return (a->kind != 0) != (b->kind != 0) ? a->kind == 0 : a->version < b->version;
     });
     if (layers.empty()) {
-        error = "it has no game in it (only added content)";
+        error = "archive contains DLC only (no base game or update)";
         return false;
     }
     std::map<std::string, u64> files_of_path;
@@ -877,7 +877,7 @@ bool PlanNup(Nup::Reader& r, NupToc& t, NupPlan& plan, std::string& error) {
         if (p->exefs != 0xFFFFFFFF) {
             std::vector<std::pair<std::string, u64>> list;
             if (!t.Walk(p->exefs, "", list)) {
-                error = "its table of contents is damaged";
+                error = "table of contents is damaged";
                 return false;
             }
             std::map<std::string, u64> mods;
@@ -891,7 +891,7 @@ bool PlanNup(Nup::Reader& r, NupToc& t, NupPlan& plan, std::string& error) {
         if (p->romfs != 0xFFFFFFFF) {
             std::vector<std::pair<std::string, u64>> list;
             if (!t.Walk(p->romfs, "", list)) {
-                error = "its table of contents is damaged";
+                error = "table of contents is damaged";
                 return false;
             }
             for (auto& [path, k] : list) {
@@ -900,7 +900,7 @@ bool PlanNup(Nup::Reader& r, NupToc& t, NupPlan& plan, std::string& error) {
         }
     }
     if (!plan.modules.count("main")) {
-        error = "it has no program (an exefs folder with \"main\" in it)";
+        error = "archive has no ExeFS \"main\" executable";
         return false;
     }
     for (const auto& [path, k] : files_of_path) {
@@ -943,28 +943,28 @@ void RunNup(std::vector<Nup::Part> parts, std::string into) {
         RemoveTree(work);
         ok = mkdir(work.c_str(), 0777) == 0 && mkdir((work + "/exefs").c_str(), 0777) == 0;
         if (!ok) {
-            error = "the game's folder couldn't be made on the card (" + std::string{std::strerror(errno)} + ": " + work + ")";
+            error = "could not create output folder on SD card (" + std::string{std::strerror(errno)} + ": " + work + ")";
         }
     }
     for (const auto& [name, k] : plan.modules) {
         if (!ok) {
             break;
         }
-        Stage("The game's program: " + name);
+        Stage("Extracting ExeFS: " + name);
         Out out;
         ok = out.Open(work + "/exefs/" + name) && CopyNupFile(r, toc.File(k), out, error, "exefs/" + name) && out.Close();
         if (!ok && error.empty()) {
-            error = "exefs/" + name + " couldn't be written (is the card full?)";
+            error = "could not write exefs/" + name + " (check free SD card space)";
         }
     }
     if (ok) {
         ok = WriteStubs(work + "/exefs");
         if (!ok) {
-            error = "the game's program couldn't be written";
+            error = "could not write ExeFS stub files";
         }
     }
     if (ok && !plan.files.empty()) {
-        Stage("The game's files (" + std::to_string(plan.files.size()) + ")");
+        Stage("Building RomFS (" + std::to_string(plan.files.size()) + " files)");
         Out out;
         ok = OpenRomfs(out, work, plan.layout.size) && out.Write(plan.layout.head.data(), plan.layout.head.size());
         u64 at = 0;
@@ -980,22 +980,22 @@ void RunNup(std::vector<Nup::Part> parts, std::string into) {
         }
         ok = ok && out.Write(plan.layout.tail.data(), plan.layout.tail.size()) && out.Close();
         if (ok && out.written != plan.layout.size) {
-            error = "romfs.bin came out " + std::to_string(out.written) + " bytes for " + std::to_string(plan.layout.size);
+            error = "romfs.bin size mismatch (" + std::to_string(out.written) + " vs " + std::to_string(plan.layout.size) + " bytes)";
             ok = false;
         }
         if (!ok && error.empty()) {
-            error = "romfs.bin couldn't be written (is the card full?)";
+            error = "could not write romfs.bin (check free SD card space)";
         }
     }
     if (ok) {
-        Stage("What the game is");
+        Stage("Writing metadata...");
         ok = WriteInfo(work, facts, error);
     }
     if (ok) {
         RemoveTree(into);
         ok = rename(work.c_str(), into.c_str()) == 0;
         if (!ok) {
-            error = "the game's folder couldn't be given its name";
+            error = "could not rename output folder into place";
         }
     }
     if (!ok) {
@@ -1005,9 +1005,9 @@ void RunNup(std::vector<Nup::Part> parts, std::string into) {
     g_progress.running = false;
     g_progress.finished = true;
     g_progress.done = g_done;
-    g_progress.error = ok ? std::string{} : (g_cancel ? std::string{"stopped: nothing was kept, and the container is as it was"} : error);
+    g_progress.error = ok ? std::string{} : (g_cancel ? std::string{"canceled"} : error);
     g_progress.folder = ok ? into : std::string{};
-    g_progress.stage = ok ? "Done" : "Stopped";
+    g_progress.stage = ok ? "Done" : "Canceled";
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1177,14 +1177,14 @@ bool OpenCardLocked(std::string& error) {
     CloseCardLocked();
     Result rc = fsOpenDeviceOperator(&g_card.op);
     if (R_FAILED(rc)) {
-        error = "the game card slot can't be asked" + ResultText(rc);
+        error = "could not query game card slot" + ResultText(rc);
         return false;
     }
     g_card.op_open = true;
     bool in = false;
     rc = fsDeviceOperatorIsGameCardInserted(&g_card.op, &in);
     if (R_FAILED(rc) || !in) {
-        error = R_FAILED(rc) ? "the game card slot can't be asked" + ResultText(rc) : "there is no game card in the slot";
+        error = R_FAILED(rc) ? "could not query game card slot" + ResultText(rc) : "no game card inserted";
         CloseCardLocked();
         return false;
     }
@@ -1207,7 +1207,7 @@ bool OpenCardLocked(std::string& error) {
         g_card.area_size[k] = static_cast<u64>(size);
     }
     if (R_FAILED(rc)) {
-        error = "the game card can't be read" + ResultText(rc);
+        error = "failed to open game card storage" + ResultText(rc);
         CloseCardLocked();
         return false;
     }
@@ -1215,7 +1215,7 @@ bool OpenCardLocked(std::string& error) {
     u8 head[kPage];
     rc = fsStorageRead(&g_card.area[0], 0, head, kPage);
     if (R_FAILED(rc) || std::memcmp(head + 0x100, "HEAD", 4) != 0) {
-        error = R_FAILED(rc) ? "the game card's header can't be read" + ResultText(rc) : "the game card's header isn't one this knows";
+        error = R_FAILED(rc) ? "could not read game card header" + ResultText(rc) : "unrecognized game card header";
         CloseCardLocked();
         return false;
     }
@@ -1319,13 +1319,13 @@ public:
     bool Open(const Keys& keys, const std::map<std::string, std::vector<u8>>& title_keys) {
         const auto* hk = Key(keys, "header_key", 32);
         if (!hk) {
-            why = "prod.keys has no header_key";
+            why = "missing header_key in prod.keys";
             return false;
         }
         std::vector<u8> enc(0xC00);
         h.resize(0xC00);
         if (!f.ReadAt(base, enc.data(), enc.size())) {
-            why = "it can't be read";
+            why = "could not read NCA header";
             return false;
         }
         Aes128XtsContext xts;
@@ -1335,7 +1335,7 @@ public:
             aes128XtsDecrypt(&xts, h.data() + s * 0x200, enc.data() + s * 0x200, 0x200);
         }
         if (std::memcmp(h.data() + 0x200, "NCA3", 4) != 0) {
-            why = "its header isn't one this reads (wrong keys, or an NCA of another kind)";
+            why = "unrecognized NCA3 header (check prod.keys)";
             return false;
         }
         content_type = h[0x205];
@@ -1351,9 +1351,9 @@ public:
             const auto it = title_keys.find(std::string{reinterpret_cast<const char*>(rights), 16});
             const auto* kek = Key(keys, "titlekek_" + Hex2(key_index), 16);
             if (it == title_keys.end()) {
-                why = "its title key is in a ticket this NSP doesn't have";
+                why = "missing title-key ticket (.tik) in archive";
             } else if (!kek) {
-                why = "prod.keys has no titlekek_" + Hex2(key_index) + " (keys from a firmware older than the game?)";
+                why = "missing titlekek_" + Hex2(key_index) + " in prod.keys (outdated keys)";
             } else {
                 Aes128Context ecb;
                 aes128ContextCreate(&ecb, kek->data(), false);
@@ -1363,7 +1363,7 @@ public:
         } else {
             const auto* kaek = Key(keys, "key_area_key_application_" + Hex2(key_index), 16);
             if (!kaek) {
-                why = "prod.keys has no key_area_key_application_" + Hex2(key_index);
+                why = "missing key_area_key_application_" + Hex2(key_index) + " in prod.keys";
             } else {
                 Aes128Context ecb;
                 aes128ContextCreate(&ecb, kaek->data(), false);
@@ -1452,7 +1452,7 @@ public:
         if (s.crypto == 3) {
             return Raw(s, pos, to, n);
         }
-        why = "a section is encrypted in a way this doesn't read (type " + std::to_string(s.crypto) + ")";
+        why = "unsupported NCA encryption type (" + std::to_string(s.crypto) + ")";
         return false;
     }
 
@@ -1512,7 +1512,7 @@ public:
 
     bool Patched(const Section& s, u64 pos, u8* to, std::size_t n) {
         if (!Tables(s)) {
-            why = "the update's patch tables can't be read";
+            why = "could not read update patch tables";
             return false;
         }
         while (n) {
@@ -1529,7 +1529,7 @@ public:
             u64 src = it->phys + (pos - it->virt);
             if (!it->in_patch) {
                 if (!under || !under_section) {
-                    why = "this is an update: it needs the game it is over";
+                    why = "update NCA requires base game NCA";
                     return false;
                 }
                 if (!under->Raw(*under_section, src, to, take)) {
@@ -1658,7 +1658,7 @@ bool OpenNsp(const std::string& path, const Keys& keys, Nsp& nsp, std::string& e
         nsp.file.f = std::fopen(path.c_str(), "rb");
     }
     if (!nsp.file.f && !nsp.file.source) {
-        error = "the file can't be opened";
+        error = "could not open file";
         return false;
     }
     std::map<std::string, Pfs0Entry> files;
@@ -1668,11 +1668,11 @@ bool OpenNsp(const std::string& path, const Keys& keys, Nsp& nsp, std::string& e
         std::map<std::string, Pfs0Entry> parts;
         if (!nsp.file.ReadAt(0x130, at, 8) || !Hfs0(nsp.file, Rd64(at), parts) || !parts.count("secure") ||
             !Hfs0(nsp.file, parts["secure"].offset, files)) {
-            error = "it isn't a game card's dump this reads (no \"secure\" partition)";
+            error = "invalid XCI dump (missing \"secure\" partition)";
             return false;
         }
     } else if (!Pfs0([&](u64 at, void* to, std::size_t n) { return nsp.file.ReadAt(at, to, n); }, files)) {
-        error = "it isn't an NSP file (no PFS0 header)";
+        error = "invalid NSP archive (missing PFS0 header)";
         return false;
     }
     std::map<std::string, std::vector<u8>> title_keys;
@@ -1738,7 +1738,7 @@ bool OpenNsp(const std::string& path, const Keys& keys, Nsp& nsp, std::string& e
         nsp.why = nsp.program->why;
     }
     if (!nsp.program) {
-        error = "no program could be opened in it" + (nsp.why.empty() ? std::string{} : ": " + nsp.why);
+        error = "no readable program NCA found" + (nsp.why.empty() ? std::string{} : " (" + nsp.why + ")");
         return false;
     }
     if (!nsp.program->has_key) {
@@ -1812,7 +1812,7 @@ u64 RomfsSize(Nca& nca, const Section& s) {
 /// The program NCA's RomFS section written out as a game reads it: as it is, or a compressed one unpacked.
 bool WriteNspRomfs(Nca& nca, const Section& s, Out& out, std::string& error) {
     if (s.sparse || (nca.under_section && nca.under_section->sparse)) {
-        error = "its RomFS is a sparse one, which this doesn't read";
+        error = "sparse RomFS sections are not supported";
         return false;
     }
     static std::vector<u8> block(16 << 20);
@@ -1824,11 +1824,11 @@ bool WriteNspRomfs(Nca& nca, const Section& s, Out& out, std::string& error) {
             }
             const std::size_t take = static_cast<std::size_t>(std::min<u64>(block.size(), s.data_size - at));
             if (!nca.Read(s, at, block.data(), take)) {
-                error = "its RomFS can't be read" + (nca.why.empty() ? std::string{} : ": " + nca.why);
+                error = "could not read RomFS" + (nca.why.empty() ? std::string{} : ": " + nca.why);
                 return false;
             }
             if (!out.Write(block.data(), take)) {
-                error = "romfs.bin couldn't be written (is the card full?)";
+                error = "could not write romfs.bin (check free SD card space)";
                 return false;
             }
         }
@@ -1837,7 +1837,7 @@ bool WriteNspRomfs(Nca& nca, const Section& s, Out& out, std::string& error) {
     // compressed: a run of blocks, each kept as it was, as zeros or as LZ4; a table at the end says which, and where each goes
     std::vector<u8> t(static_cast<std::size_t>(s.packed_size));
     if (!nca.Read(s, s.packed_off, t.data(), t.size())) {
-        error = "its RomFS's table of blocks can't be read";
+        error = "could not read RomFS block table";
         return false;
     }
     struct Entry {
@@ -1873,7 +1873,7 @@ bool WriteNspRomfs(Nca& nca, const Section& s, Out& out, std::string& error) {
         const Entry& e = entries[i];
         const u64 n = (i + 1 < entries.size() ? entries[i + 1].virt : total) - e.virt;
         if (e.virt != written || n > (1ull << 31)) {
-            error = "its RomFS's table of blocks has a gap";
+            error = "gap in RomFS block table";
             return false;
         }
         plain.resize(static_cast<std::size_t>(n));
@@ -1886,15 +1886,15 @@ bool WriteNspRomfs(Nca& nca, const Section& s, Out& out, std::string& error) {
             packed.resize(e.kept);
             ok = nca.Read(s, e.phys, packed.data(), packed.size()) && Lz4(packed.data(), packed.size(), plain.data(), plain.size());
         } else {
-            error = "a block of its RomFS is compressed in a way this doesn't know";
+            error = "unsupported RomFS block compression";
             return false;
         }
         if (!ok) {
-            error = "a block of its RomFS can't be read";
+            error = "could not read RomFS block";
             return false;
         }
         if (!out.Write(plain.data(), plain.size())) {
-            error = "romfs.bin couldn't be written (is the card full?)";
+            error = "could not write romfs.bin (check free SD card space)";
             return false;
         }
         written += n;
@@ -1966,17 +1966,17 @@ void RunNsp(std::string path, std::string update_path, std::string keys_path, st
     Nsp nsp, update;
     bool ok = LoadKeys(keys_path, keys);
     if (!ok) {
-        error = "the console's keys can't be read: " + keys_path;
+        error = "could not read console keys: " + keys_path;
     }
     ok = ok && OpenNsp(path, keys, nsp, error, want);
     Nca* program = nsp.program;
     if (ok && !update_path.empty()) {
         // the game as its update leaves it: the update's program (an update brings all of it), and the game's RomFS with the
         // update's patch over it
-        Stage("Reading the update");
+        Stage("Reading update...");
         ok = OpenNsp(update_path, keys, update, error, program->program_id);
         if (!ok) {
-            error = "its update: " + error;
+            error = "update NSP: " + error;
         } else {
             // (over the game's own files: the game's program, not an update the dump already had)
             Nca* base = program->under ? program->under : program;
@@ -2009,10 +2009,10 @@ void RunNsp(std::string path, std::string update_path, std::string keys_path, st
             }
         }
         if (!exefs) {
-            error = "its program has no code this can read";
+            error = "program NCA has no readable ExeFS \"main\" executable";
             ok = false;
         } else if (romfs && romfs->patch && !program->under) {
-            error = "this NSP is an update: put the game's own NSP on the card, and this one beside it";
+            error = "update-only NSP (place the base game NSP in the same folder)";
             ok = false;
         }
     }
@@ -2029,8 +2029,8 @@ void RunNsp(std::string path, std::string update_path, std::string keys_path, st
         }
         const u64 free = FreeSpace(Parent(into) + "/");
         if (free && free < total + (64ull << 20)) {
-            error = "it needs " + std::to_string(total >> 20) + " MB on the card once unpacked (its files are compressed in the NSP), and " +
-                    std::to_string(free >> 20) + " MB is free";
+            error = "unpacked size requires " + std::to_string(total >> 20) + " MB free (" +
+                    std::to_string(free >> 20) + " MB available on SD card)";
             ok = false;
         }
     }
@@ -2038,45 +2038,45 @@ void RunNsp(std::string path, std::string update_path, std::string keys_path, st
         RemoveTree(work);
         ok = mkdir(work.c_str(), 0777) == 0 && mkdir((work + "/exefs").c_str(), 0777) == 0;
         if (!ok) {
-            error = "the game's folder couldn't be made on the card (" + std::string{std::strerror(errno)} + ": " + work + ")";
+            error = "could not create output folder on SD card (" + std::string{std::strerror(errno)} + ": " + work + ")";
         }
     }
     for (const auto& [name, e] : modules) {
         if (!ok) {
             break;
         }
-        Stage("The game's program: " + name);
+        Stage("Extracting ExeFS: " + name);
         std::vector<u8> bytes(static_cast<std::size_t>(e.size));
         Out out;
         ok = program->Read(*exefs, e.offset, bytes.data(), bytes.size()) && out.Open(work + "/exefs/" + name) &&
              out.Write(bytes.data(), bytes.size()) && out.Close();
         if (!ok) {
-            error = "exefs/" + name + " couldn't be read or written";
+            error = "could not read or write exefs/" + name;
         }
     }
     if (ok) {
         ok = WriteStubs(work + "/exefs");
         if (!ok) {
-            error = "the game's program couldn't be written";
+            error = "could not write ExeFS stub files";
         }
     }
     if (ok && romfs) {
-        Stage("The game's files");
+        Stage("Extracting RomFS...");
         Out out;
         ok = OpenRomfs(out, work, RomfsSize(*program, *romfs)) && WriteNspRomfs(*program, *romfs, out, error) && out.Close();
         if (!ok && error.empty()) {
-            error = "romfs.bin couldn't be written (is the card full?)";
+            error = "could not write romfs.bin (check free SD card space)";
         }
     }
     if (ok) {
-        Stage("What the game is");
+        Stage("Writing metadata...");
         ok = WriteInfo(work, ControlFacts(nsp.control, program->program_id), error);
     }
     if (ok) {
         RemoveTree(into);
         ok = rename(work.c_str(), into.c_str()) == 0;
         if (!ok) {
-            error = "the game's folder couldn't be given its name";
+            error = "could not rename output folder into place";
         }
     }
     if (!ok) {
@@ -2086,9 +2086,9 @@ void RunNsp(std::string path, std::string update_path, std::string keys_path, st
     g_progress.running = false;
     g_progress.finished = true;
     g_progress.done = g_done;
-    g_progress.error = ok ? std::string{} : (g_cancel ? std::string{"stopped: nothing was kept, and the file is as it was"} : error);
+    g_progress.error = ok ? std::string{} : (g_cancel ? std::string{"canceled"} : error);
     g_progress.folder = ok ? into : std::string{};
-    g_progress.stage = ok ? "Done" : "Stopped";
+    g_progress.stage = ok ? "Done" : "Canceled";
 }
 
 /// The card's image, page after page, into one file (made as a large file the card's file system keeps in parts).
@@ -2105,7 +2105,7 @@ void RunXci(std::string into) {
     {
         std::lock_guard lock{g_mutex};
         g_progress.total = size;
-        g_progress.stage = "Copying the game card";
+        g_progress.stage = "Dumping game card...";
     }
     bool ok = size != 0;
     bool made = false;
@@ -2119,13 +2119,13 @@ void RunXci(std::string into) {
         ok = R_SUCCEEDED(rc);
         made = ok;
         if (!ok) {
-            error = "the file couldn't be made (is the card full?)" + ResultText(rc);
+            error = "could not create output file (check free SD card space)" + ResultText(rc);
         }
     }
     std::FILE* f = ok ? std::fopen(into.c_str(), "r+b") : nullptr;
     if (ok && !f) {
         ok = false;
-        error = "the file couldn't be opened to be written";
+        error = "could not open output file for writing";
     }
     std::vector<u8> buffer(4 << 20);
     for (u64 at = 0; ok && at < size;) {
@@ -2139,12 +2139,12 @@ void RunXci(std::string into) {
             ok = g_card.open && ReadCardPages(at, buffer.data(), n);
         }
         if (!ok) {
-            error = "the game card couldn't be read at " + std::to_string(at >> 20) + " MB (was it taken out?)";
+            error = "read error at " + std::to_string(at >> 20) + " MB (check game card)";
             break;
         }
         if (std::fwrite(buffer.data(), 1, n, f) != n) {
             ok = false;
-            error = "the file couldn't be written (is the card full?)";
+            error = "could not write output file (check free SD card space)";
             break;
         }
         at += n;
@@ -2152,7 +2152,7 @@ void RunXci(std::string into) {
     }
     if (f && std::fclose(f) != 0 && ok) {
         ok = false;
-        error = "the file couldn't be written whole";
+        error = "failed to finalize output file";
     }
     if (!ok && made) {
         std::remove(into.c_str());
@@ -2161,15 +2161,15 @@ void RunXci(std::string into) {
     g_progress.running = false;
     g_progress.finished = true;
     g_progress.done = g_done;
-    g_progress.error = ok ? std::string{} : (g_cancel ? std::string{"stopped: the part copied was deleted"} : error);
+    g_progress.error = ok ? std::string{} : (g_cancel ? std::string{"canceled"} : error);
     g_progress.folder = ok ? into : std::string{};
-    g_progress.stage = ok ? "Done" : "Stopped";
+    g_progress.stage = ok ? "Done" : "Canceled";
 }
 
 bool Begin(std::string& error) {
     std::lock_guard lock{g_mutex};
     if (g_progress.running) {
-        error = "a game is being unpacked already";
+        error = "another extraction is already in progress";
         return false;
     }
     if (g_thread.joinable()) {
@@ -2177,7 +2177,7 @@ bool Begin(std::string& error) {
     }
     g_progress = Progress{};
     g_progress.running = true;
-    g_progress.stage = "Reading the container";
+    g_progress.stage = "Reading archive...";
     g_done = 0;
     g_cancel = false;
     return true;
@@ -2228,7 +2228,7 @@ void CardDone() {
 bool Games(const std::string& path, const std::string& keys_path, std::vector<Title>& out, std::string& error) {
     Keys keys;
     if (!LoadKeys(keys_path, keys)) {
-        error = "the console's keys can't be read: " + keys_path;
+        error = "could not read console keys: " + keys_path;
         return false;
     }
     Nsp nsp;

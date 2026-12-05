@@ -1,7 +1,7 @@
 {
   "name": "Cartridges",
   "author": "nx2-flow",
-  "description": "Grey cartridges on black, a blinking PUSH START and big pixels: the home menu an 8-bit console of 1985 might have had.",
+  "description": "8-bit 3D cartridges with pixel text.",
   "endless": false,
   "navigation": {
     "type": "grid",

@@ -1,7 +1,7 @@
 {
   "name": "List",
   "author": "nx2-flow",
-  "description": "One game a line: its icon, its name, its maker and version.",
+  "description": "Compact vertical list.",
   "endless": false,
   "navigation": {
     "type": "vertical"

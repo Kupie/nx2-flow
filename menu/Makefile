@@ -12,10 +12,11 @@
 #   make nuptoctest      a PC program that checks the loader's holding of a NUP file's table of contents
 #                        to its own size (with the sanitizers; `make nuptoctest SANITIZE=` without them)
 #   make font            source/font_baked.h again (tools/bake_font.py)
+#   make stylecheck      check that source/styles_builtin.h matches styles/
 #   make clean
 
 # The PC programs and their tests build with the PC's compiler; only the console program needs devkitPro.
-HOST_GOALS := clean preview nettest partstest splittest nacptest copytest diagtest healthtest lz4btest nuptoctest initest font
+HOST_GOALS := clean preview nettest partstest splittest nacptest copytest diagtest healthtest lz4btest nuptoctest initest font stylecheck
 ifeq ($(strip $(DEVKITPRO)),)
 ifneq ($(filter-out $(HOST_GOALS),$(or $(MAKECMDGOALS),all)),)
 $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/devkitpro")
@@ -91,7 +92,7 @@ $(OUT)/zstd/%.o: $(ZSTD)/%.c
 HOSTCXX  ?= g++
 PYTHON   ?= python
 
-.PHONY: all clean preview nettest partstest splittest nacptest copytest diagtest healthtest lz4btest nuptoctest initest font
+.PHONY: all clean preview nettest partstest splittest nacptest copytest diagtest healthtest lz4btest nuptoctest initest font stylecheck
 all: $(OUT)/$(TARGET).nro
 
 # The test of the table of contents is built with the address and undefined-behaviour sanitizers, as the C side of the loader
@@ -191,6 +192,9 @@ initest:
 
 font:
 	$(PYTHON) tools/bake_font.py
+
+stylecheck:
+	$(PYTHON) tools/embed_styles.py --check
 
 clean:
 	rm -rf $(OUT)

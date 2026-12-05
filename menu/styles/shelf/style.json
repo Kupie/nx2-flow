@@ -1,7 +1,7 @@
 {
   "name": "Shelf",
   "author": "nx2-flow",
-  "description": "Upright cases side by side, the outer ones turned a little towards the middle.",
+  "description": "Upright 3D cases on a reflective floor.",
   "native": "shelf",
   "endless": true
 }

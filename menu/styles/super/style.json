@@ -1,7 +1,7 @@
 {
   "name": "Super",
   "author": "nx2-flow",
-  "description": "Wide grey cartridges in a row over a moving lavender check, purple words in pixels: the home menu a 16-bit console of 1990 might have had.",
+  "description": "16-bit cartridges over scrolling checkerboard.",
   "endless": true,
   "navigation": {
     "type": "line"

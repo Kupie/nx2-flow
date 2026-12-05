@@ -2,7 +2,7 @@
   "folders": true,
   "name": "Boxes",
   "author": "nx2-flow",
-  "description": "A grid of near-square boxes, five across, going down without pages: in each, the game's picture and under it its name, maker, version and what it is.",
+  "description": "5-column cover grid with metadata.",
   "endless": false,
   "navigation": {
     "type": "grid",

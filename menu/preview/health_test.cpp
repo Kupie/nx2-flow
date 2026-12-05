@@ -393,8 +393,8 @@ void TestOversizedZstdAndBoundary(const std::filesystem::path& dir) {
         Check(r.oversized_zstd_files == 2, "two oversized zstd files counted (raw ignored)");
         Check(r.largest_zstd_unpacked == (420ull << 20), "largest zstd unpacked is 420 MiB");
         Check(r.largest_zstd_name == "World Data Huge.pak", "control characters sanitized in largest_zstd_name: " + r.largest_zstd_name);
-        Check(r.advice.find("Room") != std::string::npos || r.advice.find("room") != std::string::npos,
-              "oversized zstd advice mentions Room setting");
+        Check(r.advice.find("Loader memory reserve") != std::string::npos,
+              "oversized zstd advice mentions Loader memory reserve setting");
     }
 }
 

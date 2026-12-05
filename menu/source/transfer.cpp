@@ -795,7 +795,7 @@ bool DoPut(int fd, const std::string& path, const std::string& shown) {
             Log("PUT %s: rename failed (%s)", shown.c_str(), std::strerror(error));
             return SendStatus(fd, error, "rename");
         }
-        Log("PUT %s: written as %d parts of %llu bytes, %s.001 and on", shown.c_str(), parts.count,
+        Log("PUT %s: saved as %d parts (%llu bytes each, starting at %s.001)", shown.c_str(), parts.count,
             static_cast<unsigned long long>(parts.part_size), shown.c_str());
     } else {
         unlink(path.c_str());
@@ -811,8 +811,7 @@ bool DoPut(int fd, const std::string& path, const std::string& shown) {
     const double mbps = seconds > 0 ? mib / seconds : 0;
     if (size >= 8u * 1024 * 1024) {
         // The lines to tune by: the short one on the screen, the whole of it in the file.
-        Say("PUT %s: %.1f MiB in %.1f s, %.1f MB/s; longest pause %.2f s; queue at most %d of %d", shown.c_str(), mib, seconds, mbps,
-            timing.longest_gap_s, g_pipe.Most(), g_pipe.Count());
+        Say("PUT %s: %.1f MiB in %.1f s (%.1f MB/s)", shown.c_str(), mib, seconds, mbps);
         Note("PUT %s: %.1f MiB in %.1f s, %.1f MB/s; longest time with nothing written %.2f s (at %.1f s); queue at most %d of %d",
              shown.c_str(), mib, seconds, mbps, timing.longest_gap_s, timing.gap_at_s, g_pipe.Most(), g_pipe.Count());
         Note("  blocks of %d KB: %u writes, slowest %.0f ms, 100 ms or more: %u, 500 ms or more: %u, 2 s or more: %u; writing %.1f s (%.1f MB/s "
@@ -906,7 +905,7 @@ bool DoGet(int fd, const std::string& path, const std::string& shown, bool send_
 
 bool DoDelete(int fd, const std::string& path, const std::string& shown) {
     if (shown == "/") {
-        return SendError(fd, "not the whole card");
+        return SendError(fd, "refusing to delete root directory");
     }
     struct stat info {};
     if (stat(path.c_str(), &info) != 0) {
@@ -942,7 +941,7 @@ void Serve(int fd) {
         const u8 op = head[4];
         const u16 path_length = static_cast<u16>(head[5] | (head[6] << 8));
         if (magic != kMagic || path_length > 1024) {
-            Log("Bad request, hanging up");
+            Log("Invalid request; disconnecting");
             return;
         }
         std::string shown(path_length, '\0');
@@ -1020,7 +1019,7 @@ void ServerThread() {
             addr.sin_addr.s_addr = INADDR_ANY;
             if (bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || listen(listener, 2) != 0) {
                 if (!complained) {
-                    Log("The port couldn't be opened: %s", std::strerror(errno));
+                    Log("Could not bind port: %s", std::strerror(errno));
                 }
                 complained = true;
                 close(listener);
@@ -1030,10 +1029,9 @@ void ServerThread() {
             }
             g_listening = true;
             complained = false;
-            Log("Listening on port %d (blocks of %d KB, a queue of %d, %s)", kPort, g_tuning.block_kb, g_tuning.queue,
-                g_tuning.kbps > 0 ? ("at most " + std::to_string(g_tuning.kbps) + " KB/s").c_str() : "no cap");
+            Log("Listening on port %d", kPort);
             if (g_tuning.split_mb > 0) {
-                Log("Files over %d MB are written in parts of that size (menu.cfg's split)", g_tuning.split_mb);
+                Log("Splitting files over %d MB", g_tuning.split_mb);
             }
         }
         pollfd waiting{listener, POLLIN, 0};

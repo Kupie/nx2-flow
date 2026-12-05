@@ -2,7 +2,7 @@
   "folders": false,
   "name": "Front",
   "author": "nx2-flow",
-  "description": "A row of small square tiles at the top, the chosen one large with its name beside it; its own picture fills the screen, its name large at the bottom with a wide Play button: in the manner of a well-known console's home screen of 2020.",
+  "description": "Top icon strip with full-screen artwork and a bottom Play bar.",
   "endless": false,
   "navigation": {
     "type": "line"

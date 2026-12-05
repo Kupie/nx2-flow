@@ -1,7 +1,7 @@
 {
   "name": "Coverflow",
   "author": "nx2-flow",
-  "description": "The side covers turn away from you and close ranks.",
+  "description": "3D angled cover flow.",
   "native": "coverflow",
   "endless": true
 }

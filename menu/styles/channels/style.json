@@ -2,7 +2,7 @@
   "folders": true,
   "name": "Channels",
   "author": "nx2-flow",
-  "description": "Four by three channels in grey frames on fine white lines, a curved bar with the clock and two round buttons: in the manner of a well-known home console's menu of 2006.",
+  "description": "Paged 4x3 channel grid with pointer bar.",
   "endless": false,
   "arrange": {
     "columns": 4,

@@ -402,7 +402,7 @@ Game ReadFolderGame(const std::string& card_path) {
     if (game.title_id) {
         game.id = Hex16(game.title_id);
     } else {
-        game.error = "its title id isn't known: it has no info.txt and no exefs/main.npdm";
+        game.error = "missing title ID (no info.txt or exefs/main.npdm)";
     }
     if (game.kind == 0 && game.title_id) {
         // (not said: a 04 id is a native game's; a 01 one is taken as a compatibility-mode game's, which a Switch 2 Edition's
@@ -453,7 +453,7 @@ Game ReadFolderGame(const std::string& card_path) {
             std::fclose(out);
         }
     }
-    game.note = "Ready for LayeredFS";
+    game.note = "Unpacked";
     struct stat st;
     if (stat(OnCard(card_path + "/romfs.bin").c_str(), &st) == 0) {
         game.size = RomfsBytes(card_path + "/romfs.bin");
@@ -495,7 +495,7 @@ Game ReadNspGame(const std::string& card_path, const std::vector<Nup::Part>& par
     if (head.size() >= 0x104 && std::memcmp(head.data() + 0x100, "HEAD", 4) == 0) {
         // a game card's dump (XCI): which game (or games) it holds is read when it is unpacked, with the keys
         game.card_dump = true;
-        game.note = "Game card dump: unpacked for LayeredFS";
+        game.note = "Game card dump (.xci)";
     } else if (head.size() >= 16 && std::memcmp(head.data(), "PFS0", 4) == 0) {
         const std::uint32_t n = Le32(head.data() + 4), strsize = Le32(head.data() + 8);
         const std::size_t names = 16 + 24 * static_cast<std::size_t>(n);
@@ -508,10 +508,10 @@ Game ReadNspGame(const std::string& card_path, const std::vector<Nup::Part>& par
                 at += name.size() + 1;
             }
         } else {
-            game.error = "it isn't an NSP file this reads";
+            game.error = "invalid NSP header";
         }
     } else {
-        game.error = "it isn't an NSP file (no PFS0 header)";
+        game.error = "invalid NSP (missing PFS0 header)";
     }
     if (!game.title_id) {
         game.title_id = IdInName(game.file);
@@ -526,7 +526,7 @@ Game ReadNspGame(const std::string& card_path, const std::vector<Nup::Part>& par
         game.note += " (" + std::to_string(parts.size()) + " parts)";
     }
     if (game.note.empty()) {
-        game.note = "NSP: unpacked for LayeredFS";
+        game.note = "NSP archive";
     }
     return game;
 }
@@ -737,7 +737,7 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
                 }
                 if (info.addons != 0) {
                     game.note += (game.note.empty() ? "" : ", ") + std::to_string(info.addons) +
-                                 (info.addons == 1 ? " added content" : " added contents");
+                                 (info.addons == 1 ? " DLC" : " DLCs");
                 }
                 if (!info.icon.empty()) {
                     MakeFolders(kCache);
@@ -790,15 +790,12 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
     }
     for (Game& nsp : nsps) {
         if (!nsp.update.empty()) {
-            nsp.note = "NSP and its update: unpacked for LayeredFS";
+            nsp.note = "NSP + Update";
         }
         if ((nsp.title_id & 0xFFF) == 0x800) {
-            nsp.error = "it is an update: put its game's NSP beside it";
+            nsp.error = "update NSP (base game NSP missing)";
         }
         if (nsp.title_id != 0 || !nsp.error.empty() || nsp.id.empty()) {
-            if (nsp.id.empty() && nsp.error.empty() && nsp.note.rfind("NSP", 0) == 0) {
-                nsp.note = "NSP: unpacked for LayeredFS (its title id is told then)";
-            }
             games.push_back(std::move(nsp));
         }
     }
@@ -832,8 +829,7 @@ std::vector<Game> ScanGames(const std::string& games_folder) {
             for (const Game& d : folder.dups) {
                 size += d.size;
             }
-            folder.note += "; also as " + std::string{folder.dups[0].form == Game::Form::Nup ? "a NUP file" : "an NSP file"} + " (" +
-                           HumanSize(size) + ")";
+            folder.note += " - Duplicate archive (" + HumanSize(size) + ")";
         }
     }
     games.erase(std::remove_if(games.begin(), games.end(), [](const Game& g) { return g.title_id == ~0ull; }), games.end());
@@ -1079,14 +1075,14 @@ bool CopyFileAtomic(const std::string& src_path, const std::string& dst_path,
                     const std::string& name, std::vector<char>& block, std::string& error) {
     std::FILE* in = std::fopen(src_path.c_str(), "rb");
     if (!in) {
-        error = name + " couldn't be read";
+        error = "could not read " + name;
         return false;
     }
     const std::string tmp_path = dst_path + ".tmp";
     std::FILE* out = std::fopen(tmp_path.c_str(), "wb");
     if (!out) {
         std::fclose(in);
-        error = name + " couldn't be written";
+        error = "could not write " + name;
         return false;
     }
     bool ok = true;
@@ -1110,7 +1106,7 @@ bool CopyFileAtomic(const std::string& src_path, const std::string& dst_path,
     }
     if (!ok) {
         std::remove(tmp_path.c_str());
-        error = name + " couldn't be copied (is the card full?)";
+        error = "could not copy " + name + " (check free SD card space)";
         return false;
     }
     if (std::rename(tmp_path.c_str(), dst_path.c_str()) != 0) {
@@ -1132,8 +1128,8 @@ bool CopyFileAtomic(const std::string& src_path, const std::string& dst_path,
             if (!removed) {
                 std::remove(tmp_path.c_str());
             }
-            error = removed ? name + " was copied but couldn't be given its name: it is kept as " + name + ".tmp"
-                            : name + " couldn't be copied (is the card full?)";
+            error = removed ? "copied " + name + ", but rename failed (kept as " + name + ".tmp)"
+                            : "could not copy " + name + " (check free SD card space)";
             return false;
         }
     }

@@ -1,7 +1,7 @@
 {
   "name": "Pile",
   "author": "nx2-flow",
-  "description": "Cases lying flat one on another; the selected game is drawn out of the pile and stood up beside it.",
+  "description": "Stacked cases with selected cover beside it.",
   "native": "pile",
   "endless": false
 }
