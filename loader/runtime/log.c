@@ -217,6 +217,9 @@ static void writer_main(void *arg) {
         const int due = !q && (!looked || armTicksToNs(tick - looked) >= 2000000000ull);
         if (due) looked = tick, mode_said();
 #endif
+#ifdef NX2_LOADER
+        nx2_told_short_flush();
+#endif
         flush();
         if (crash_now) {
             crash_file(crash_why, NULL, NX2_F("log.txt"));
@@ -287,6 +290,9 @@ void nx2_log_start(void) {
 
 // The program goes back to where it was started from (main's return): its run ended well.
 void nx2_log_end(void) {
+#ifdef NX2_LOADER
+    nx2_told_short_flush();
+#endif
     flush();
     remove(NX2_F("running"));
 }
