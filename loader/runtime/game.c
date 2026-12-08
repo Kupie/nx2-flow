@@ -662,11 +662,18 @@ static int file_put(Rom *r, u32 dir, const u8 *name, u32 len, u8 kind, u64 size,
     r->added++;
     return 0;
 }
+// (the walks below take one step for each folder and file they come to. In a tree each is come to once, so a walk is given as
+//  many steps as the table has entries: a table in which a folder is listed under two parents, which the depth alone lets run
+//  for 2^64 steps, stops there instead of holding the console with nothing on screen. Set again at each walk's first call)
+static u64 nup_steps;
 static void nup_count(u32 dir, int depth, u32 *dirs, u32 *files) {
+    if (!depth) nup_steps = nup.ndirs + nup.nfiles + 1;
     if (dir >= nup.ndirs || depth > 64) return;
     const u8 *d = nup.dirs + 0x18 * dir;
     const u32 first = r32(d + 8), count = r32(d + 12);
     for (u32 i = 0; i < count; i++) {
+        if (!nup_steps) return;
+        nup_steps--;
         const u32 node = nup_child(first, i);
         if (node < nup.ndirs) (*dirs)++, nup_count(node, depth + 1, dirs, files);
         else (*files)++;
@@ -692,10 +699,16 @@ static void rom_trim(Rom *r) {
 }
 // a folder of the NUP file, and all under it, laid over a folder of the image
 static int lay_nup(Rom *r, u32 from, u32 to, int depth) {
+    if (!depth) nup_steps = nup.ndirs + nup.nfiles + 1;
     if (from >= nup.ndirs || depth > 64) return -1;
     const u8 *d = nup.dirs + 0x18 * from;
     const u32 first = r32(d + 8), count = r32(d + 12);
     for (u32 i = 0; i < count; i++) {
+        if (!nup_steps) {
+            if (!depth) nx2_log("[game] its folders aren't a tree (a folder under two parents): its files aren't listed\n");
+            return -1;
+        }
+        nup_steps--;
         const u32 node = nup_child(first, i);
         if (node < nup.ndirs) {
             const u8 *sub = nup.dirs + 0x18 * node;
