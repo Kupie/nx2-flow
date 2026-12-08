@@ -942,11 +942,13 @@ static int in_folder(u8 *m, u32 cmd, int plain, const char *folder, int ro, cons
         }
         if (!from || !size || from[0] != '/') ok = 0;
         for (u32 i = 0; ok && i < size && from[i]; i++) {
-            // (nothing above the folder: reject ".." path segments, not filenames containing ".." such as Fallout 4's "...1_2..sav1")
-            if (from[i] == '.' && i + 1 < size && from[i + 1] == '.' &&
-                (i == 0 || from[i - 1] == '/' || from[i - 1] == '\\') &&
-                (i + 2 >= size || !from[i + 2] || from[i + 2] == '/' || from[i + 2] == '\\'))
-                ok = 0;
+            // (nothing above the folder: a name made only of dots and spaces is refused, ".." and "..." and ".. " alike, since
+            //  how the card's file system takes those isn't known; a name with two dots in it, such as "a_1_2..sav1", is a name)
+            if (from[i] == '.' && (i == 0 || from[i - 1] == '/' || from[i - 1] == '\\')) {
+                u32 j = i;
+                while (j < size && (from[j] == '.' || from[j] == ' ')) j++;
+                if (j - i >= 2 && (j >= size || !from[j] || from[j] == '/' || from[j] == '\\')) ok = 0;
+            }
             if (n >= 0x300) ok = 0;
             else to[n++] = from[i];
         }
