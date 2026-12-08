@@ -471,7 +471,9 @@ static int module_load(unsigned k, const char *name, u64 file, const char *patch
         nx2_big_free(block);
         return -1;
     }
-    const u64 dynamic = mod0 + (s64)(s32)r32(img + mod0 + 4), bss_end = mod0 + (s64)(s32)r32(img + mod0 + 12),
+    // (bss_end follows the module's data, so its offset from MOD0 is read unsigned: read signed, one of 2 GB or more went
+    //  below MOD0, wrapped, and made the module's end a number of 2^64)
+    const u64 dynamic = mod0 + (s64)(s32)r32(img + mod0 + 4), bss_end = mod0 + (u64)r32(img + mod0 + 12),
               module_object = mod0 + (s64)(s32)r32(img + mod0 + 24);
     u64 end = image_size + bss_size;
     if (bss_end > end) end = bss_end;
