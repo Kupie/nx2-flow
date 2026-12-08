@@ -708,13 +708,20 @@ static void still_learned(const char *m, u64 o) {
             "(<folder>/told-learned%s; the menu's X forgets it)\n", m, o, (u64)nx2_told_mb, (u64)next, f ? "" : ", not written");
 }
 // A mapping refused for lack of memory, where the game was told of more than the process has: said once in <folder>/told-last
-// (\"short=1\", the menu says so), and a figure learned above the console's own (9600) learned back down to 8992.
+// ("short=1", the menu says so), and a figure learned above the console's own (9600) learned back down to 8992.
+// Called from svc.c on a game thread, where the C library (fopen) may not run: record the event atomically here and let the
+// writer thread (log.c) write the files.
+static int told_short_pending;
 void nx2_told_ran_short(u32 rc) {
     static int once;
     if (__atomic_exchange_n(&once, 1, __ATOMIC_RELAXED)) return;
     u64 total = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
     nx2_log("[nx2] the game ran short of memory (%x): it was told of %u MB, the process has %u MB\n", (u64)rc, (u64)nx2_told_mb, total >> 20);
+    __atomic_store_n(&told_short_pending, 1, __ATOMIC_RELEASE);
+}
+void nx2_told_short_flush(void) {
+    if (!__atomic_exchange_n(&told_short_pending, 0, __ATOMIC_ACQ_REL)) return;
     FILE *f = fopen(NX2_F("told-last"), "ab");
     if (f) {
         fprintf(f, "short=1\n");
