@@ -21,7 +21,7 @@
 
 ## Quick Start
 
-1. **Install kaiHEN (`20261201` or newer).** For Whole RomFS or loading games from a USB drive / PC, also extract the matching `kaihen-nx2-fork` zip attached to the [nx2-flow releases](https://github.com/Olmectron/nx2-flow/releases) (`/kaihen/bin/hen/main` and `/kaihen/bin/ro/main`).
+1. **Install kaiHEN (`20261201` or newer).** For Whole RomFS or loading games from a USB drive / PC, also extract `kaihen-nx2-fork-20261208.1.zip`, attached to the [nx2-flow releases](https://github.com/Olmectron/nx2-flow/releases), over [SeanHeuc/kaihen `20261208.1`](https://github.com/SeanHeuc/kaihen/releases) (`/kaihen/bin/hen/main` and `/kaihen/bin/ro/main`). Without it the menu works, but smooth videos, quick starts and large games need it.
 2. **Install nx2-flow:** Unzip `nx2-flow-<version>.zip` to the root of your SD card (**exFAT** recommended for games over 4 GB).
 3. **Add games:** Place `.nup`, `.nsp`, `.xci`, or unpacked game folders in `/nx2-flow/games/` (or send them over Wi-Fi via **Settings → Receive files from a computer**).
    - Unpacking `.nsp` or `.xci` files on the console requires your console's keys at `/switch/prod.keys`.

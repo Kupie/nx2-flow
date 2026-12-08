@@ -176,6 +176,11 @@ kaiHEN (a fork) that supports them**: it serves `romfs.bin` as the game's whole 
 donor's one by one, which lets a game with very many files start, and it gives the game its own system resource size. Stock
 kaiHEN ignores both files, and the game starts as with Whole RomFS off.
 
+**Recommended: On, with the newest fork.** A fork built on kaiHEN `20261208` or newer keeps `romfs.bin` open between the
+game's reads instead of opening and closing it for each one. Measured on a console: videos that stuttered play smoothly, and
+a game that took about a minute to start took about 15 seconds. Older forks work, only slower. The kept file is released when
+the game closes, and it is opened again by itself if a read from it fails.
+
 - A game whose files are a `romfs/` folder never gets it.
 - With Whole RomFS on, the menu does not filter out donors that keep less system resource than the game asks for (it expects
   the fork to give the game its own). **With stock kaiHEN, turn it off** if a game closes as soon as it starts: the menu then

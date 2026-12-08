@@ -26,13 +26,16 @@ Games from a computer over the network work the same way: see [Games from a PC](
 ### The nx2 fork's kaiHEN files (needed)
 
 kaiHEN itself reads a game's files from the SD card only. The nx2 fork of kaiHEN reads them from a USB drive too, and it
-changes **two** files of kaiHEN. Both are in a zip attached to the
-[release](https://github.com/Olmectron/nx2-flow/releases/tag/v0.7.0); take the one for the kaiHEN you have:
+changes **two** files of kaiHEN. Both are in one zip attached to the
+[latest release](https://github.com/Olmectron/nx2-flow/releases/latest):
 
 | Your kaiHEN | Zip | Tried on a console |
 |---|---|---|
-| The official kaiHEN **20261201.1** | `kaihen-nx2-fork-20261201.1-official.zip` | Yes |
-| SeanHeuc/kaihen **20261202.1** (the one Civ-Autoloader advises) | `kaihen-nx2-fork-20261202.1-autoloader.zip` | **Not yet** |
+| SeanHeuc/kaihen **20261208.1** (the one Civ-Autoloader advises) | `kaihen-nx2-fork-20261208.1.zip` | Games from the SD card: yes. From a USB drive or a PC: **not yet with this build** |
+
+The zips for older kaiHEN versions (`20261201.1` official, `20261202.1`) stay attached to
+[0.7.0](https://github.com/Olmectron/nx2-flow/releases/tag/v0.7.0) to 0.7.4. They don't have what the newest one adds
+(the game's image kept open between reads).
 
 1. Install that kaiHEN first, whole. With another version, update it first: files of different versions don't work
    together.

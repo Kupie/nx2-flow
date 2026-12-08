@@ -40,7 +40,7 @@ enum SheetRow { kSheetLog, kSheetModsOn, kSheetMods, kSheetHooks, kSheetSaves, k
 constexpr const char* kWholeHelp =
     "Requires a kaiHEN fork that supports Whole RomFS (stock kaiHEN ignores it and runs as Off). Serves romfs.bin as the entire "
     "RomFS instead of layering individual files, allowing games with thousands of files to start (not used for unpacked romfs/ "
-    "folders).";
+    "folders). Recommended: On, with the latest fork (20261208 or newer keeps romfs.bin open: smoother videos, faster starts).";
 
 // The rows of the screen before a start through LayeredFS (the game's options for it alone) that the full options have not.
 constexpr int kSheetAsk = 100, kSheetGo = 101;
@@ -2012,6 +2012,12 @@ void App::DoLayeredStart() {
         PutQuestion(Ask::Told, ok ? "Donor save data expanded" : "Save expansion incomplete",
                     said + (ok ? (on_screen ? " Press + to start." : " Press A to start.") : ""), "OK", "Back", !ok);
         return;
+    }
+    // (written before the start, not after: once the system is asked for the title this program may be closed at any moment,
+    // and the style and view chosen since the menu opened were lost)
+    if (settings_changed) {
+        SaveSettings();
+        settings_changed = false;
     }
     const int rc = Platform::StartLayered(layered_start, said);
     busy.clear();

@@ -26,7 +26,7 @@ The settings are kept in `/nx2-flow/menu.cfg`.
 | USB drive speed, or PC speed | A | What the drive or the PC was measured at when its games were listed, and what games that is enough for. **A** measures again. |
 | PC address | Found by itself, or typed | The PC that serves games. Left to itself, the console asks the network which PC is serving. **A** types an address (`auto` leaves it to itself again). |
 | Start games | Through LayeredFS, With the game loader | How NUP files start. Game folders, NSP and XCI files always start through LayeredFS. A game's options can say otherwise for one game. The help says whether this kaiHEN has LayeredFS. |
-| Whole RomFS | On, Off | On (default): writes a mark that a fork of kaiHEN reads, to serve the game's `romfs.bin` as its whole RomFS. A large game (many thousands of files) can then start. Stock kaiHEN ignores it. A game's options can say otherwise for one game. |
+| Whole RomFS | On, Off | On (default): writes a mark that a fork of kaiHEN reads, to serve the game's `romfs.bin` as its whole RomFS. A large game (many thousands of files) can then start. Stock kaiHEN ignores it. Recommended on, with the newest fork (from `20261208` it keeps `romfs.bin` open: smoother videos, faster starts). A game's options can say otherwise for one game. |
 | Style | The styles | Left and right: the next style (L and R on the shelf do the same). **A** opens the list of styles. See [Styles](Styles.md). |
 | Covers | Shown, Hidden | Hidden: every game shows its own icon. |
 | Cases | On, Off | Covers stand as cases with a side, or as flat pictures. |
