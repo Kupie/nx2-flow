@@ -6,6 +6,9 @@
   <https://ouncebrew.github.io/kaihensite/>.
 - **kaiHEN 20261128.1 or later** to start games through LayeredFS (the default way). With an older kaiHEN, or with its
   LayeredFS turned off, only NUP files start, with the game loader. The menu says so when it opens.
+- **For the nx2 fork's kaiHEN files** (Whole RomFS with smoother videos and faster starts, games from a USB drive or a PC):
+  [SeanHeuc/kaihen 20261208.1](https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1) ([direct download](https://github.com/SeanHeuc/kaihen/releases/download/20261208.1/kaiHEN-20261208.1.zip)), installed whole, then `kaihen-nx2-fork-20261208.1.zip`
+  from the [latest release](https://github.com/Olmectron/nx2-flow/releases/latest) over it.
 - **An SD card** with room for your games. A game can take several GB.
   - **exFAT** is best. On FAT32, a game folder's `romfs.bin` of 4 GB or more is written as a folder of parts (kaiHEN 20261201 or later; not tried on a FAT32 card yet).
   - On **FAT32**, a NUP file of 4 GB or more can be kept in parts (see below). It then starts with the game loader only.

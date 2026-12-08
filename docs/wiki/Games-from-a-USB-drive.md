@@ -31,7 +31,7 @@ changes **two** files of kaiHEN. Both are in one zip attached to the
 
 | Your kaiHEN | Zip | Tried on a console |
 |---|---|---|
-| SeanHeuc/kaihen **20261208.1** (the one Civ-Autoloader advises) | `kaihen-nx2-fork-20261208.1.zip` | Games from the SD card: yes. From a USB drive or a PC: **not yet with this build** |
+| [SeanHeuc/kaihen **20261208.1**](https://github.com/SeanHeuc/kaihen/releases/tag/20261208.1) (the one Civ-Autoloader advises; [direct download](https://github.com/SeanHeuc/kaihen/releases/download/20261208.1/kaiHEN-20261208.1.zip)) | `kaihen-nx2-fork-20261208.1.zip` | Games from the SD card: yes. From a USB drive or a PC: **not yet with this build** |
 
 The zips for older kaiHEN versions (`20261201.1` official, `20261202.1`) stay attached to
 [0.7.0](https://github.com/Olmectron/nx2-flow/releases/tag/v0.7.0) to 0.7.4. They don't have what the newest one adds
